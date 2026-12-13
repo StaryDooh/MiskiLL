@@ -1,0 +1,197 @@
+# Changelog – Miśki LL
+
+Wszystkie istotne zmiany w grze Miśki LL (do wersji 0.0.0.5: „Miśkillerzy”) są opisane w tym pliku.
+
+Format opiera się na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/).
+Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prototypu.
+
+## [Nieopublikowane]
+
+### Planowane
+- Poprawa sterowania i wyglądu.
+
+## [0.0.0.7] - 2026-12-13
+
+Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL”).
+
+### Dodano
+- **Licencja MIT** (`LICENSE`, oryginał angielski) oraz **`Licencja.txt`** po polsku: tłumaczenie licencji,
+  wyłączenie odpowiedzialności autora i lista użytych bibliotek z ich licencjami (Python, Ursina, Panda3D
+  i jej biblioteki zewnętrzne, Pillow, PyInstaller i inne). Gra jest darmowa.
+- Instalator pokazuje `Licencja.txt` do akceptacji; obok gry instalowane są `LICENSE`, `Licencja.txt`
+  i folder `licencje` z oryginalnymi tekstami licencji bibliotek (kopiuje je `MiskiLL.spec` podczas budowania).
+- **`Instrukcja.txt`** – prosta instrukcja „krok po kroku” (serwer, boty, uruchomienie gry, szukanie serwera,
+  sterowanie, zasady, zapora, własne mapy, typowe problemy). Skrót „Instrukcja” w menu Start; instalator
+  może ją pokazać na koniec instalacji.
+- Serwer przy starcie wypisuje adres IP komputera w sieci, żeby w razie kłopotów można go było podać grze
+  ręcznie (`--host <adres>`).
+
+### Zmieniono
+- Krótsze nazwy skrótów w menu Start: **„Serwer gry”** i **„Edytor map”**. Aktualizacja usuwa skróty
+  o starych nazwach.
+- Instalator powstaje w głównym folderze projektu (`MiskiLL-Instalator-<wersja>.exe`), a nie w podfolderze
+  `instalator`.
+- `MiskiLL.spec` nie leży już w repozytorium: jego treść jest na końcu `Buduj_Instalator.bat`, skrypt zapisuje
+  ją jako plik `.spec` tylko na czas budowania i na koniec kasuje.
+- `Buduj_Instalator.bat` sprawdza, czy numer wersji w `wersja.txt` zgadza się z `GAME_VERSION` w `common.py`,
+  i przerywa budowanie, gdy są różne (żeby nie powstał instalator ze starym numerem).
+
+## [0.0.0.6] - 2026-12-13
+
+### Zmieniono
+- **Nowa nazwa gry: „Miśki LL”** (wcześniej „Miśkillerzy”) – gra jest dla dzieci.
+  Nazwa zmieniona w oknie gry, menu, logach serwera, edytorze map, metryczce plików i dokumentach.
+- Pliki programu mają nazwy bez polskich znaków i spacji: `MiskiLL.exe` (gra) i `MiskiLL-Serwer.exe`;
+  w menu Start widać pełną nazwę „Miśki LL”. Katalog budowania: `dist\MiskiLL`.
+- Ustawienia gracza są teraz w `%APPDATA%\MiskiLL`; przy pierwszym uruchomieniu gra sama
+  przenosi je ze starego folderu `%APPDATA%\Miskillerzy`.
+- Rozgłaszanie serwera w LAN ma nową nazwę – gry 0.0.0.5 i 0.0.0.6 nie znajdą się nawzajem
+  (i tak nie połączyłyby się przez różnicę wersji).
+
+### Dodano
+- **Instalator Inno Setup** (`MiskiLL.iss`): po polsku, skróty w menu Start
+  (gra, serwer, edytor map, Moje mapy, odinstalowanie), opcjonalny skrót na pulpicie,
+  opcjonalna reguła Zapory Windows dla sieci prywatnej, wybór instalacji dla wszystkich albo tylko dla siebie.
+- **Aktualizacja tym samym instalatorem**: stały `AppId`, ta sama ścieżka instalacji, zamykanie działającej gry,
+  usuwanie starych bibliotek przed wgraniem nowych; ustawienia i własne mapy gracza zostają.
+- Ikona misia (`miski.ico`) dla gry, serwera, okna gry i instalatora.
+- Drugi folder map: `Dokumenty\MiskiLL\mapy` – tu zapisuje się własne mapy z edytora
+  (zapis do folderu w Program Files wymagałby uprawnień administratora). Serwer czyta mapy z obu folderów.
+- **Jeden skrypt `Buduj_Instalator.bat`** zamiast dwóch: sprawdza Pythona i biblioteki (doinstalowuje
+  tylko brakujące), buduje pliki .exe w trybie katalogu i od razu instalator. `Buduj_Exe.bat` usunięty.
+  Opcja `/bezexe` buduje sam instalator z gotowego `dist\MiskiLL`.
+- Skrypt znajduje kompilator **Inno Setup 7** (np. 7.0.2) albo 6: w typowych folderach, w rejestrze
+  Windows i w PATH; można go też wskazać zmienną `ISCC`. Wcześniej szukał tylko Inno Setup 6.
+
+## [0.0.0.5] - 2026-12-12
+
+### Dodano
+- **Edytor map** `edytor_map.html` – jeden plik otwierany w przeglądarce, działa bez internetu
+  i bez instalacji:
+  - malowanie myszą: podłoga, trzy rodzaje ścian, wysokość podłogi (poziomy 0–6),
+    starty drużyn i wspólne, flagi obu drużyn; pędzel 1–5 kratek, prawy przycisk przywraca podłogę;
+  - symetria lewo↔prawo (z zamianą drużyn) oraz lewo↔prawo i góra↔dół – uczciwe mapy CTF w połowie czasu;
+  - podgląd 3D mapy obracany myszą (WebGL, bez bibliotek);
+  - na bieżąco sprawdza mapę: jedna flaga na drużynę, starty, czy z każdego startu da się dojść do obu flag;
+  - zapis do pliku `.json` (w Chrome/Edge od razu do wybranego folderu), wczytywanie, cofanie (Ctrl+Z),
+    zmiana rozmiaru 8×8 – 64×64, dwie przykładowe mapy do wczytania.
+- **Piętra i schody w grze.** Każda kratka ma poziom podłogi (co pół misia). Na stopień o jeden poziom
+  wchodzi się normalnie, wyżej trzeba podskoczyć (do 2 poziomów), z każdej wysokości można zeskoczyć.
+  Podwyższenia zasłaniają strzały, a ściany zawsze są wyższe niż najwyższe piętro.
+- Folder `mapy` z mapami: `lesna_polana.json` i nowa `miodowe_wzgorza.json` (piętra, schody, platforma pośrodku).
+- Serwer: opcja `--mapa nazwa` albo wybór mapy z listy przy starcie. Serwer sprawdza mapę i odmawia
+  startu z mapą, na której nie da się grać, podając powód.
+- Serwer wysyła mapę graczom przy połączeniu – gracze nie potrzebują pliku mapy.
+- Boty chodzą po schodach (szukanie drogi uwzględnia wysokości) i celują w górę i w dół.
+- `mapa.py` – wczytywanie, zapis i sprawdzanie map; `python mapa.py` odtwarza przykładowe mapy
+  i składa `edytor_map.html` ze źródła `edytor_map_zrodlo.html`.
+
+### Zmieniono
+- Protokół w wersji 3 (mapa w powitaniu, wysokość stóp liczona od poziomu 0):
+  klienci i serwery 0.0.0.4 nie połączą się z 0.0.0.5.
+- Budowa .exe kopiuje do gotowego katalogu folder `mapy` i `edytor_map.html`.
+
+## [0.0.0.4] - 2026-12-12
+
+### Dodano
+- **Pełny ekran** domyślnie (bez ramek, na cały monitor, więc Alt+Tab działa szybko).
+  F11 przełącza pełny ekran / okno; opcja `--okno` uruchamia w oknie.
+- **Menu ustawień pod klawiszem Esc**: nazwa misia, czułość myszy (suwak 0,1–5,0),
+  odwrócona oś Y, pełny ekran, „Wróć do gry” i „Wyjdź z gry”.
+- **Zapis ustawień** w pliku `ustawienia.json` w folderze użytkownika
+  (Windows: `%APPDATA%\Miskillerzy\`), więc działa też w wersji .exe i nie ginie
+  po podmianie katalogu gry na nowszą wersję. Każda zmiana zapisuje się od razu.
+- Przy pierwszym uruchomieniu gra otwiera menu z polem na nazwę misia.
+- Zmiana nazwy w trakcie gry: serwer ogłasza „X zmienia nazwę na Y”.
+
+### Zmieniono
+- **Nowa obsługa myszy.** Ruch jest czytany w pikselach prosto z okna (wcześniej przez
+  przeliczenie Ursiny, które gubiło część ruchów po skosie). Czułość 1,0 = 0,1° obrotu na piksel,
+  niezależnie od rozdzielczości i liczby klatek.
+- Szybszy ruch misia: 4,5 zamiast 3,6 kratki na sekundę.
+- Alt+Tab albo utrata okna otwiera menu i oddaje kursor systemowi.
+- Usunięto wyjście klawiszem Q (jest przycisk „Wyjdź z gry” w menu).
+- `--name` ustawia nazwę tylko na jedną grę; na stałe zmienia się ją w menu.
+
+### Uwagi
+- Protokół nadal w wersji 2; serwer 0.0.0.3 zignoruje tylko zmianę nazwy w trakcie gry.
+
+## [0.0.0.3] - 2026-12-12
+
+### Dodano
+- **Boty wbudowane w serwer.** Przy starcie serwer pyta: „Ile botów ma grać na serwerze?”
+  (Enter = 0). Liczbę można też podać od razu: `--boty 6`.
+- Podana liczba to miejsca dla botów: każdy dołączający człowiek zajmuje miejsce jednego bota,
+  a gdy człowiek wychodzi, bot wraca. Przykład: `--boty 6` i 2 ludzi = 4 boty.
+- W CTF serwer usuwa bota z liczniejszej drużyny, żeby drużyny zostały wyrównane,
+  i nie zabiera w pierwszej kolejności bota, który niesie flagę.
+- Boty serwerowe mają czas reakcji (0,35 s) przed pierwszym strzałem i strzelają wolniej niż człowiek.
+- Feed zdarzeń: „Bot-… ustępuje miejsca graczowi …”.
+- Stan gracza zawiera znacznik bota (`b`), na przyszłość dla tabeli wyników.
+
+### Zmieniono
+- Nazwa programu w oknie gry, logach i dokumentach: „Miśkillerzy”.
+- Wersja .exe zawiera już tylko `Miśkillerzy.exe` i `Miśkillerzy-Serwer.exe`;
+  osobny program z botami nie jest potrzebny (`bot.py` zostaje jako narzędzie do testów sieci).
+
+- `Buduj_Exe.bat` buduje z zainstalowanego Pythona i bibliotek, które już są
+  (bez osobnego środowiska `.venv_build`). Wybiera Pythona, który ma Ursinę,
+  a `pip` uruchamia tylko dla brakujących pakietów (ursina, panda3d, PyInstaller).
+
+### Uwagi
+- Protokół się nie zmienił (wersja 2): klient 0.0.0.2 połączy się z serwerem 0.0.0.3.
+- Ludzi serwer nie przenosi między drużynami. Gdy wyjdą sami ludzie z jednej drużyny,
+  a botów nie ma do uzupełnienia, drużyny mogą być nierówne.
+
+## [0.0.0.2] - 2026-12-12
+
+### Dodano
+- Tryb **CTF (przechwytywanie flagi)**: misie brunatne kontra misie polarne.
+  - Każda drużyna ma bazę z flagą. Trzeba porwać flagę wroga i donieść ją do swojej bazy,
+    a punkt liczy się tylko wtedy, gdy własna flaga stoi w bazie.
+  - Zabity miś gubi niesioną flagę. Dotknięcie własnej leżącej flagi odsyła ją do bazy;
+    nietknięta wraca sama po 20 s.
+  - Runda kończy się po 3 przechwyceniach (`--limit`), potem 8 s przerwy i nowa runda.
+  - Pociski przelatują przez misie z własnej drużyny (brak ognia bratobójczego).
+  - Gracze trafiają do mniej licznej drużyny i odradzają się we własnej bazie.
+- Nowa symetryczna mapa „Leśna Polana” (32×21) z bazami drużyn po obu stronach.
+- Flagi i podesty baz w 3D; flaga niesiona przez misia jest widoczna nad nim.
+- HUD trybu CTF: wynik drużyn, stan obu flag, nazwa drużyny, podpowiedzi
+  („Masz flagę wroga!…”, „…ucieka z naszą flagą!”), ekran zwycięstwa.
+- Tabela wyników (Tab) podzielona na drużyny, z liczbą przechwyceń.
+- Boty grają w CTF: wyszukują drogę (BFS) do flagi wroga, odnoszą ją do bazy
+  i ścigają misia, który porwał ich flagę. Nie strzelają do swoich.
+- Opcja serwera `--mode dm` przywraca tryb każdy na każdego.
+- `CHANGELOG.md` z historią wersji.
+- Budowanie wersji `.exe` dla Windows: `Buduj_Exe.bat` + `Miskillerzy.spec` (PyInstaller,
+  tryb katalogu). Powstają `Miśkillerzy.exe` (gra), `Miśkillerzy-Serwer.exe` i `Miśkillerzy-Boty.exe`
+  ze wspólnymi bibliotekami oraz archiwum .zip do przenoszenia na komputery bez Pythona.
+- `wersja.txt` z nazwą programu, numerem wersji i autorem; metryczka wersji i autora w plikach .exe.
+- `.gitignore` dla katalogów budowania.
+
+### Zmieniono
+- Futro misiów w CTF ma kolor drużyny (brązowe lub białe), podpisy nad głowami też.
+- Wersja protokołu podniesiona do 2: klient 0.0.0.1 nie połączy się z serwerem 0.0.0.2
+  (dostanie czytelny komunikat).
+- Wersja gry widoczna w tytule okna i w logu serwera.
+
+## [0.0.0.1] - 2026-12-12
+
+### Dodano
+- Pierwszy grywalny prototyp: serwer UDP i klienci 3D (Ursina) w sieci lokalnej.
+- Automatyczne wyszukiwanie serwera w LAN (rozgłaszanie na porcie UDP 27961).
+- Ruch WASD, rozglądanie myszą (także w pionie), skok.
+- Strzał natychmiastowy z Miodomiotu, trafienia liczone przez serwer z uwzględnieniem wysokości.
+- 100 HP, 34 obrażeń na trafienie, fragi, zgony, odrodzenie po 2,5 s.
+- Tryb każdy na każdego, feed zabójstw, tabela wyników pod Tab.
+- Misie z prostych brył jako placeholder, broń w widoku pierwszoosobowym.
+- Boty-misie (`bot.py`) do gry w pojedynkę i testów.
+
+[Nieopublikowane]: #
+[0.0.0.7]: #
+[0.0.0.6]: #
+[0.0.0.5]: #
+[0.0.0.4]: #
+[0.0.0.3]: #
+[0.0.0.2]: #
+[0.0.0.1]: #

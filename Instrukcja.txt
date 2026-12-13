@@ -1,0 +1,141 @@
+﻿=====================================================================
+                    MIŚKI LL – INSTRUKCJA DLA KAŻDEGO
+=====================================================================
+
+Miśki LL to strzelanka dla kilku osób, które siedzą przy komputerach
+w jednym domu (w tej samej sieci Wi-Fi albo kablowej).
+Misie brunatne grają przeciwko misiom polarnym.
+
+Najkrócej:
+  1. Na JEDNYM komputerze włącz "Serwer gry".
+  2. Na KAŻDYM komputerze (także na tym z serwerem) włącz "Miśki LL".
+  3. Gra sama znajdzie serwer. Graj!
+
+
+---------------------------------------------------------------------
+KROK 0. INSTALACJA (raz, na każdym komputerze)
+---------------------------------------------------------------------
+- Uruchom plik MiskiLL-Instalator-....exe i klikaj "Dalej".
+- Zostaw zaznaczone pole "Zezwól na grę w sieci domowej".
+  Bez tego inne komputery nie zobaczą serwera.
+- WAŻNE: na wszystkich komputerach musi być TA SAMA wersja gry.
+  Wersję sprawdzisz w pliku wersja.txt albo w czarnym oknie serwera.
+- Nowszą wersję instalujesz tak samo, na starą. Twoje ustawienia
+  i mapy zostaną.
+
+
+---------------------------------------------------------------------
+KROK 1. WŁĄCZ SERWER (na jednym komputerze)
+---------------------------------------------------------------------
+Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
+
+1. Menu Start -> Miśki LL -> "Serwer gry".
+2. Otworzy się CZARNE OKNO. Zapyta o dwie rzeczy:
+   a) MAPĘ: wpisz numer mapy z listy i naciśnij Enter.
+      (Sam Enter = pierwsza mapa z listy.)
+   b) BOTY (misie sterowane przez komputer): wpisz liczbę od 0 do 16
+      i naciśnij Enter. (Sam Enter = bez botów.)
+      Przykład: wpiszesz 6 -> w grze zawsze będzie 6 misiów.
+      Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
+3. W oknie pojawi się linia "Adres tego komputera w sieci: ...".
+   Zapisz ten adres (np. 192.168.1.15) - przyda się, gdyby coś
+   nie działało.
+4. NIE ZAMYKAJ czarnego okna! Zamknięcie okna = koniec gry dla
+   wszystkich. Możesz je zminimalizować.
+   Koniec gry: zamknij okno albo naciśnij w nim Ctrl+C.
+
+Jeśli Windows zapyta o zgodę w zaporze - kliknij "Zezwól"
+(zaznacz "Sieci prywatne").
+
+
+---------------------------------------------------------------------
+KROK 2. WŁĄCZ GRĘ (na każdym komputerze)
+---------------------------------------------------------------------
+1. Menu Start -> Miśki LL -> "Miśki LL" (albo ikona na pulpicie).
+2. Gra przez ok. 3 sekundy SAMA SZUKA serwera w sieci.
+   Nic nie musisz wpisywać.
+3. Za pierwszym razem otworzy się menu: wpisz imię swojego misia
+   i zamknij menu klawiszem Esc. Imię zostanie zapamiętane.
+4. Kliknij myszką w okno gry - od teraz myszka obraca misia.
+
+Grać można też na tym samym komputerze, na którym działa serwer.
+
+
+---------------------------------------------------------------------
+STEROWANIE
+---------------------------------------------------------------------
+  Myszka ............ rozglądanie się (najpierw kliknij w okno gry)
+  Lewy przycisk ..... strzał
+  W A S D ........... chodzenie (przód, lewo, tył, prawo)
+  Spacja ............ skok
+  Tab ............... tabela wyników
+  Esc ............... menu: imię, czułość myszy, odwrócenie osi,
+                      pełny ekran, wyjście z gry
+  F11 ............... pełny ekran / okno
+
+Za szybko albo za wolno się obracasz? Esc -> "czułość myszy".
+
+
+---------------------------------------------------------------------
+ZASADY (tryb "Zdobądź flagę")
+---------------------------------------------------------------------
+- Drużyny: misie BRUNATNE i misie POLARNE. Gra sama dobiera drużyny.
+- Każda drużyna ma flagę w swojej bazie.
+- Dobiegnij do flagi przeciwników - podniesiesz ją sam(a).
+- Zanieś ją do SWOJEJ bazy. Punkt liczy się tylko wtedy, gdy
+  Twoja flaga też stoi w bazie.
+- Wygrywa drużyna, która pierwsza zdobędzie 3 punkty.
+- Trafiony miś traci zdrowie. 3 trafienia = miś wraca na start
+  po 2,5 sekundy. Kto niesie flagę i oberwie, ten ją upuszcza.
+  Upuszczona flaga po 20 sekundach sama wraca do bazy.
+- Swoich nie da się zranić.
+
+
+---------------------------------------------------------------------
+GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
+---------------------------------------------------------------------
+1. Czy czarne okno serwera jest włączone na drugim komputerze?
+2. Czy oba komputery są w TEJ SAMEJ sieci Wi-Fi?
+   (Nie w sieci "dla gości" i nie na telefonie jako hotspot
+   z izolacją.)
+3. Czy wszędzie jest ta sama wersja gry?
+4. Zapora Windows: na komputerze z serwerem otwórz
+   Ustawienia -> Sieć i Internet -> Wi-Fi (albo Ethernet) ->
+   kliknij swoją sieć -> wybierz "Sieć PRYWATNA".
+   W sieci "publicznej" Windows blokuje grę.
+5. Ostatnia deska ratunku - podaj adres serwera ręcznie:
+   a) Na pulpicie kliknij prawym przyciskiem ikonę "Miśki LL"
+      -> Właściwości.
+   b) W polu "Element docelowy" dopisz NA KOŃCU, za cudzysłowem,
+      spację i:   --host 192.168.1.15
+      (zamiast 192.168.1.15 wpisz adres z czarnego okna serwera).
+      Ma wyglądać mniej więcej tak:
+      "C:\Program Files\Miśki LL\MiskiLL.exe" --host 192.168.1.15
+   c) Kliknij OK i uruchom grę tą ikoną.
+   Gdy adres serwera się zmieni, popraw go albo usuń dopisek.
+
+
+---------------------------------------------------------------------
+WŁASNE MAPY
+---------------------------------------------------------------------
+1. Menu Start -> Miśki LL -> "Edytor map".
+   Edytor otworzy się w przeglądarce internetowej.
+2. Narysuj mapę (ściany, podłogi, schody, bazy, flagi, starty).
+3. Kliknij "Zapisz mapę" i zapisz plik w folderze "Moje mapy"
+   (Menu Start -> Miśki LL -> "Moje mapy").
+4. Przy starcie serwer pokaże Twoją mapę na liście.
+Mapa jest potrzebna TYLKO na komputerze z serwerem - gracze dostaną
+ją automatycznie.
+
+
+---------------------------------------------------------------------
+INNE PROBLEMY
+---------------------------------------------------------------------
+- Gra się zacina: włącz mniej botów albo zamknij inne programy.
+- Myszka "ucieka" z okna: kliknij w okno gry.
+- Chcę wyjść: Esc -> "Wyjdź z gry".
+- Ustawienia gry są w:  %APPDATA%\MiskiLL\ustawienia.json
+  (usuń ten plik, a gra zapyta o imię jak za pierwszym razem).
+
+Miłej zabawy!
+Autor: Krzysztof Markowski

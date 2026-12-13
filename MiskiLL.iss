@@ -1,0 +1,100 @@
+﻿; =====================================================================
+;  MiskiLL.iss – instalator gry „Miśki LL” (Inno Setup 7; działa też z 6.3+)
+;  Autor: Krzysztof Markowski
+;
+;  Budowanie: Buduj_Instalator.bat (buduje .exe w trybie katalogu, potem ten plik).
+;  Ręcznie:   ISCC.exe /DAppVersion=0.0.0.7 MiskiLL.iss
+;
+;  AKTUALIZACJE: AppId poniżej NIGDY się nie zmienia. Dzięki temu nowszy
+;  instalator rozpozna zainstalowaną grę, zainstaluje się w tym samym
+;  folderze i podmieni pliki. Ustawienia gracza (%APPDATA%\MiskiLL) i jego
+;  mapy (Dokumenty\MiskiLL\mapy) leżą poza folderem gry, więc zostają.
+; =====================================================================
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0.7"
+#endif
+#define AppName      "Miśki LL"
+#define AppPublisher "Krzysztof Markowski"
+#define AppExe       "MiskiLL.exe"
+#define ServerExe    "MiskiLL-Serwer.exe"
+#define SourceDir    "dist\MiskiLL"
+#define FirewallRule "Miski LL"
+
+[Setup]
+AppId={{0D980341-C552-427A-A788-786869002B9D}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppPublisher}
+AppCopyright=© {#AppPublisher}
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription=Instalator gry {#AppName}
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+; licencja (MIT + wyłączenie odpowiedzialności + cudze biblioteki) do akceptacji w instalatorze
+LicenseFile=Licencja.txt
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+UsePreviousAppDir=yes
+; Instalacja dla wszystkich (z uprawnieniami administratora, z regułą zapory)
+; albo – po wyborze w okienku – tylko dla siebie, bez administratora.
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=.
+OutputBaseFilename=MiskiLL-Instalator-{#AppVersion}
+SetupIconFile=miski.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+; zamknij grę i serwer, jeśli są uruchomione podczas aktualizacji
+CloseApplications=yes
+RestartApplications=no
+; folder Dokumenty\MiskiLL\mapy zakładamy świadomie dla osoby instalującej
+UsedUserAreasWarning=no
+
+[Languages]
+Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "firewall"; Description: "Zezwól na grę w sieci domowej (reguła Zapory Windows dla sieci prywatnej)"; GroupDescription: "Sieć:"; Check: IsAdminInstallMode
+
+[InstallDelete]
+; przy aktualizacji usuń stare biblioteki, żeby nie mieszały się z nowymi
+Type: filesandordirs; Name: "{app}\_internal"
+; skróty o starych nazwach (do 0.0.0.6)
+Type: files; Name: "{group}\{#AppName} – serwer.lnk"
+Type: files; Name: "{group}\{#AppName} – edytor map.lnk"
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Dirs]
+Name: "{userdocs}\MiskiLL\mapy"
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Comment: "Zagraj w {#AppName}"
+Name: "{group}\Serwer gry"; Filename: "{app}\{#ServerExe}"; WorkingDir: "{app}"; Comment: "Załóż grę w sieci domowej (z botami)"
+Name: "{group}\Edytor map"; Filename: "{app}\edytor_map.html"; IconFilename: "{app}\miski.ico"; Comment: "Twórz własne mapy w przeglądarce"
+Name: "{group}\Instrukcja"; Filename: "{app}\Instrukcja.txt"; Comment: "Jak włączyć serwer, dodać boty i zagrać"
+Name: "{group}\Moje mapy"; Filename: "{userdocs}\MiskiLL\mapy"; Comment: "Tu zapisuj mapy z edytora"
+Name: "{group}\Odinstaluj {#AppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+; reguły zapory (najpierw usuwamy stare, żeby się nie dublowały przy aktualizacji)
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; Tasks: firewall
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#ServerExe}"" enable=yes profile=private"; Flags: runhidden; Tasks: firewall
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile=private"; Flags: runhidden; Tasks: firewall
+Filename: "{app}\Instrukcja.txt"; Description: "Pokaż instrukcję"; Flags: postinstall shellexec skipifsilent nowait unchecked
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; RunOnceId: "UsunRegulyZapory"; Check: IsAdminInstallMode

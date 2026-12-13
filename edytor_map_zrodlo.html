@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Miśki LL – edytor map</title>
+<meta name="author" content="Krzysztof Markowski">
+<style>
+  :root { --bg:#1d1a16; --panel:#2a251f; --line:#463d32; --text:#efe6d8; --muted:#b5a892; --accent:#f0b428; --bad:#e0644a; --ok:#7cc46a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.35 "Segoe UI", system-ui, sans-serif; }
+  body { display:grid; grid-template-columns: 250px 1fr 380px; grid-template-rows: 44px 1fr; height:100vh; }
+  header { grid-column: 1 / 4; display:flex; align-items:center; gap:14px; padding:0 14px; background:#151310; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; color:var(--accent); font-weight:600; }
+  header .sp { flex:1; }
+  aside, #right { background:var(--panel); overflow:auto; padding:10px 12px; }
+  aside { border-right:1px solid var(--line); }
+  #right { border-left:1px solid var(--line); display:flex; flex-direction:column; gap:10px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; font-weight:600; }
+  h2:first-child { margin-top:2px; }
+  label { display:block; color:var(--muted); font-size:12px; margin:6px 0 2px; }
+  input[type=text], input[type=number], select { width:100%; background:#1a1714; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:5px 7px; font:inherit; }
+  .row { display:flex; gap:6px; } .row > * { flex:1; }
+  button { background:#3a3229; color:var(--text); border:1px solid #5a4e40; border-radius:5px; padding:6px 9px; font:inherit; cursor:pointer; }
+  button:hover { background:#4a4034; }
+  button.primary { background:#7a5a12; border-color:var(--accent); }
+  button.primary:hover { background:#93701a; }
+  .tools { display:grid; grid-template-columns: 1fr 1fr; gap:5px; }
+  .tool { display:flex; align-items:center; gap:7px; text-align:left; padding:5px 7px; font-size:13px; }
+  .tool.active { outline:2px solid var(--accent); background:#4a4034; }
+  .sw { width:16px; height:16px; border-radius:3px; flex:none; border:1px solid #0006; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; color:#000; }
+  .levels { display:grid; grid-template-columns: repeat(7, 1fr); gap:4px; }
+  .levels button { padding:5px 0; }
+  .levels button.active { outline:2px solid var(--accent); background:#4a4034; }
+  #center { position:relative; overflow:auto; display:flex; align-items:center; justify-content:center; background:#121110; }
+  #grid { image-rendering: pixelated; cursor:crosshair; box-shadow:0 0 0 1px var(--line); }
+  #hover { position:absolute; left:10px; bottom:8px; color:var(--muted); font-size:12px; background:#000a; padding:3px 7px; border-radius:4px; }
+  #view { width:100%; aspect-ratio: 1 / 1; background:#87aacc; border-radius:6px; cursor:grab; display:block; }
+  #view:active { cursor:grabbing; }
+  .hint { color:var(--muted); font-size:12px; }
+  #checks { margin:0; padding-left:18px; }
+  #checks li { margin:3px 0; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .legend { display:grid; grid-template-columns: 1fr 1fr; gap:3px 10px; font-size:12px; color:var(--muted); }
+  .legend span { display:flex; align-items:center; gap:6px; }
+  kbd { background:#3a3229; border:1px solid #5a4e40; border-radius:3px; padding:0 4px; font-size:11px; }
+  #toast { position:fixed; right:16px; bottom:16px; background:#3a3229; border:1px solid var(--accent); padding:8px 12px; border-radius:6px; display:none; max-width:420px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Miśki LL – edytor map</h1>
+  <span class="hint" id="version"></span>
+  <span class="sp"></span>
+  <button id="btnNew" title="Nowa pusta mapa">Nowa</button>
+  <button id="btnOpen" title="Wczytaj plik .json mapy">Wczytaj…</button>
+  <select id="examples" title="Wczytaj przykładową mapę" style="width:auto"><option value="">Przykłady…</option></select>
+  <button id="btnUndo" title="Cofnij (Ctrl+Z)">Cofnij</button>
+  <button id="btnSave" class="primary" title="Zapisz mapę jako plik .json (Ctrl+S)">Zapisz mapę</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</header>
+
+<aside>
+  <h2>Mapa</h2>
+  <label for="name">Nazwa</label><input type="text" id="name" maxlength="40">
+  <label for="author">Autor</label><input type="text" id="author" maxlength="40">
+  <label>Rozmiar (szerokość × wysokość, 8–64)</label>
+  <div class="row"><input type="number" id="w" min="8" max="64"><input type="number" id="h" min="8" max="64"><button id="btnResize">Zmień</button></div>
+
+  <h2>Narzędzia</h2>
+  <div class="tools" id="tools"></div>
+
+  <h2>Wysokość podłogi</h2>
+  <div class="levels" id="levels"></div>
+  <p class="hint">Narzędzie „Wysokość” maluje poziom 0–6 (jeden poziom = pół misia). Sąsiednie kratki różniące się o 1 to schody; wyżej trzeba podskoczyć (do 2 poziomów) albo nie da się wejść. W dół można zeskoczyć z każdej wysokości.</p>
+
+  <h2>Pędzel i symetria</h2>
+  <label for="brush">Rozmiar pędzla</label>
+  <select id="brush"><option value="1">1 × 1</option><option value="2">2 × 2</option><option value="3">3 × 3</option><option value="5">5 × 5</option></select>
+  <label for="sym">Symetria (uczciwe mapy CTF)</label>
+  <select id="sym">
+    <option value="none">brak</option>
+    <option value="h" selected>lewo ↔ prawo (z zamianą drużyn)</option>
+    <option value="hv">lewo ↔ prawo i góra ↔ dół</option>
+  </select>
+  <p class="hint">Lewy przycisk myszy maluje, prawy przywraca podłogę. <kbd>1</kbd>–<kbd>9</kbd> wybiera narzędzie, <kbd>Ctrl+Z</kbd> cofa.</p>
+</aside>
+
+<main id="center">
+  <canvas id="grid"></canvas>
+  <div id="hover"></div>
+</main>
+
+<section id="right">
+  <div>
+    <h2>Podgląd 3D</h2>
+    <canvas id="view" width="700" height="700"></canvas>
+    <div class="hint">Przeciągnij, żeby obrócić; kółko myszy przybliża.</div>
+  </div>
+  <div>
+    <h2>Sprawdzenie mapy</h2>
+    <ul id="checks"></ul>
+  </div>
+  <div>
+    <h2>Jak zagrać na tej mapie</h2>
+    <ol class="hint" style="padding-left:18px;margin:0">
+      <li>Kliknij <b>Zapisz mapę</b> i zapisz plik w folderze <b>Dokumenty\MiskiLL\mapy</b> (albo w folderze <b>mapy</b> obok serwera).</li>
+      <li>Uruchom serwer i wybierz mapę z listy albo: <code>MiskiLL-Serwer.exe --mapa moja_mapa</code></li>
+      <li>Gracze nie muszą mieć pliku – serwer wysyła im mapę sam.</li>
+    </ol>
+  </div>
+  <div>
+    <h2>Legenda</h2>
+    <div class="legend" id="legend"></div>
+  </div>
+</section>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Dane wbudowane: przykładowe mapy (wstawiane przy budowaniu pliku)
+// ---------------------------------------------------------------------------
+const EXAMPLES = /*EXAMPLES*/[];
+const GAME_VERSION = "/*VERSION*/";
+
+// ---------------------------------------------------------------------------
+// Model mapy – ten sam format co w grze (mapa.py)
+// ---------------------------------------------------------------------------
+const WALLS = "#WM";
+const LEVEL_HEIGHT = 0.5, MAX_LEVEL = 6, MIN_SIZE = 8, MAX_SIZE = 64;
+const TOOLS = [
+  { id: ".", name: "Podłoga",          color: "#6e965a" },
+  { id: "#", name: "Ściana: cegła",    color: "#be7864" },
+  { id: "W", name: "Ściana: drewno",   color: "#966437" },
+  { id: "M", name: "Ściana: miód",     color: "#f0b428" },
+  { id: "H", name: "Wysokość",         color: "#c8ba94", label: "↑" },
+  { id: "b", name: "Start brunatnych", color: "#8b5a2b", label: "b" },
+  { id: "p", name: "Start polarnych",  color: "#ececE6", label: "p" },
+  { id: "S", name: "Start wspólny",    color: "#9ad0ff", label: "S" },
+  { id: "B", name: "Flaga brunatnych", color: "#8b5a2b", label: "B" },
+  { id: "P", name: "Flaga polarnych",  color: "#ececE6", label: "P" },
+];
+const SWAP = { b: "p", p: "b", B: "P", P: "B" };
+const LEVEL_COLORS = ["#6e965a", "#968c69", "#a59673", "#b2a27d", "#beae88", "#c8ba94", "#d2c6a0"];
+
+let map = null;           // { name, author, w, h, t: [[char]], l: [[int]] }
+let tool = "#", level = 1;
+let undo = [];
+
+function blankMap(w, h, name) {
+  const t = [], l = [];
+  for (let y = 0; y < h; y++) {
+    t.push([]); l.push([]);
+    for (let x = 0; x < w; x++) {
+      t[y].push(x === 0 || y === 0 || x === w - 1 || y === h - 1 ? "#" : ".");
+      l[y].push(0);
+    }
+  }
+  return { name: name || "Nowa mapa", author: "", w, h, t, l };
+}
+
+function fromJSON(data) {
+  if (!data || !Array.isArray(data.tiles) || !data.tiles.length) throw new Error("to nie jest plik mapy Miśki LL (brak 'tiles')");
+  const h = data.tiles.length, w = data.tiles[0].length;
+  if (w < 4 || h < 4 || w > MAX_SIZE || h > MAX_SIZE) throw new Error("zły rozmiar mapy");
+  const m = blankMap(w, h, data.name || "Bez nazwy");
+  m.author = data.author || "";
+  for (let y = 0; y < h; y++) {
+    if (data.tiles[y].length !== w) throw new Error(`wiersz ${y + 1} ma złą długość`);
+    for (let x = 0; x < w; x++) {
+      const ch = data.tiles[y][x];
+      if (!"#WM.SbpBP".includes(ch)) throw new Error(`nieznany znak '${ch}' w wierszu ${y + 1}`);
+      m.t[y][x] = ch;
+      const hv = data.heights ? parseInt(data.heights[y][x], 10) : 0;
+      m.l[y][x] = Number.isFinite(hv) ? Math.max(0, Math.min(MAX_LEVEL, hv)) : 0;
+    }
+  }
+  enforceBorder(m);
+  return m;
+}
+
+function toJSON(m) {
+  enforceBorder(m);
+  return {
+    format: "miski-ll-mapa", version: 1, name: m.name, author: m.author,
+    width: m.w, height: m.h,
+    tiles: m.t.map(r => r.join("")),
+    heights: m.l.map(r => r.join("")),
+  };
+}
+
+function enforceBorder(m) {
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++)
+    if (x === 0 || y === 0 || x === m.w - 1 || y === m.h - 1) { m.t[y][x] = "#"; m.l[y][x] = 0; }
+}
+
+function snapshot() { return JSON.stringify(toJSON(map)); }
+function pushUndo() { undo.push(snapshot()); if (undo.length > 100) undo.shift(); }
+function doUndo() { if (!undo.length) return toast("Nie ma czego cofać."); map = fromJSON(JSON.parse(undo.pop())); syncInputs(); changed(); }
+
+// ---------------------------------------------------------------------------
+// Malowanie
+// ---------------------------------------------------------------------------
+function inside(x, y) { return x > 0 && y > 0 && x < map.w - 1 && y < map.h - 1; }
+
+function setCell(x, y, what) {
+  if (!inside(x, y)) return;
+  if (what.level !== undefined) { map.l[y][x] = what.level; return; }
+  const ch = what.ch;
+  if (ch === "B" || ch === "P") {   // flaga drużyny jest tylko jedna – stara znika
+    for (let yy = 0; yy < map.h; yy++) for (let xx = 0; xx < map.w; xx++) if (map.t[yy][xx] === ch) map.t[yy][xx] = ".";
+  }
+  map.t[y][x] = ch;
+}
+
+function paint(cx, cy, erase) {
+  const size = +document.getElementById("brush").value;
+  const sym = document.getElementById("sym").value;
+  const isFlag = !erase && (tool === "B" || tool === "P");
+  const n = isFlag ? 1 : size, off = Math.floor((n - 1) / 2);
+  for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+    const x = cx - off + dx, y = cy - off + dy;
+    const what = erase ? { ch: "." } : tool === "H" ? { level } : { ch: tool };
+    const targets = [[x, y, what]];
+    const swapped = what.ch && SWAP[what.ch] ? { ch: SWAP[what.ch] } : what;
+    if (sym === "h" || sym === "hv") targets.push([map.w - 1 - x, y, swapped]);
+    if (sym === "hv" && !isFlag) {
+      targets.push([x, map.h - 1 - y, what]);
+      targets.push([map.w - 1 - x, map.h - 1 - y, swapped]);
+    }
+    for (const [tx, ty, w] of targets) setCell(tx, ty, w);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sprawdzanie mapy – te same zasady co serwer (mapa.py: problems)
+// ---------------------------------------------------------------------------
+function cellsOf(chars) {
+  const out = [];
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) if (chars.includes(map.t[y][x])) out.push([x, y]);
+  return out;
+}
+
+function reachable(sx, sy) {
+  const seen = new Uint8Array(map.w * map.h), q = [[sx, sy]];
+  seen[sy * map.w + sx] = 1;
+  while (q.length) {
+    const [x, y] = q.shift();
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+      if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h || seen[ny * map.w + nx]) continue;
+      if (WALLS.includes(map.t[ny][nx])) continue;
+      if ((map.l[ny][nx] - map.l[y][x]) * LEVEL_HEIGHT > 0.55) continue;   // za wysoki stopień
+      seen[ny * map.w + nx] = 1; q.push([nx, ny]);
+    }
+  }
+  return seen;
+}
+
+function check() {
+  const out = [];
+  const B = cellsOf("B"), P = cellsOf("P"), b = cellsOf("b"), p = cellsOf("p"), S = cellsOf("S");
+  const good = (t) => out.push(["ok", t]), bad = (t) => out.push(["bad", t]);
+  B.length === 1 ? good("Flaga brunatnych postawiona") : bad(`Potrzebna dokładnie jedna flaga brunatnych (jest ${B.length})`);
+  P.length === 1 ? good("Flaga polarnych postawiona") : bad(`Potrzebna dokładnie jedna flaga polarnych (jest ${P.length})`);
+  b.length + S.length ? good(`Starty brunatnych: ${b.length + S.length}`) : bad("Brak punktu startu dla brunatnych");
+  p.length + S.length ? good(`Starty polarnych: ${p.length + S.length}`) : bad("Brak punktu startu dla polarnych");
+  if (B.length === 1 && P.length === 1) {
+    let lost = [];
+    for (const [sx, sy] of [...b, ...p, ...S]) {
+      const r = reachable(sx, sy);
+      if (!r[B[0][1] * map.w + B[0][0]] || !r[P[0][1] * map.w + P[0][0]]) lost.push(`(${sx},${sy})`);
+    }
+    lost.length ? bad(`Z punktów ${lost.slice(0, 4).join(", ")} nie da się dojść do obu flag – za wysoki stopień albo zamurowane przejście`)
+                 : good("Z każdego startu da się dojść do obu flag");
+  }
+  const ok = out.every(([k]) => k === "ok");
+  document.getElementById("checks").innerHTML = out.map(([k, t]) => `<li class="${k}">${k === "ok" ? "✔" : "✖"} ${escapeHtml(t)}</li>`).join("")
+    + `<li class="${ok ? "ok" : "bad"}" style="list-style:none;margin-left:-18px;margin-top:6px"><b>${ok ? "Mapa gotowa do gry w CTF." : "Popraw błędy, zanim zagrasz w CTF."}</b></li>`;
+  return ok;
+}
+
+function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// ---------------------------------------------------------------------------
+// Siatka 2D
+// ---------------------------------------------------------------------------
+const grid = document.getElementById("grid"), g = grid.getContext("2d");
+let cell = 20, hoverCell = null;
+
+function layout() {
+  const area = document.getElementById("center");
+  cell = Math.max(8, Math.min(32, Math.floor(Math.min((area.clientWidth - 30) / map.w, (area.clientHeight - 30) / map.h))));
+  const dpr = window.devicePixelRatio || 1;
+  grid.width = map.w * cell * dpr; grid.height = map.h * cell * dpr;
+  grid.style.width = map.w * cell + "px"; grid.style.height = map.h * cell + "px";
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw2d();
+}
+
+function draw2d() {
+  g.clearRect(0, 0, map.w * cell, map.h * cell);
+  g.textAlign = "center"; g.textBaseline = "middle";
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
+    const ch = map.t[y][x], lv = map.l[y][x], px = x * cell, py = y * cell;
+    const wall = TOOLS.find(t => t.id === ch && WALLS.includes(ch));
+    g.fillStyle = wall ? wall.color : LEVEL_COLORS[lv];
+    g.fillRect(px, py, cell, cell);
+    if (!wall && lv > 0 && cell >= 14) {
+      g.fillStyle = "#0008"; g.font = `${Math.floor(cell * 0.45)}px sans-serif`;
+      g.fillText(lv, px + cell * 0.78, py + cell * 0.25);
+    }
+    if ("bpS".includes(ch)) {
+      const tl = TOOLS.find(t => t.id === ch);
+      g.fillStyle = tl.color; g.strokeStyle = "#000"; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(px + cell / 2, py + cell / 2, cell * 0.32, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    if ("BP".includes(ch)) {
+      g.fillStyle = "#222"; g.fillRect(px + cell * 0.3, py + cell * 0.15, cell * 0.08, cell * 0.7);
+      g.fillStyle = ch === "B" ? "#7a461e" : "#f5f5fa"; g.strokeStyle = "#000"; g.lineWidth = 1;
+      g.fillRect(px + cell * 0.38, py + cell * 0.15, cell * 0.42, cell * 0.3); g.strokeRect(px + cell * 0.38, py + cell * 0.15, cell * 0.42, cell * 0.3);
+    }
+  }
+  g.strokeStyle = "#0003"; g.lineWidth = 1;
+  g.beginPath();
+  for (let x = 0; x <= map.w; x++) { g.moveTo(x * cell + 0.5, 0); g.lineTo(x * cell + 0.5, map.h * cell); }
+  for (let y = 0; y <= map.h; y++) { g.moveTo(0, y * cell + 0.5); g.lineTo(map.w * cell, y * cell + 0.5); }
+  g.stroke();
+  const sym = document.getElementById("sym").value;
+  g.strokeStyle = "#f0b42888"; g.setLineDash([6, 4]); g.beginPath();
+  if (sym !== "none") { g.moveTo(map.w * cell / 2, 0); g.lineTo(map.w * cell / 2, map.h * cell); }
+  if (sym === "hv") { g.moveTo(0, map.h * cell / 2); g.lineTo(map.w * cell, map.h * cell / 2); }
+  g.stroke(); g.setLineDash([]);
+  if (hoverCell) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(hoverCell[0] * cell + 1, hoverCell[1] * cell + 1, cell - 2, cell - 2); }
+}
+
+let painting = 0;
+function cellAt(ev) {
+  const r = grid.getBoundingClientRect();
+  return [Math.floor((ev.clientX - r.left) / cell), Math.floor((ev.clientY - r.top) / cell)];
+}
+grid.addEventListener("contextmenu", e => e.preventDefault());
+grid.addEventListener("mousedown", e => {
+  pushUndo(); painting = e.button === 2 ? 2 : 1;
+  const [x, y] = cellAt(e); paint(x, y, painting === 2); changed();
+});
+window.addEventListener("mouseup", () => { painting = 0; });
+grid.addEventListener("mousemove", e => {
+  const [x, y] = cellAt(e);
+  hoverCell = [x, y];
+  if (x >= 0 && y >= 0 && x < map.w && y < map.h)
+    document.getElementById("hover").textContent = `kratka (${x}, ${y}) · poziom ${map.l[y][x]} · ${describe(map.t[y][x])}`;
+  if (painting) { paint(x, y, painting === 2); changed(); } else draw2d();
+});
+grid.addEventListener("mouseleave", () => { hoverCell = null; draw2d(); });
+function describe(ch) { const t = TOOLS.find(t => t.id === ch); return t ? t.name : "?"; }
+
+// ---------------------------------------------------------------------------
+// Podgląd 3D (czysty WebGL, bez bibliotek – działa bez internetu)
+// ---------------------------------------------------------------------------
+const view = document.getElementById("view");
+const gl = view.getContext("webgl", { antialias: true });
+let glProg = null, glBuf = null, glCount = 0;
+let yaw = 0.7, pitch = 0.75, dist = 1.4;
+
+function hex(c) { return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255); }
+
+function initGL() {
+  if (!gl) return;
+  const vs = `attribute vec3 p; attribute vec3 n; attribute vec3 c; uniform mat4 m; varying vec3 vc;
+    void main(){ gl_Position = m * vec4(p,1.0); float d = max(dot(normalize(n), normalize(vec3(0.5,1.0,0.3))),0.0); vc = c*(0.45+0.6*d); }`;
+  const fs = `precision mediump float; varying vec3 vc; void main(){ gl_FragColor = vec4(vc,1.0); }`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  glProg = gl.createProgram();
+  gl.attachShader(glProg, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(glProg); gl.useProgram(glProg);
+  glBuf = gl.createBuffer();
+  gl.enable(gl.DEPTH_TEST);
+}
+
+function buildMesh() {
+  if (!gl) return;
+  const data = [];
+  const wallH = Math.max(3.0, Math.max(...map.l.flat()) * LEVEL_HEIGHT + 2.5);
+  // prostopadłościan [x0,x1]×[y0,y1]×[z0,z1] (y w górę); rysujemy też dno i boki
+  function box(x0, z0, x1, z1, y0, y1, col) {
+    const [r, gg, b] = col;
+    const faces = [
+      [[0, 1, 0], [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+      [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      [[0, 0, 1], [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]]],
+      [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+      [[1, 0, 0], [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]]],
+    ];
+    for (const [n, q] of faces) for (const i of [0, 1, 2, 0, 2, 3]) data.push(...q[i], ...n, r, gg, b);
+  }
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
+    const ch = map.t[y][x];
+    if (WALLS.includes(ch)) { box(x, y, x + 1, y + 1, 0, wallH, hex(TOOLS.find(t => t.id === ch).color)); continue; }
+    const top = map.l[y][x] * LEVEL_HEIGHT;
+    const shade = ((x + y) % 2) ? 0.96 : 1.0;
+    box(x, y, x + 1, y + 1, top > 0 ? 0 : -0.05, top, hex(LEVEL_COLORS[map.l[y][x]]).map(v => v * shade));
+    if ("bpS".includes(ch)) box(x + 0.3, y + 0.3, x + 0.7, y + 0.7, top, top + 0.9, hex(TOOLS.find(t => t.id === ch).color));
+    if ("BP".includes(ch)) {
+      box(x + 0.15, y + 0.15, x + 0.85, y + 0.85, top, top + 0.12, ch === "B" ? hex("#f0b428") : hex("#6eaae6"));
+      box(x + 0.47, y + 0.47, x + 0.53, y + 0.53, top, top + 1.8, [0.25, 0.22, 0.2]);
+      box(x + 0.53, y + 0.48, x + 1.1, y + 0.52, top + 1.35, top + 1.75, ch === "B" ? hex("#7a461e") : hex("#f5f5fa"));
+    }
+  }
+  const arr = new Float32Array(data);
+  gl.bindBuffer(gl.ARRAY_BUFFER, glBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+  glCount = arr.length / 9;
+}
+
+function mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; }
+function perspective(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]); }
+function lookAt(e, c, u) {
+  const sub = (a, b) => a.map((v, i) => v - b[i]), nrm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const z = nrm(sub(e, c)), x = nrm(cross(u, z)), y = cross(z, x);
+  return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]);
+}
+
+function render3d() {
+  if (!gl) return;
+  const W = view.clientWidth * (window.devicePixelRatio || 1), H = view.clientHeight * (window.devicePixelRatio || 1);
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  gl.viewport(0, 0, view.width, view.height);
+  gl.clearColor(0.53, 0.67, 0.8, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const size = Math.max(map.w, map.h), cx = map.w / 2, cz = map.h / 2, r = size * dist;
+  const eye = [cx + r * Math.cos(pitch) * Math.sin(yaw), r * Math.sin(pitch), cz + r * Math.cos(pitch) * Math.cos(yaw)];
+  const m = mul(perspective(0.8, view.width / view.height, 0.1, size * 10), lookAt(eye, [cx, 0, cz], [0, 1, 0]));
+  gl.useProgram(glProg);
+  gl.uniformMatrix4fv(gl.getUniformLocation(glProg, "m"), false, m);
+  gl.bindBuffer(gl.ARRAY_BUFFER, glBuf);
+  const stride = 36;
+  [["p", 0], ["n", 12], ["c", 24]].forEach(([name, off]) => {
+    const loc = gl.getAttribLocation(glProg, name); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, stride, off);
+  });
+  gl.drawArrays(gl.TRIANGLES, 0, glCount);
+}
+
+let drag = null;
+view.addEventListener("mousedown", e => { drag = [e.clientX, e.clientY]; });
+window.addEventListener("mousemove", e => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.01; pitch = Math.max(0.15, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.01));
+  drag = [e.clientX, e.clientY]; render3d();
+});
+window.addEventListener("mouseup", () => { drag = null; });
+view.addEventListener("wheel", e => { e.preventDefault(); dist = Math.max(0.35, Math.min(3, dist * (e.deltaY > 0 ? 1.1 : 0.9))); render3d(); }, { passive: false });
+
+// ---------------------------------------------------------------------------
+// Interfejs
+// ---------------------------------------------------------------------------
+let meshTimer = null;
+function changed() {
+  draw2d(); check();
+  clearTimeout(meshTimer); meshTimer = setTimeout(() => { buildMesh(); render3d(); }, 60);
+}
+
+function syncInputs() {
+  document.getElementById("name").value = map.name;
+  document.getElementById("author").value = map.author;
+  document.getElementById("w").value = map.w;
+  document.getElementById("h").value = map.h;
+  layout();
+}
+
+function buildToolbar() {
+  const box = document.getElementById("tools");
+  TOOLS.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.className = "tool"; b.dataset.id = t.id; b.title = `${t.name} (klawisz ${i < 9 ? i + 1 : 0})`;
+    b.innerHTML = `<span class="sw" style="background:${t.color}">${t.label || ""}</span>${t.name}`;
+    b.onclick = () => selectTool(t.id);
+    box.appendChild(b);
+  });
+  const lv = document.getElementById("levels");
+  for (let i = 0; i <= MAX_LEVEL; i++) {
+    const b = document.createElement("button"); b.textContent = i; b.dataset.level = i;
+    b.style.background = LEVEL_COLORS[i]; b.style.color = "#000";
+    b.onclick = () => { level = i; selectTool("H"); };
+    lv.appendChild(b);
+  }
+  const leg = document.getElementById("legend");
+  leg.innerHTML = TOOLS.filter(t => t.id !== "H").map(t => `<span><span class="sw" style="background:${t.color}">${t.label || ""}</span>${t.name}</span>`).join("")
+    + `<span><span class="sw" style="background:${LEVEL_COLORS[3]}">3</span>Podłoga na poziomie 3</span>`;
+}
+
+function selectTool(id) {
+  tool = id;
+  document.querySelectorAll(".tool").forEach(b => b.classList.toggle("active", b.dataset.id === id));
+  document.querySelectorAll(".levels button").forEach(b => b.classList.toggle("active", id === "H" && +b.dataset.level === level));
+}
+
+function toast(text) {
+  const t = document.getElementById("toast"); t.textContent = text; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.style.display = "none"; }, 4500);
+}
+
+function slug(s) {
+  return (s || "mapa").replace(/ł/g, "l").replace(/Ł/g, "L").normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "mapa";
+}
+
+async function saveMap() {
+  const ok = check();
+  const text = JSON.stringify(toJSON(map), null, 1);
+  const fname = slug(map.name) + ".json";
+  if (window.showSaveFilePicker) {        // Chrome / Edge: od razu do wybranego folderu (np. mapy)
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: fname, types: [{ description: "Mapa Miśki LL", accept: { "application/json": [".json"] } }] });
+      const w = await handle.createWritable(); await w.write(text); await w.close();
+      return toast(`Zapisano ${handle.name}.` + (ok ? "" : " Uwaga: mapa ma jeszcze błędy (patrz Sprawdzenie mapy)."));
+    } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = fname; a.click(); URL.revokeObjectURL(a.href);
+  toast(`Pobrano ${fname}. Przenieś plik do folderu Dokumenty\\MiskiLL\\mapy.` + (ok ? "" : " Uwaga: mapa ma jeszcze błędy."));
+}
+
+function resizeMap(w, h) {
+  w = Math.max(MIN_SIZE, Math.min(MAX_SIZE, w | 0)); h = Math.max(MIN_SIZE, Math.min(MAX_SIZE, h | 0));
+  pushUndo();
+  const m = blankMap(w, h, map.name); m.author = map.author;
+  for (let y = 1; y < Math.min(h, map.h) - 1; y++) for (let x = 1; x < Math.min(w, map.w) - 1; x++) { m.t[y][x] = map.t[y][x]; m.l[y][x] = map.l[y][x]; }
+  enforceBorder(m); map = m; syncInputs(); changed();
+}
+
+document.getElementById("name").oninput = e => { map.name = e.target.value; };
+document.getElementById("author").oninput = e => { map.author = e.target.value; };
+document.getElementById("btnResize").onclick = () => resizeMap(+document.getElementById("w").value, +document.getElementById("h").value);
+document.getElementById("btnNew").onclick = () => {
+  if (!confirm("Zacząć nową, pustą mapę? Niezapisane zmiany przepadną (ale można je cofnąć).")) return;
+  pushUndo(); map = blankMap(32, 21, "Nowa mapa"); syncInputs(); changed();
+};
+document.getElementById("btnUndo").onclick = doUndo;
+document.getElementById("btnSave").onclick = saveMap;
+document.getElementById("btnOpen").onclick = () => document.getElementById("file").click();
+document.getElementById("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const m = fromJSON(JSON.parse(await f.text())); pushUndo(); map = m; syncInputs(); changed(); toast(`Wczytano mapę „${map.name}”.`); }
+  catch (err) { toast("Nie da się wczytać pliku: " + err.message); }
+  e.target.value = "";
+};
+const ex = document.getElementById("examples");
+EXAMPLES.forEach((m, i) => { const o = document.createElement("option"); o.value = i; o.textContent = m.name; ex.appendChild(o); });
+ex.onchange = () => { if (ex.value === "") return; pushUndo(); map = fromJSON(EXAMPLES[+ex.value]); ex.value = ""; syncInputs(); changed(); };
+document.getElementById("sym").onchange = draw2d;
+window.addEventListener("resize", () => { layout(); render3d(); });
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveMap(); }
+  else if (/^[0-9]$/.test(e.key)) { const i = e.key === "0" ? 9 : +e.key - 1; if (TOOLS[i]) selectTool(TOOLS[i].id); }
+});
+
+document.getElementById("version").textContent = `wersja gry ${GAME_VERSION} · autor: Krzysztof Markowski`;
+buildToolbar(); selectTool("#");
+initGL();
+map = EXAMPLES.length ? fromJSON(EXAMPLES[0]) : blankMap(32, 21, "Nowa mapa");
+syncInputs(); changed();
+if (!gl) document.getElementById("view").outerHTML = '<p class="hint">Ta przeglądarka nie obsługuje WebGL – podgląd 3D jest niedostępny.</p>';
+</script>
+</body>
+</html>
