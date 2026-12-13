@@ -19,7 +19,7 @@ import settings
 
 from common import (
     DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, GAME_PORT, GAME_VERSION, GRAVITY,
-    JUMP_SPEED, LEVEL_HEIGHT, MAP, MAX_HP, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, STEP_UP,
+    JUMP_SPEED, LEVEL_HEIGHT, MAP, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, STEP_UP,
     TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, decode, encode, floor_at, ground_height,
     move_with_collision, set_map,
 )
@@ -112,6 +112,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         held_keys, invoke, time as utime, window,
     )
     from ursina.shaders import basic_lighting_shader
+
+    from efekty import KOLOR_SHADER, ShotEffects   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
     import os
@@ -254,14 +256,15 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     damage_flash = Entity(parent=camera.ui, model="quad", scale=(3, 2), color=color.rgba(1, 0, 0, 0.0))
 
     # Broń w łapie (widok z pierwszej osoby): "Miodomiot"
-    gun = Entity(parent=camera, position=(0.32, -0.3, 0.65), shader=None)
-    Entity(parent=gun, model="cube", color=color.rgb32(60, 50, 40), scale=(0.1, 0.11, 0.55), shader=None)
+    gun = Entity(parent=camera, position=(0.32, -0.3, 0.65), shader=KOLOR_SHADER)
+    Entity(parent=gun, model="cube", color=color.rgb32(60, 50, 40), scale=(0.1, 0.11, 0.55), shader=KOLOR_SHADER)
     Entity(parent=gun, model="cube", color=color.rgb32(240, 180, 40), scale=(0.13, 0.13, 0.18), z=-0.05,
-           shader=None)
+           shader=KOLOR_SHADER)
     paw = Entity(parent=gun, model="sphere", color=color.rgb32(139, 90, 43), scale=0.17, y=-0.08, z=-0.25,
-                 shader=None)
+                 shader=KOLOR_SHADER)
+    effects = ShotEffects(floor_height=lambda wx, wz: floor_at(wx, wz))
     flash = Entity(parent=gun, model="quad", color=color.rgb32(255, 230, 120), scale=0.22, z=0.33,
-                   shader=None, enabled=False)
+                   shader=KOLOR_SHADER, enabled=False)
 
     # --- Sieć -----------------------------------------------------------
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -442,16 +445,19 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 paw.color = rgb(TEAM_FUR[team] if team is not None else BEAR_COLORS[0])
 
         def draw_tracer(self, sh):
+            """Kolorowa kulka z lufy do miejsca trafienia; tam rozpada się na kawałki."""
             a, p, d = sh["a"], sh["p"], max(sh["d"], 0.05)
-            start = map_to_world(sh["x"], sh["y"], sh["z"] - 0.15)
+            if sh["o"] == self.my_id and self.alive:
+                start = flash.world_position                 # własny strzał: prosto z lufy Miodomiotu
+            else:
+                start = map_to_world(sh["x"], sh["y"], sh["z"] - 0.15)
+                bear = self.bears.get(sh["o"])
+                if bear is not None:                          # lufa obok misia, nie z jego oczu
+                    start = start + Vec3(math.cos(a), 0, math.sin(a)) * 0.35
             end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d,
                                sh["z"] + math.tan(p) * d)
-            mid = (start + end) / 2
-            length = (end - start).length()
-            tracer = Entity(model="cube", color=color.rgb32(255, 220, 90), position=mid,
-                            scale=(0.025, 0.025, length), shader=None)
-            tracer.look_at(end)
-            destroy(tracer, delay=0.08)
+            hit_something = bool(sh["h"]) or d < MAX_SHOT_RANGE - 0.05
+            effects.shoot(start, end, burst=hit_something)
             if sh["h"] and sh["o"] == self.my_id:
                 hit_marker.enabled = True
                 invoke(setattr, hit_marker, "enabled", False, delay=0.15)
@@ -568,6 +574,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     flag.enabled = False
 
             # HUD
+            effects.update(dt)
             self.update_ctf_hud()
             damage_flash.color = color.rgba(1, 0, 0, max(0.0, damage_flash.color.a - dt * 1.2))
             hp_text.text = f"HP {self.hp}"

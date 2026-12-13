@@ -10,6 +10,41 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.0.10] - 2026-12-13
+
+### Naprawiono
+- **Czarne kulki na Windowsie.** Kulki, ich kawałki i broń w łapie były rysowane bez shadera, czyli starym
+  „stałym potokiem” OpenGL. Ten potok mnoży kolor przez kolory wierzchołków modelu i zależy od sterownika
+  karty graficznej, więc na Windowsie kulki wychodziły czarne. Teraz rysuje je własny prosty shader
+  (`KOLOR_SHADER` w `efekty.py`), który bierze tylko kolor kulki i lekko przyciemnia jej boki.
+
+### Zmieniono
+- **Każda kulka ma inny, pełny kolor.** Odcień zmienia się przy każdym strzale o duży krok, więc kolejne
+  kulki zawsze wyraźnie się różnią. Kolory są nasycone (bez szarości, bieli, czerni, pasteli oraz bardzo
+  ciemnych i bardzo jasnych odcieni); kawałki po rozpadzie mają odcienie koloru swojej kulki.
+
+## [0.0.0.9] - 2026-12-13
+
+### Dodano
+- **Kolorowe kulki zamiast żółtej kreski.** Po strzale z lufy Miodomiotu wylatuje kulka w losowym, wesołym
+  kolorze (czerwona, pomarańczowa, żółta, zielona, błękitna, niebieska, fioletowa albo różowa) i leci do
+  miejsca trafienia. Kulki innych misiów wylatują obok nich, a nie z ich oczu.
+- **Rozpad kulki.** Gdy kulka trafi w misia, ścianę albo podłogę, rozpada się na kilka kawałków (kostki
+  i kuleczki w odcieniach jej koloru), które odskakują, kręcą się, odbijają od podłogi i po chwili znikają.
+- Nowy plik `efekty.py` z efektami strzałów.
+
+### Uwagi
+- To wyłącznie oprawa graficzna: o trafieniu nadal decyduje serwer w chwili strzału, więc zasady
+  i obrażenia się nie zmieniły (kulka leci szybko, ok. 38 kratek na sekundę).
+
+## [0.0.0.8] - 2026-12-13
+
+### Zmieniono
+- **Spokojniejsza mysz.** Nowa skala czułości: domyślne 1 obraca misia 0,3 razy tak szybko jak dawne 1
+  (0,03° zamiast 0,1° na piksel). Dawne 1 to teraz ok. 3,3. Suwak w menu Esc ma zakres 0,1–10.
+- Zapisane ustawienia graczy są przeliczane przy pierwszym uruchomieniu: kto miał domyślne 1, dostaje
+  nowe, wolniejsze 1, a ręcznie ustawiona czułość jest przeliczana tak, żeby mysz obracała tak samo jak wcześniej.
+
 ## [0.0.0.7] - 2026-12-13
 
 Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL”).
@@ -188,6 +223,9 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.0.10]: #
+[0.0.0.9]: #
+[0.0.0.8]: #
 [0.0.0.7]: #
 [0.0.0.6]: #
 [0.0.0.5]: #

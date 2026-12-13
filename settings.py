@@ -11,13 +11,15 @@ import sys
 
 DEFAULTS = {
     "name": "",              # nazwa misia w grze ("" = serwer wylosuje)
-    "sensitivity": 1.0,      # czułość myszy: 1.0 = 0,1° obrotu na piksel ruchu
+    "sensitivity": 1.0,      # czułość myszy: 1.0 = 0,03° obrotu na piksel ruchu (od 0.0.0.8)
     "invert_y": False,       # odwrócona oś pionowa myszy
     "fullscreen": True,      # pełny ekran
+    "sens_scale": 2,         # skala czułości: 1 = do 0.0.0.7 (0,1°/px), 2 = od 0.0.0.8 (0,03°/px)
 }
 NAME_LIMIT = 16
-SENS_MIN, SENS_MAX = 0.1, 5.0
-DEG_PER_PIXEL = 0.1          # przy czułości 1.0
+SENS_MIN, SENS_MAX = 0.1, 10.0
+DEG_PER_PIXEL = 0.03         # przy czułości 1.0 (do 0.0.0.7 było 0.1 – za szybko)
+OLD_DEG_PER_PIXEL = 0.1
 
 
 def settings_dir():
@@ -46,6 +48,7 @@ def normalize(data):
         out["sensitivity"] = round(min(SENS_MAX, max(SENS_MIN, float(out["sensitivity"]))), 2)
     except (TypeError, ValueError):
         out["sensitivity"] = DEFAULTS["sensitivity"]
+    out["sens_scale"] = 2
     out["invert_y"] = bool(out["invert_y"])
     out["fullscreen"] = bool(out["fullscreen"])
     return out
@@ -76,9 +79,29 @@ def load():
     _migrate_old_name()
     try:
         with open(settings_path(), encoding="utf-8") as f:
-            return normalize(json.load(f))
+            data = json.load(f)
     except (OSError, ValueError):
         return dict(DEFAULTS)
+    if isinstance(data, dict) and data.get("sens_scale") != 2:
+        data = _convert_old_sensitivity(data)
+        save(data)
+    return normalize(data)
+
+
+def _convert_old_sensitivity(data):
+    """Do 0.0.0.7 czułość 1 była dużo za szybka. Domyślne stare 1 staje się nowym 1,
+    a czułość ustawioną ręcznie przeliczamy tak, żeby mysz obracała tak samo jak wcześniej."""
+    data = dict(data)
+    try:
+        old = float(data.get("sensitivity", 1.0))
+    except (TypeError, ValueError):
+        old = 1.0
+    if abs(old - 1.0) > 1e-6:
+        data["sensitivity"] = old * OLD_DEG_PER_PIXEL / DEG_PER_PIXEL
+    else:
+        data["sensitivity"] = DEFAULTS["sensitivity"]
+    data["sens_scale"] = 2
+    return data
 
 
 def save(data):

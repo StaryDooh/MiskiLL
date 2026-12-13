@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.0.7
+# Miśki LL – wersja 0.0.0.10
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -129,7 +129,8 @@ Ustawienia zapisują się same przy każdej zmianie w menu (Esc), w pliku `ustaw
 - Linux: `~/.config/miskill/ustawienia.json`
 
 Plik leży w folderze użytkownika, a nie w katalogu gry, więc ustawienia zostają po wgraniu
-nowszej wersji. Czułość 1,0 oznacza 0,1° obrotu na każdy piksel ruchu myszy.
+nowszej wersji. Czułość 1,0 oznacza 0,03° obrotu na każdy piksel ruchu myszy (zakres 0,1–10).
+Do wersji 0.0.0.7 czułość 1,0 była ponad 3 razy szybsza; zapisane ustawienia są przeliczane automatycznie.
 Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ## Zasady trybu CTF (przechwytywanie flagi)
@@ -145,7 +146,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 ## Zasady walki
 
 - Każdy miś ma 100 HP, trafienie zabiera 34 HP (3 trafienia = frag).
-- Strzał jest natychmiastowy, najwyżej ~3 strzały na sekundę.
+- Strzał jest natychmiastowy, najwyżej ~3 strzały na sekundę. Kolorowa kulka (każda w innym kolorze) pokazuje, dokąd
+  poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
 - Po śmierci miś wraca po 2,5 s w punkcie najdalszym od przeciwników.
 - Pocisk trafia tylko, jeśli na swojej wysokości przechodzi przez misia,
   więc skok potrafi uratować życie.
@@ -158,6 +160,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, misie z prostych brył, broń, HUD, feed zabójstw.
+- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki.
 - `ai.py` – mózg botów działających w serwerze (w CTF biegają po flagę, odnoszą ją i bronią swojej).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
 - `LICENSE`, `Licencja.txt` – licencja MIT (oryginał i polska wersja z listą licencji bibliotek).

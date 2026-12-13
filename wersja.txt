@@ -1,3 +1,3 @@
 Miśki LL
-Wersja: 0.0.0.7
+Wersja: 0.0.0.10
 Autor: Krzysztof Markowski
