@@ -16,7 +16,7 @@ DISCOVERY_PORT = 27961     # UDP: rozgłaszanie serwera w LAN
 TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła stan
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 PROTOCOL_VERSION = 3
-GAME_VERSION = "0.0.0.10"
+GAME_VERSION = "0.0.1.0"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100

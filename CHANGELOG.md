@@ -10,6 +10,31 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.1.0] - 2026-12-14
+
+### Dodano
+- **Poziom botów 1–100 = ich celność w procentach.** Przy każdym strzale bot losuje, czy trafi:
+  gdy ma trafić, celuje dokładnie w misia, gdy ma spudłować – wyraźnie obok. Poziom 30 (domyślny)
+  to średnio 30 trafień na 100 strzałów. Ustawia się go przy starcie serwera (pytanie) albo opcją `--poziom`.
+  Wcześniej boty celowały z małym rozrzutem i z bliska trafiały prawie zawsze, więc trudno było z nimi wygrać.
+- **Serwer pamięta ustawienia.** Mapa, liczba botów i poziom botów zapisują się w folderze użytkownika
+  (`%APPDATA%\MiskiLL\serwer.json`). Przy następnym starcie serwer je pokazuje: Enter = graj tak samo,
+  `Z` = przejdź pytania jeszcze raz (z zapamiętanymi wartościami jako domyślnymi).
+  Opcje `--mapa`, `--boty`, `--poziom` nadal działają i pomijają pytania.
+- **Nowa duża mapa „Wielki las 64-64”** (autor: Krzysztof Markowski). Dodano na niej po cztery punkty
+  odrodzenia każdej drużyny przy bazach (w pliku ich brakowało, a bez nich serwer odrzucał mapę).
+
+### Zmieniono
+- **Nowe mapy domyślne** od Krzysztofa Markowskiego: `lesna_polana_32_21.json`, `miodowe_wzgorza_32_21.json`
+  i `wielki_las_64_64.json` (rozmiar w nazwie). Stare `lesna_polana.json` i `miodowe_wzgorza.json` usunięto;
+  instalator kasuje je przy aktualizacji. Edytor map ma te trzy mapy jako przykłady.
+- Mapa wbudowana w kod jest już tylko awaryjna (gdy folder `mapy` jest pusty).
+- `python mapa.py` nie nadpisuje już map – sprawdza mapy z folderu `mapy` i buduje z nich edytor.
+
+### Naprawiono
+- Boty w CTF nie utykają już w bazie, gdy obie drużyny niosą flagi: bot z flagą, który doszedł do domu,
+  a własnej flagi tam nie ma, rusza ją odbić.
+
 ## [0.0.0.10] - 2026-12-13
 
 ### Naprawiono
@@ -223,6 +248,7 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.1.0]: #
 [0.0.0.10]: #
 [0.0.0.9]: #
 [0.0.0.8]: #

@@ -6,14 +6,17 @@ misia i oddaje strzały przez GameServer.fire().
 
 W trybie CTF bot biegnie po flagę przeciwników, odnosi ją do swojej bazy
 i goni misia, który porwał flagę jego drużyny. W trybie każdy na każdego
-łazi po mapie. Do widocznych przeciwników strzela po krótkim czasie
-reakcji i z lekkim rozrzutem, żeby człowiek miał szansę.
+łazi po mapie. Do widocznych przeciwników strzela po krótkim czasie reakcji.
+
+Poziom bota (1–100, ustawiany przy starcie serwera) to jego celność w procentach:
+przy każdym strzale bot losuje, czy trafi. Gdy ma trafić, celuje dokładnie w środek
+misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 trafienia na 10 strzałów.
 """
 import math
 import random
 
 from common import (
-    BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, MOVE_SPEED, find_path, ground_height,
+    BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, HIT_RADIUS, MOVE_SPEED, find_path, ground_height,
     move_with_collision, trace_shot,
 )
 
@@ -22,9 +25,24 @@ BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Mi
 
 VIEW_RANGE = 14.0          # z jakiej odległości bot zauważa przeciwnika
 REACTION_TIME = 0.35       # ile sekund bot musi widzieć cel, zanim strzeli
-AIM_SPREAD = 0.06          # rozrzut celowania w radianach
+AIM_WOBBLE = 0.06          # bujanie się celownika bota (tylko wygląd, o trafieniu decyduje poziom)
+DEFAULT_LEVEL = 30         # domyślna celność botów w procentach
+LEVEL_MIN, LEVEL_MAX = 1, 100
 FIRE_DELAY = (0.45, 0.85)  # przerwa między strzałami bota (wolniej niż człowiek)
 REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę
+
+
+def aim(ang, pitch, dist, hit):
+    """Kierunek strzału bota: dokładnie w cel (hit=True) albo wyraźnie obok misia."""
+    if hit:
+        return ang, pitch
+    # kąt, pod jakim widać połowę szerokości misia, plus zapas – pocisk na pewno przeleci obok
+    miss = math.atan2(HIT_RADIUS, max(dist, 0.3)) * random.uniform(1.6, 3.0) + random.uniform(0.02, 0.06)
+    return ang + random.choice((-1, 1)) * miss, pitch + random.uniform(-0.03, 0.03)
+
+
+def clamp_level(value):
+    return max(LEVEL_MIN, min(LEVEL_MAX, int(value)))
 
 
 class BotBrain:
@@ -63,7 +81,10 @@ class BotBrain:
         me = self.p
         own, enemy = server.flags[me.team], server.flags[1 - me.team]
         if enemy.carrier is me:
-            return FLAG_BASES[me.team]           # niosę flagę – do domu
+            home = FLAG_BASES[me.team]
+            if own.state != "base" and math.hypot(home[0] - me.x, home[1] - me.y) < 3.0:
+                return own.x, own.y              # w domu, ale naszej flagi nie ma – idź ją odbić
+            return home                          # niosę flagę – do domu
         if own.state != "base":
             return own.x, own.y                  # ratuj własną flagę
         return enemy.x, enemy.y                  # leć po flagę wroga
@@ -102,12 +123,14 @@ class BotBrain:
             _, ang, target, pitch = seen
             if target.id != self.target_id:
                 self.target_id, self.seen_since = target.id, now
-            me.a = ang + random.uniform(-AIM_SPREAD, AIM_SPREAD)
-            me.p = pitch + random.uniform(-AIM_SPREAD, AIM_SPREAD) * 0.5
+            me.a = ang + random.uniform(-AIM_WOBBLE, AIM_WOBBLE)
+            me.p = pitch + random.uniform(-AIM_WOBBLE, AIM_WOBBLE) * 0.5
             if now - self.seen_since >= REACTION_TIME and now >= self.next_shot \
                     and now - me.last_shot >= FIRE_COOLDOWN:
                 me.last_shot = now
                 self.next_shot = now + random.uniform(*FIRE_DELAY)
+                level = getattr(server, "bot_level", DEFAULT_LEVEL)
+                me.a, me.p = aim(ang, pitch, seen[0], random.random() * 100 < level)
                 server.fire(me)
         else:
             self.target_id = None

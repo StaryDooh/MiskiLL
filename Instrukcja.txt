@@ -30,13 +30,19 @@ KROK 1. WŁĄCZ SERWER (na jednym komputerze)
 Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
 
 1. Menu Start -> Miśki LL -> "Serwer gry".
-2. Otworzy się CZARNE OKNO. Zapyta o dwie rzeczy:
+2. Otworzy się CZARNE OKNO. Za pierwszym razem zapyta o trzy rzeczy:
    a) MAPĘ: wpisz numer mapy z listy i naciśnij Enter.
-      (Sam Enter = pierwsza mapa z listy.)
+      (Sam Enter = mapa podana w nawiasie.)
    b) BOTY (misie sterowane przez komputer): wpisz liczbę od 0 do 16
-      i naciśnij Enter. (Sam Enter = bez botów.)
+      i naciśnij Enter. (Sam Enter = liczba podana w nawiasie.)
       Przykład: wpiszesz 6 -> w grze zawsze będzie 6 misiów.
       Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
+   c) POZIOM BOTÓW: liczba od 1 do 100 - tyle strzałów na 100
+      bot trafia. 10 = łatwo wygrać, 30 = średnio, 70 = trudno,
+      100 = bot trafia zawsze.
+   Serwer ZAPAMIĘTA te odpowiedzi. Następnym razem pokaże je
+   i wystarczy nacisnąć Enter. Chcesz coś zmienić? Wpisz Z
+   i naciśnij Enter - serwer zapyta jeszcze raz.
 3. W oknie pojawi się linia "Adres tego komputera w sieci: ...".
    Zapisz ten adres (np. 192.168.1.15) - przyda się, gdyby coś
    nie działało.

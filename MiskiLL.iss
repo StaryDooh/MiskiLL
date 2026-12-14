@@ -3,7 +3,7 @@
 ;  Autor: Krzysztof Markowski
 ;
 ;  Budowanie: Buduj_Instalator.bat (buduje .exe w trybie katalogu, potem ten plik).
-;  Ręcznie:   ISCC.exe /DAppVersion=0.0.0.10 MiskiLL.iss
+;  Ręcznie:   ISCC.exe /DAppVersion=0.0.1.0 MiskiLL.iss
 ;
 ;  AKTUALIZACJE: AppId poniżej NIGDY się nie zmienia. Dzięki temu nowszy
 ;  instalator rozpozna zainstalowaną grę, zainstaluje się w tym samym
@@ -12,7 +12,7 @@
 ; =====================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.0.0.10"
+  #define AppVersion "0.0.1.0"
 #endif
 #define AppName      "Miśki LL"
 #define AppPublisher "Krzysztof Markowski"
@@ -72,6 +72,9 @@ Type: filesandordirs; Name: "{app}\_internal"
 ; skróty o starych nazwach (do 0.0.0.6)
 Type: files; Name: "{group}\{#AppName} – serwer.lnk"
 Type: files; Name: "{group}\{#AppName} – edytor map.lnk"
+; mapy domyślne o starych nazwach plików (do 0.0.0.10) – zastąpione przez *_32_21.json
+Type: files; Name: "{app}\mapy\lesna_polana.json"
+Type: files; Name: "{app}\mapy\miodowe_wzgorza.json"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

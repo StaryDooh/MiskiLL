@@ -2,7 +2,12 @@
 
 Uruchom:  python server.py                 (tryb CTF: brunatne kontra polarne)
           python server.py --boty 6        (6 miejsc dla botów; każdy człowiek zajmuje miejsce jednego)
-          python server.py --mapa miodowe_wzgorza   (mapa z folderu "mapy")
+          python server.py --poziom 50     (celność botów 1–100: procent trafionych strzałów)
+          python server.py --mapa miodowe_wzgorza_32_21   (mapa z folderu "mapy")
+
+Bez opcji serwer pyta o mapę, liczbę botów i ich poziom. Odpowiedzi zapisuje
+w folderze użytkownika (serwer.json obok ustawień gry) i przy następnym starcie
+proponuje je od razu: Enter = graj tak samo, Z = zmień.
           python server.py --mode dm       (każdy na każdego)
           python server.py --limit 5       (ile przechwyceń wygrywa rundę)
 
@@ -17,6 +22,7 @@ Założenia:
   wychodzi, bot wraca na jego miejsce.
 """
 import argparse
+import json
 import math
 import os
 import random
@@ -24,7 +30,7 @@ import socket
 import sys
 import time
 
-from ai import BOT_NAMES, BotBrain
+from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
     BEAR_HEIGHT, CAPTURE_LIMIT, CLIENT_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
     FLAG_BASES, FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
@@ -33,6 +39,7 @@ from common import (
     MAP, decode, encode, ground_height, is_wall, ray_circle_distance, set_map, trace_shot,
 )
 import mapa
+import settings
 
 BEAR_NAMES = ["Brunatny", "Polarny", "Panda", "Koala", "Grizzly", "Uszatek", "Baribal", "Malajski"]
 
@@ -92,9 +99,10 @@ class Flag:
 
 
 class GameServer:
-    def __init__(self, port, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0):
+    def __init__(self, port, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL):
         self.port = port
         self.bot_slots = max(0, bot_slots)
+        self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
         self.mode = mode
         self.capture_limit = capture_limit
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -424,7 +432,8 @@ class GameServer:
         mode = "CTF (brunatne kontra polarne)" if self.ctf else "każdy na każdego"
         self.log(f"Serwer Miśki LL {GAME_VERSION}, tryb: {mode}, UDP {self.port}. Ctrl+C kończy.")
         self.log(f"Mapa: {MAP.name} ({MAP.width}x{MAP.height})")
-        self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota)")
+        self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "
+                 f"poziom botów: {self.bot_level} (trafiają średnio {self.bot_level} na 100 strzałów)")
         ip = local_ip()
         if ip:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
@@ -468,31 +477,93 @@ def local_ip():
         return ""
 
 
-def choose_map(name, ctf):
-    """Wczytuje mapę podaną w --mapa albo pyta o nią (Enter = wbudowana Leśna Polana)."""
-    if name is None and sys.stdin and sys.stdin.isatty():
-        maps = mapa.list_maps()
-        if not any(map_name == mapa.BUILTIN_NAME for _, map_name in maps):
-            maps.insert(0, ("", f"{mapa.BUILTIN_NAME} (wbudowana)"))
-        if len(maps) > 1:
-            print("Mapy (z folderów: " + " oraz ".join(mapa.maps_dirs()) + "):")
-            for i, (path, map_name) in enumerate(maps, 1):
-                print(f"  {i}. {map_name}" + (f"  [{os.path.basename(path)}]" if path else ""))
-            while True:
-                try:
-                    text = input("Którą mapę wybrać? (Enter = 1): ").strip() or "1"
-                except (EOFError, KeyboardInterrupt):
-                    print()
-                    text = "1"
-                if text.isdigit() and 1 <= int(text) <= len(maps):
-                    name = maps[int(text) - 1][0]
-                    break
-                print(f"Podaj numer od 1 do {len(maps)}.")
-    if not name:
+# --- konfiguracja serwera (pytania przy starcie i ich zapis) -------------
+def config_path():
+    return os.path.join(settings.settings_dir(), "serwer.json")
+
+
+def load_config():
+    """Ostatnie ustawienia serwera ({} gdy brak albo plik jest uszkodzony)."""
+    try:
+        with open(config_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(cfg):
+    try:
+        os.makedirs(settings.settings_dir(), exist_ok=True)
+        tmp = config_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, config_path())
+    except OSError as exc:
+        print("Nie udało się zapisać ustawień serwera:", exc)
+
+
+def interactive():
+    return bool(sys.stdin) and sys.stdin.isatty()
+
+
+def ask(prompt, default):
+    """input() z wartością domyślną pod Enterem; Ctrl+C / koniec wejścia = domyślna."""
+    try:
+        text = input(f"{prompt} (Enter = {default}): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return ""
+    return text
+
+
+def map_choices():
+    maps = mapa.list_maps()
+    if not maps:                                  # brak plików map – zostaje mapa wbudowana w grę
+        maps = [("", f"{mapa.BUILTIN_NAME} (wbudowana)")]
+    return maps
+
+
+def map_label(file_name):
+    for path, name in map_choices():
+        if os.path.basename(path) == file_name:
+            return name
+    return mapa.BUILTIN_NAME if not file_name else file_name
+
+
+def ask_map(default_file):
+    maps = map_choices()
+    files = [os.path.basename(path) for path, _ in maps]
+    default = files.index(default_file) + 1 if default_file in files else 1
+    if len(maps) == 1:
+        return files[0]
+    print("Mapy (z folderów: " + " oraz ".join(mapa.maps_dirs()) + "):")
+    for i, (path, map_name) in enumerate(maps, 1):
+        print(f"  {i}. {map_name}" + (f"  [{os.path.basename(path)}]" if path else ""))
+    while True:
+        text = ask("Którą mapę wybrać?", default) or str(default)
+        if text.isdigit() and 1 <= int(text) <= len(maps):
+            return files[int(text) - 1]
+        print(f"Podaj numer od 1 do {len(maps)}.")
+
+
+def ask_number(prompt, default, low, high):
+    while True:
+        text = ask(prompt, default)
+        if not text:
+            return default
+        if text.isdigit() and low <= int(text) <= high:
+            return int(text)
+        print(f"Podaj liczbę od {low} do {high}.")
+
+
+def load_map(file_name, ctf):
+    """Wczytuje mapę (nazwa pliku, nazwa mapy albo ścieżka; "" = mapa wbudowana) i ją sprawdza."""
+    if not file_name:
         return mapa.builtin_map()
-    path = mapa.find_map(name)
+    path = mapa.find_map(file_name)
     if path is None:
-        print(f"Nie znaleziono mapy '{name}' (szukam w: {', '.join(mapa.maps_dirs())}).")
+        print(f"Nie znaleziono mapy '{file_name}' (szukam w: {', '.join(mapa.maps_dirs())}).")
         return None
     try:
         game_map = mapa.load_file(path)
@@ -508,21 +579,51 @@ def choose_map(name, ctf):
     return game_map
 
 
-def ask_bot_count():
-    """Pyta osobę uruchamiającą serwer o liczbę botów (Enter = 0)."""
-    if not sys.stdin or not sys.stdin.isatty():
-        return 0
-    while True:
-        try:
-            text = input("Ile botów ma grać na serwerze? Ludzie zajmują ich miejsca (Enter = 0): ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return 0
-        if not text:
-            return 0
-        if text.isdigit() and int(text) <= 16:
-            return int(text)
-        print("Podaj liczbę od 0 do 16.")
+def configure(args):
+    """Ustala mapę, liczbę botów i ich poziom: z opcji, z zapisanych ustawień albo z pytań.
+
+    Opcje z wiersza poleceń zawsze wygrywają i nie są zadawane jako pytania.
+    """
+    saved = load_config()
+    maps = map_choices()
+    files = [os.path.basename(path) for path, _ in maps]
+    cfg = {
+        "mapa": saved.get("mapa") if saved.get("mapa") in files else files[0],
+        "boty": saved.get("boty", 0) if isinstance(saved.get("boty"), int) and 0 <= saved.get("boty") <= 16 else 0,
+        "poziom": clamp_level(saved["poziom"]) if isinstance(saved.get("poziom"), int) else DEFAULT_LEVEL,
+    }
+    if args.mapa is not None:
+        cfg["mapa"] = args.mapa
+    if args.boty is not None:
+        cfg["boty"] = max(0, min(16, args.boty))
+    if args.poziom is not None:
+        cfg["poziom"] = clamp_level(args.poziom)
+    all_given = args.mapa is not None and args.boty is not None and args.poziom is not None
+    if interactive() and not all_given:
+        change = True
+        if saved:
+            print("Ostatnie ustawienia serwera:")
+            print(f"  mapa:   {map_label(cfg['mapa'])}")
+            print(f"  boty:   {cfg['boty']}")
+            print(f"  poziom botów: {cfg['poziom']} (celność w procentach)")
+            try:
+                text = input("Enter = graj z tymi ustawieniami, Z + Enter = zmień je: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                text = ""
+            change = text.lower().startswith("z")
+        if change:
+            if args.mapa is None:
+                cfg["mapa"] = ask_map(cfg["mapa"])
+            if args.boty is None:
+                cfg["boty"] = ask_number("Ile botów ma grać na serwerze? Ludzie zajmują ich miejsca",
+                                         cfg["boty"], 0, 16)
+            if args.poziom is None and cfg["boty"] > 0:
+                cfg["poziom"] = ask_number(
+                    f"Poziom botów, czyli ich celność w procentach ({LEVEL_MIN} = prawie nie trafiają, "
+                    f"{LEVEL_MAX} = zawsze trafiają)", cfg["poziom"], LEVEL_MIN, LEVEL_MAX)
+        save_config(cfg)
+    return cfg
 
 
 def main():
@@ -533,16 +634,20 @@ def main():
     ap.add_argument("--limit", type=int, default=CAPTURE_LIMIT, help="przechwycenia potrzebne do wygranej")
     ap.add_argument("--boty", type=int, default=None,
                     help="ile botów gra na serwerze; każdy dołączający człowiek zastępuje jednego")
+    ap.add_argument("--poziom", type=int, default=None,
+                    help=f"celność botów w procentach ({LEVEL_MIN}-{LEVEL_MAX}), domyślnie {DEFAULT_LEVEL}")
     ap.add_argument("--mapa", default=None,
                     help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka); bez tej opcji serwer zapyta")
     args = ap.parse_args()
-    game_map = choose_map(args.mapa, args.mode == MODE_CTF)
+    cfg = configure(args)
+    game_map = load_map(cfg["mapa"], args.mode == MODE_CTF)
     if game_map is None:
+        if interactive():
+            input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
     set_map(game_map)
-    bots = args.boty if args.boty is not None else ask_bot_count()
     try:
-        GameServer(args.port, args.mode, max(1, args.limit), max(0, bots)).run()
+        GameServer(args.port, args.mode, max(1, args.limit), cfg["boty"], cfg["poziom"]).run()
     except KeyboardInterrupt:
         print("\nSerwer zatrzymany.")
 

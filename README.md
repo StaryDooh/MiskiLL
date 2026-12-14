@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.0.10
+# Miśki LL – wersja 0.0.1.0
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -63,11 +63,15 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 
 ## Gra w sieci lokalnej
 
-1. Na jednym komputerze uruchom serwer. Zapyta o mapę i o liczbę botów (Enter = domyślne):
+1. Na jednym komputerze uruchom serwer. Zapyta o mapę, liczbę botów i ich poziom (Enter = domyślne).
+   Odpowiedzi zapisuje w `%APPDATA%\MiskiLL\serwer.json` (Linux: `~/.config/miskill/serwer.json`)
+   i przy następnym starcie je pokazuje: Enter = graj tak samo, `Z` = przejdź pytania jeszcze raz
+   (zapamiętane wartości są wtedy domyślne).
    ```
-   python server.py                # tryb CTF (domyślny), pyta o liczbę botów
+   python server.py                # tryb CTF (domyślny), pyta o mapę, boty i poziom botów
    python server.py --boty 6       # 6 miejsc dla botów, bez pytania
-   python server.py --mapa miodowe_wzgorza   # mapa z folderu mapy, bez pytania
+   python server.py --poziom 40    # celność botów 40%, bez pytania
+   python server.py --mapa miodowe_wzgorza_32_21   # mapa z folderu mapy, bez pytania
    python server.py --limit 5      # CTF do 5 przechwyceń
    python server.py --mode dm      # każdy na każdego
    ```
@@ -94,7 +98,8 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 - **Zapisz mapę** zapisuje plik `.json`. Włóż go do folderu **`Dokumenty\MiskiLL\mapy`** (skrót „Moje mapy”
   w menu Start) albo do folderu `mapy` obok serwera i uruchom serwer:
   wybierz mapę z listy albo podaj `--mapa nazwa_pliku`. Gracze dostają mapę od serwera automatycznie.
-- Przykłady do wczytania i przerobienia: „Leśna Polana” i „Miodowe Wzgórza”.
+- Mapy domyślne (także przykłady w edytorze): „Leśna Polana 32-21”, „Miodowe Wzgórza 32-21”
+  i duży „Wielki las 64-64”.
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
 (wstawia przykładowe mapy i numer wersji). Format pliku mapy jest opisany w `mapa.py`.
@@ -105,6 +110,10 @@ Boty działają wewnątrz serwera. Liczba podana przy starcie to **miejsca dla b
 każdy człowiek, który dołącza, zajmuje miejsce jednego bota, a gdy wychodzi, bot wraca.
 Przykład: `--boty 6`, gra 2 ludzi → na mapie są 4 boty; dołącza trzeci człowiek → 3 boty.
 W CTF serwer zabiera bota z liczniejszej drużyny, żeby drużyny były równe.
+
+**Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
+Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.
+Ustawia się go przy starcie serwera albo opcją `--poziom`.
 
 Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 `bot.py` to osobne narzędzie testowe (boty łączące się przez sieć, opcja `--passive` – boty nie strzelają).

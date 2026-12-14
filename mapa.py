@@ -13,6 +13,7 @@ Format pliku:
   "heights": ["00000...", ...]    # poziom podłogi 0–6 na kratkę (opcjonalnie)
 }
 """
+import glob
 import json
 import os
 import sys
@@ -141,39 +142,6 @@ def problems(game_map, ctf=True):
     return errors[:5]
 
 
-def _example_hills():
-    """Przykładowa mapa z piętrami i schodami (lewa górna ćwiartka + odbicia)."""
-    tiles = [
-        "################",
-        "#b..............",
-        "#.......#...M...",
-        "#..WW...#.......",
-        "#..WW...........",
-        "#.......#.......",
-        "###.#####.......",
-        "#.......#....W..",
-        "#.b.....#....W..",
-        "#.......##......",
-        "#..B............",
-    ]
-    heights = [
-        "0000000000000000",
-        "0444444444444444",
-        "0444444403333333",
-        "0444004402222222",
-        "0444004401111111",
-        "0444444400000000",
-        "0000000000000000",
-        "0000000000000000",
-        "0000000000123444",
-        "0000000000123444",
-        "0000000000123444",
-    ]
-    # baza brunatnych na dole po lewej, podwyższona platforma pośrodku z dwoma schodami
-    return GameMap(mirror_rows(tiles), [r + r[::-1] for r in heights + heights[-2::-1]],
-                   name="Miodowe Wzgórza", author="Krzysztof Markowski")
-
-
 def build_editor(examples):
     """Składa edytor_map.html z szablonu, wstawiając przykładowe mapy i numer wersji."""
     from common import GAME_VERSION
@@ -189,12 +157,11 @@ def build_editor(examples):
 
 
 if __name__ == "__main__":
-    # python mapa.py  – zapisuje przykładowe mapy do folderu mapy, sprawdza je
-    # i buduje edytor_map.html z wbudowanymi przykładami
-    examples = [builtin_map(), _example_hills()]
-    for gm in examples:
-        gm.author = gm.author or "Krzysztof Markowski"
-        path = os.path.join(maps_dir(), slug(gm.name) + ".json")
-        save_file(gm, path)
+    # python mapa.py  – sprawdza mapy z folderu mapy i buduje edytor_map.html,
+    # w którym są one do wczytania jako przykłady
+    examples = []
+    for path in sorted(glob.glob(os.path.join(maps_dir(), "*.json"))):
+        gm = load_file(path)
         print(path, problems(gm) or "OK")
-    print(build_editor(examples))
+        examples.append(gm)
+    print(build_editor(examples or [builtin_map()]))
