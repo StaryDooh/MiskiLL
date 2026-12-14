@@ -22,7 +22,7 @@ from common import (
     JUMP_SPEED, LEVEL_HEIGHT, MAP, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
     STEP_UP,
     TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, decode, encode, floor_at, ground_height,
-    move_with_collision, set_map,
+    keep_apart, move_with_collision, set_map,
 )
 
 SEND_RATE = 30              # wysyłki pozycji na sekundę
@@ -105,7 +105,33 @@ def configure_frozen_panda():
         loadPrcFile(Filename.fromOsSpecific(prc))
 
 
+def enable_dpi_awareness():
+    """Windows z powiększeniem ekranu (np. 125%, 150%): bez tego system rysuje grę w mniejszej
+    rozdzielczości i rozciąga ją (rozmazany obraz). Zwraca skalę ekranu (1.0 = 100%)."""
+    import sys
+    if sys.platform != "win32":
+        return 1.0
+    import ctypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)      # per-monitor (Windows 8.1+)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()       # starsze Windowsy
+        except Exception:
+            return 1.0
+    try:
+        return max(1.0, ctypes.windll.user32.GetDpiForSystem() / 96.0)
+    except Exception:
+        return 1.0
+
+
+# Typowe rozdzielczości do wyboru w menu (pokazujemy tylko nie większe niż monitor).
+RESOLUTIONS = [(3840, 2160), (2560, 1440), (2560, 1080), (1920, 1200), (1920, 1080), (1680, 1050),
+               (1600, 900), (1440, 900), (1366, 768), (1280, 800), (1280, 720), (1024, 768)]
+
+
 def run_game(host, port, cfg, name, first_run, screenshot_path):
+    dpi_scale = enable_dpi_awareness()      # przed Ursiną: ona pyta system o rozmiar monitora
     configure_frozen_panda()
     from panda3d.core import WindowProperties
     from ursina import (
@@ -131,7 +157,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     # Prosty shader z cieniowaniem według kierunku ścian: działa też na słabych
     # kartach graficznych (lit_with_shadows_shader potrafi wywrócić stare sterowniki).
     Entity.default_shader = basic_lighting_shader
-    camera.fov = 90
+    camera.fov = cfg["fov"]                 # pole widzenia w poziomie (menu Esc)
     camera.clip_plane_near = 0.05
 
     def rgb(c, k=1.0):
@@ -295,12 +321,50 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         send({"t": "bye"})
 
     # --- Pełny ekran ----------------------------------------------------
+    native = (int(window.main_monitor.width), int(window.main_monitor.height)) if window.main_monitor \
+        else (1920, 1080)
+
+    def resolution_choices():
+        """[""] (natywna) + typowe rozdzielczości mniejsze od monitora."""
+        return [""] + [f"{w}x{h}" for w, h in RESOLUTIONS
+                       if w <= native[0] and h <= native[1] and (w, h) != native]
+
+    def resolution_label(value):
+        size = settings.parse_resolution(value)
+        return f"natywna {native[0]}x{native[1]}" if size is None else f"{size[0]}x{size[1]}"
+
+    def apply_display():
+        """Ustawia okno według cfg: pełny ekran / okno i rozdzielczość.
+
+        Pełny ekran + natywna: okno bez ramek na cały monitor (szybkie Alt+Tab).
+        Pełny ekran + mniejsza rozdzielczość: prawdziwy pełny ekran (monitor przełącza tryb).
+        Okno: wybrana rozdzielczość (natywna = 80% ekranu), na środku ekranu.
+        """
+        size = settings.parse_resolution(cfg["resolution"])
+        if cfg["fullscreen"] and size is not None:
+            window.setFullscreen(True)
+            window.borderless = False
+            window.size = size
+            app.win.requestProperties(window)
+            window._fullscreen = True
+            return
+        window.setFullscreen(False)
+        if cfg["fullscreen"]:
+            window.borderless = True
+            window.fullscreen = True
+        else:
+            window.windowed_size = size or (int(native[0] / 1.25), int(native[1] / 1.25))
+            window.borderless = False
+            window.fullscreen = False
+            window.center_on_screen()
+
     def set_fullscreen(on):
-        """Pełny ekran bez ramek na całym monitorze (szybkie Alt+Tab) albo okno."""
         cfg["fullscreen"] = on
-        window.borderless = on
-        window.fullscreen = on
         settings.save(cfg)
+        apply_display()
+
+    if settings.parse_resolution(cfg["resolution"]) is not None:
+        apply_display()
 
     # --- Mysz -----------------------------------------------------------
     # Ruch myszy czytamy w pikselach prosto z okna i co klatkę wracamy kursorem
@@ -336,7 +400,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             if self.skip:
                 self.skip -= 1
                 return 0, 0
-            return dx, dy
+            # przy powiększonym ekranie Windows piksele są mniejsze – czułość ma się nie zmieniać
+            return dx / dpi_scale, dy / dpi_scale
 
     look = MouseLook()
 
@@ -517,6 +582,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     n = math.hypot(dx, dy)
                     step = MOVE_SPEED * dt / n
                     self.x, self.y = move_with_collision(self.x, self.y, dx * step, dy * step, self.z)
+                # nie wchodź na inne misie (także gdy to one podchodzą do Ciebie)
+                others = [(t[0], t[1], t[2]) for pid, t in self.targets.items() if pid != self.my_id and t[4]]
+                px, py = keep_apart(self.x, self.y, self.z, others)
+                if (px, py) != (self.x, self.y):
+                    self.x, self.y = move_with_collision(self.x, self.y, px - self.x, py - self.y, self.z)
                 # pionowo: wejście na stopień, zejście po schodach, spadanie i skok
                 ground = ground_height(self.x, self.y)
                 on_ground = self.z <= self.grounded_z + 1e-6 and self.vz <= 0
@@ -719,29 +789,34 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         def __init__(self, game):
             super().__init__(parent=camera.ui, z=-5)
             self.game = game
-            Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(0.95, 0.78), z=1)
-            Text("Miśki LL – ustawienia", parent=self, y=0.33, origin=(0, 0), scale=2)
-            Text("Nazwa misia:", parent=self, x=-0.4, y=0.2, origin=(-0.5, 0))
+            Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(0.95, 0.9), z=1)
+            Text("Miśki LL – ustawienia", parent=self, y=0.39, origin=(0, 0), scale=2)
+            Text("Nazwa misia:", parent=self, x=-0.4, y=0.27, origin=(-0.5, 0))
             self.name_field = InputField(parent=self, default_value=game.name or cfg["name"], character_limit=settings.NAME_LIMIT,
-                                         x=0.08, y=0.2, scale=(0.5, 0.06))
+                                         x=0.08, y=0.27, scale=(0.5, 0.06))
             self.name_field.submit_on = ["enter"]
             self.name_field.on_submit = self.commit_name
             self.sens = Slider(settings.SENS_MIN, settings.SENS_MAX, default=cfg["sensitivity"], step=0.05,
-                               text="Czułość myszy", dynamic=True, parent=self, x=-0.15, y=0.09, scale=1.1)
+                               text="Czułość myszy", dynamic=True, parent=self, x=-0.15, y=0.17, scale=1.1)
             self.sens.on_value_changed = self.sens_changed
+            self.fov = Slider(settings.FOV_MIN, settings.FOV_MAX, default=cfg["fov"], step=1,
+                              text="Pole widzenia", dynamic=True, parent=self, x=-0.15, y=0.08, scale=1.1)
+            self.fov.on_value_changed = self.fov_changed
             self.invert_btn = Button(parent=self, text="", scale=(0.42, 0.06), x=-0.22, y=-0.02,
                                      on_click=self.toggle_invert)
             self.fullscreen_btn = Button(parent=self, text="", scale=(0.42, 0.06), x=0.22, y=-0.02,
                                          on_click=self.toggle_fullscreen)
+            self.res_btn = Button(parent=self, text="", scale=(0.86, 0.06), y=-0.1, on_click=self.next_resolution)
             Button(parent=self, text="Wróć do gry (Esc)", color=color.rgb32(60, 130, 60), scale=(0.42, 0.07),
-                   x=-0.22, y=-0.14, on_click=game.close_menu)
+                   x=-0.22, y=-0.21, on_click=game.close_menu)
             Button(parent=self, text="Wyjdź z gry", color=color.rgb32(150, 50, 40), scale=(0.42, 0.07),
-                   x=0.22, y=-0.14, on_click=self.quit)
-            self.hint = Text("", parent=self, y=-0.28, origin=(0, 0), scale=0.8, color=color.light_gray)
+                   x=0.22, y=-0.21, on_click=self.quit)
+            self.hint = Text("", parent=self, y=-0.34, origin=(0, 0), scale=0.8, color=color.light_gray)
 
         def refresh(self):
             self.invert_btn.text = "Odwrócona oś Y: " + ("TAK" if cfg["invert_y"] else "NIE")
             self.fullscreen_btn.text = "Pełny ekran (F11): " + ("TAK" if cfg["fullscreen"] else "NIE")
+            self.res_btn.text = "Rozdzielczość: " + resolution_label(cfg["resolution"]) + "  (kliknij, by zmienić)"
             self.hint.text = ("Ustawienia zapisują się same w pliku:\n" + settings.settings_path())
             if not self.game.name:
                 self.name_field.active = True     # pierwsze uruchomienie: od razu wpisz nazwę
@@ -752,6 +827,19 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         def sens_changed(self):
             cfg["sensitivity"] = round(self.sens.value, 2)
             settings.save(cfg)
+
+        def fov_changed(self):
+            cfg["fov"] = int(self.fov.value)
+            camera.fov = cfg["fov"]
+            settings.save(cfg)
+
+        def next_resolution(self):
+            choices = resolution_choices()
+            i = choices.index(cfg["resolution"]) if cfg["resolution"] in choices else 0
+            cfg["resolution"] = choices[(i + 1) % len(choices)]
+            settings.save(cfg)
+            apply_display()
+            self.refresh()
 
         def toggle_invert(self):
             cfg["invert_y"] = not cfg["invert_y"]

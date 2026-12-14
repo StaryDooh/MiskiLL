@@ -78,11 +78,15 @@ STEROWANIE
   W A S D ........... chodzenie (przód, lewo, tył, prawo)
   Spacja ............ skok
   Tab ............... tabela wyników
-  Esc ............... menu: imię, czułość myszy, odwrócenie osi,
+  Esc ............... menu: imię, czułość myszy, pole widzenia,
+                      rozdzielczość, odwrócenie osi,
                       pełny ekran, wyjście z gry
   F11 ............... pełny ekran / okno
 
 Za szybko albo za wolno się obracasz? Esc -> "czułość myszy".
+Misie są za blisko, za duże? Esc -> "pole widzenia" (więcej = szerzej).
+Obraz za mały albo gra chodzi wolno? Esc -> "Rozdzielczość" (klikaj,
+aż pojawi się właściwa; "natywna" = najlepsza jakość).
 
 
 ---------------------------------------------------------------------

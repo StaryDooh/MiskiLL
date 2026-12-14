@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.1.2
+# Miśki LL – wersja 0.0.1.3
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -127,7 +127,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | W A S D | ruch |
 | Spacja | skok |
 | Tab (przytrzymaj) | tabela wyników |
-| Esc | menu ustawień (nazwa, czułość myszy, oś Y, pełny ekran, wyjście) |
+| Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, wyjście) |
 | F11 | pełny ekran / okno |
 
 ## Ustawienia
@@ -140,6 +140,11 @@ Ustawienia zapisują się same przy każdej zmianie w menu (Esc), w pliku `ustaw
 Plik leży w folderze użytkownika, a nie w katalogu gry, więc ustawienia zostają po wgraniu
 nowszej wersji. Czułość 1,0 oznacza 0,03° obrotu na każdy piksel ruchu myszy (zakres 0,1–10).
 Do wersji 0.0.0.7 czułość 1,0 była ponad 3 razy szybsza; zapisane ustawienia są przeliczane automatycznie.
+**Pole widzenia** (70–120°, domyślnie 100°) – im większe, tym szerzej widać i tym mniejsze są misie z bliska.
+**Rozdzielczość**: „natywna” (rozdzielczość monitora; na pełnym ekranie okno bez ramek) albo jedna z typowych
+mniejszych. Mniejsza rozdzielczość na pełnym ekranie przełącza monitor w ten tryb (przydaje się na słabym
+komputerze); w oknie to rozmiar okna. Na Windowsie z powiększeniem ekranu (125%, 150%) gra rysuje w pełnej
+rozdzielczości monitora (wcześniej system rozciągał mniejszy obraz).
 Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ## Zasady trybu CTF (przechwytywanie flagi)

@@ -17,7 +17,7 @@ import random
 
 from common import (
     BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, HIT_RADIUS, MOVE_SPEED, find_path, ground_height,
-    move_with_collision, trace_shot,
+    keep_apart, move_with_collision, trace_shot,
 )
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
@@ -115,6 +115,11 @@ class BotBrain:
             nx, ny = move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
             if not goal and abs(nx - me.x) + abs(ny - me.y) < step * 0.3:
                 me.a += random.uniform(1.0, 2.5)  # ściana – skręć
+            # nie wchodź na ludzi (ich kamera byłaby w środku bota); boty mogą się mijać ciasno
+            humans = [(o.x, o.y, o.z) for o in server.players.values() if o is not me and o.alive and not o.is_bot]
+            px, py = keep_apart(nx, ny, me.z, humans)
+            if (px, py) != (nx, ny):
+                nx, ny = move_with_collision(nx, ny, px - nx, py - ny, me.z)
             me.x, me.y = nx, ny
         me.z = ground_height(me.x, me.y)          # boty nie skaczą; ze stopni schodzą od razu
 

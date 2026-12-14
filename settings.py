@@ -15,11 +15,23 @@ DEFAULTS = {
     "invert_y": False,       # odwrócona oś pionowa myszy
     "fullscreen": True,      # pełny ekran
     "sens_scale": 2,         # skala czułości: 1 = do 0.0.0.7 (0,1°/px), 2 = od 0.0.0.8 (0,03°/px)
+    "fov": 100,              # pole widzenia w stopniach (w poziomie); do 0.0.1.2 na sztywno 90
+    "resolution": "",        # "" = natywna rozdzielczość monitora, albo np. "1920x1080"
 }
+FOV_MIN, FOV_MAX = 70, 120
 NAME_LIMIT = 16
 SENS_MIN, SENS_MAX = 0.1, 10.0
 DEG_PER_PIXEL = 0.03         # przy czułości 1.0 (do 0.0.0.7 było 0.1 – za szybko)
 OLD_DEG_PER_PIXEL = 0.1
+
+
+def parse_resolution(text):
+    """"1920x1080" -> (1920, 1080); "" albo błędny tekst -> None (natywna)."""
+    try:
+        w, h = (int(v) for v in str(text).lower().split("x"))
+    except ValueError:
+        return None
+    return (w, h) if 320 <= w <= 16384 and 240 <= h <= 16384 else None
 
 
 def settings_dir():
@@ -51,6 +63,12 @@ def normalize(data):
     out["sens_scale"] = 2
     out["invert_y"] = bool(out["invert_y"])
     out["fullscreen"] = bool(out["fullscreen"])
+    try:
+        out["fov"] = int(min(FOV_MAX, max(FOV_MIN, round(float(out["fov"])))))
+    except (TypeError, ValueError):
+        out["fov"] = DEFAULTS["fov"]
+    if parse_resolution(out["resolution"]) is None:
+        out["resolution"] = ""
     return out
 
 

@@ -16,7 +16,7 @@ DISCOVERY_PORT = 27961     # UDP: rozgłaszanie serwera w LAN
 TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła stan
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 PROTOCOL_VERSION = 3
-GAME_VERSION = "0.0.1.2"
+GAME_VERSION = "0.0.1.3"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
@@ -26,6 +26,7 @@ RESPAWN_TIME = 6.0         # sekundy po śmierci (0.0.1.1: było 2,5)
 MOVE_SPEED = 4.5           # kratki na sekundę (0.0.0.4: szybciej, było 3.6)
 PLAYER_RADIUS = 0.22       # promień kolizji ze ścianą
 HIT_RADIUS = 0.33          # promień trafienia (trochę większy, misie są puchate)
+BEAR_SPACING = 0.75        # najmniejsza odległość środków dwóch misiów (nie wchodzą na siebie)
 MAX_SHOT_RANGE = 40.0
 EYE_HEIGHT = 1.25          # wysokość oczu misia nad podłogą
 BEAR_HEIGHT = 1.5          # wysokość misia (trafienie, gdy pocisk jest między stopami a czubkiem uszu)
@@ -229,6 +230,22 @@ def _blocked(x, y, r, z):
         if is_wall(cx, cy) or floor_at(cx, cy) > z + STEP_UP:
             return True
     return False
+
+
+def keep_apart(x, y, z, others, min_dist=BEAR_SPACING):
+    """Odsuwa misia od innych misiów, żeby nie wchodziły na siebie (i kamera nie wchodziła w futro).
+
+    others: [(x, y, z)] pozostałych żywych misiów. Zwraca nową pozycję (bez sprawdzania ścian –
+    przesunięcie trzeba potem przepuścić przez move_with_collision)."""
+    for ox, oy, oz in others:
+        if abs(oz - z) >= BEAR_HEIGHT:
+            continue                      # jeden nad drugim (piętra) – nie przeszkadzają sobie
+        ddx, ddy = x - ox, y - oy
+        d = math.hypot(ddx, ddy)
+        if 1e-6 < d < min_dist:
+            k = (min_dist - d) / d
+            x, y = x + ddx * k, y + ddy * k
+    return x, y
 
 
 def move_with_collision(x, y, dx, dy, z=None, r=PLAYER_RADIUS):

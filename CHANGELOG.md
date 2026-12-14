@@ -10,6 +10,23 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.1.3] - 2026-12-14
+
+### Dodano
+- **Wybór rozdzielczości** w menu Esc: „natywna” (rozdzielczość monitora) albo jedna z typowych mniejszych
+  (np. 1920x1080, 1600x900, 1280x720 – tylko nie większe niż monitor). Na pełnym ekranie mniejsza rozdzielczość
+  przełącza monitor w ten tryb, w oknie zmienia rozmiar okna. Wybór zapisuje się w ustawieniach.
+- **Suwak „Pole widzenia”** (70–120°) w menu Esc; domyślnie 100° (wcześniej na sztywno 90°). Szersze pole
+  widzenia sprawia, że misie z bliska nie zasłaniają całego ekranu.
+
+### Naprawiono
+- **Ostry obraz na Windowsie z powiększeniem ekranu** (125%, 150%...). Gra nie zgłaszała Windowsowi, że sama
+  obsługuje wysoką rozdzielczość, więc system rysował ją w mniejszej rozdzielczości i rozciągał (rozmazany obraz).
+  Teraz gra rysuje w pełnej rozdzielczości monitora; czułość myszy jest przeliczana, żeby się nie zmieniła.
+- **Misie nie wchodzą już na siebie.** Twój miś nie wejdzie w innego misia (ani inny miś w Ciebie – wtedy
+  zostajesz lekko odsunięty), więc kamera nie ląduje w środku cudzego futra. Boty nie wchodzą na ludzi.
+  Misie na różnych piętrach nie przeszkadzają sobie.
+
 ## [0.0.1.2] - 2026-12-14
 
 ### Dodano
@@ -274,6 +291,7 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.1.3]: #
 [0.0.1.2]: #
 [0.0.1.1]: #
 [0.0.1.0]: #
