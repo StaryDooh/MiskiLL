@@ -16,7 +16,7 @@ DISCOVERY_PORT = 27961     # UDP: rozgłaszanie serwera w LAN
 TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła stan
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 PROTOCOL_VERSION = 3
-GAME_VERSION = "0.0.1.3"
+GAME_VERSION = "0.0.1.4"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
@@ -55,6 +55,7 @@ ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie
 # Mapy z edytora leżą w folderze "mapy" jako pliki .json (patrz mapa.py).
 WALL_CHARS = "#WM"
 TILE_CHARS = "#WM.Sbp" + "BP"
+FLOOR_CHARS = "tc"          # rodzaje podłogi: t = trawa, c = beton
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
 MAX_LEVEL = 6
 STEP_UP = 0.55             # na tyle wysoki stopień miś wchodzi bez skakania
@@ -87,13 +88,16 @@ def mirror_rows(left_top):
 class GameMap:
     """Aktualna mapa gry: rodzaje kratek, poziomy podłogi, punkty odrodzenia i bazy."""
 
-    def __init__(self, tiles, heights=None, name="Bez nazwy", author=""):
+    def __init__(self, tiles, heights=None, name="Bez nazwy", author="", floors=None):
         self.name, self.author = name, author
         self.tiles = list(tiles)
         self.height = len(self.tiles)
         self.width = len(self.tiles[0])
         self.levels = [[int(ch) for ch in row] for row in heights] if heights else \
             [[0] * self.width for _ in range(self.height)]
+        # rodzaj podłogi na kratkę: "t" trawa (domyślnie), "c" beton; podwyższenia są zawsze betonowe
+        self.floors = [list(row) for row in floors] if floors else \
+            [["t"] * self.width for _ in range(self.height)]
 
     def cell(self, ix, iy):
         if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
@@ -109,6 +113,11 @@ class GameMap:
         return [(x + 0.5, y + 0.5) for y, row in enumerate(self.tiles)
                 for x, ch in enumerate(row) if ch in chars]
 
+    def floor_kind(self, ix, iy):
+        if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
+            return "t"
+        return self.floors[iy][ix]
+
     def max_level(self):
         return max(max(row) for row in self.levels)
 
@@ -119,7 +128,8 @@ class GameMap:
     def to_dict(self):
         return {"format": "miski-ll-mapa", "version": 1, "name": self.name, "author": self.author,
                 "width": self.width, "height": self.height, "tiles": self.tiles,
-                "heights": ["".join(str(v) for v in row) for row in self.levels]}
+                "heights": ["".join(str(v) for v in row) for row in self.levels],
+                "floors": ["".join(row) for row in self.floors]}
 
     @classmethod
     def from_dict(cls, data):
@@ -138,10 +148,16 @@ class GameMap:
             if not isinstance(heights, list) or len(heights) != h or any(
                     not isinstance(r, str) or len(r) != w or any(c not in "0123456" for c in r) for r in heights):
                 raise ValueError("siatka 'heights' musi mieć ten sam rozmiar i cyfry 0–6")
+        floors = data.get("floors")
+        if floors is not None:
+            if not isinstance(floors, list) or len(floors) != h or any(
+                    not isinstance(r, str) or len(r) != w or any(c not in FLOOR_CHARS for c in r) for r in floors):
+                raise ValueError("siatka 'floors' musi mieć ten sam rozmiar i znaki t (trawa) lub c (beton)")
         # obwódka mapy zawsze jest ścianą
         tiles = [row if 0 < y < h - 1 else "#" * w for y, row in enumerate(tiles)]
         tiles = ["#" + row[1:-1] + "#" for row in tiles]
-        return cls(tiles, heights, str(data.get("name") or "Bez nazwy")[:40], str(data.get("author") or "")[:40])
+        return cls(tiles, heights, str(data.get("name") or "Bez nazwy")[:40], str(data.get("author") or "")[:40],
+                   floors)
 
 
 MAP = GameMap(mirror_rows(_LEFT_TOP), name="Leśna Polana")

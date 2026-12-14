@@ -1,0 +1,492 @@
+"""Generator tekstur Miśki LL (Pillow, które i tak instaluje się z Ursiną).
+
+Uruchom:  python tekstury.py   – zapisuje tekstury do folderu "tekstury".
+Tekstury są rysowane od zera w kodzie, więc są częścią gry (ta sama licencja).
+Gotowe pliki .png leżą w repozytorium – budowanie gry nie wymaga tego skryptu.
+
+  trawa.png – soczyście zielona łąka: tło z plamami jaśniejszej i ciemniejszej zieleni,
+              tysiące źdźbeł w różnych odcieniach i rzadkie, drobne kwiatki.
+              Tekstura jest „bezszwowa” (krawędzie pasują do siebie), więc kafelkuje się bez kresek.
+  cegly.png – stary ceglany mur: cegły w wiązaniu pospolitym, każda w innym odcieniu (czerwone,
+              brązowe, wypalone, wyblakłe), z ziarnem, przetarciami, wyszczerbionymi rogami,
+              rysami, wpuszczoną zaprawą i zabrudzeniami. Też bezszwowa (1 kafelek = 1 kratka muru).
+  deski.png – stare deski: pionowe, każda w innym odcieniu, ze słojami omijającymi sęki, pęknięciami,
+              szparami, posiwiałym od deszczu drewnem i zardzewiałymi gwoździami. Bezszwowa.
+  miod.png  – plaster miodu: sześciokątne komórki z woskowymi ściankami, pełne lśniącego miodu,
+              zasklepione woskiem albo puste, z kroplami miodu spływającymi w dół. Bezszwowa.
+  beton.png – betonowa płyta (1 płyta = 1 kratka) z fugami, przebarwieniami, porami, kruszywem
+              i rysami – na betonową podłogę, podwyższenia i schody.
+"""
+import math
+import os
+import random
+
+from PIL import Image, ImageDraw, ImageFilter
+
+FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tekstury")
+SIZE = 512
+
+
+def tileable_noise(size, cells, rnd):
+    """Gładki szum wartości 0..1, zawinięty na krawędziach (bezszwowy)."""
+    grid = [[rnd.random() for _ in range(cells)] for _ in range(cells)]
+
+    def smooth(t):
+        return t * t * (3 - 2 * t)
+
+    out = []
+    for y in range(size):
+        gy = y / size * cells
+        y0, ty = int(gy), smooth(gy - int(gy))
+        row = []
+        for x in range(size):
+            gx = x / size * cells
+            x0, tx = int(gx), smooth(gx - int(gx))
+            a = grid[y0 % cells][x0 % cells]
+            b = grid[y0 % cells][(x0 + 1) % cells]
+            c = grid[(y0 + 1) % cells][x0 % cells]
+            d = grid[(y0 + 1) % cells][(x0 + 1) % cells]
+            row.append((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty)
+        out.append(row)
+    return out
+
+
+def wrapped(draw_fn, x, y, margin=24):
+    """Rysuje element także po drugiej stronie krawędzi, żeby kafelek był bezszwowy."""
+    for ox in (-SIZE, 0, SIZE):
+        for oy in (-SIZE, 0, SIZE):
+            if -margin <= x + ox <= SIZE + margin and -margin <= y + oy <= SIZE + margin:
+                draw_fn(x + ox, y + oy)
+
+
+def grass():
+    rnd = random.Random(2026)
+    low = tileable_noise(SIZE, 4, rnd)      # duże plamy (łąka nie jest jednolita)
+    mid = tileable_noise(SIZE, 16, rnd)     # mniejsze kępy
+    img = Image.new("RGB", (SIZE, SIZE))
+    px = img.load()
+    for y in range(SIZE):
+        for x in range(SIZE):
+            v = 0.65 * low[y][x] + 0.35 * mid[y][x]
+            # od ciemniejszej, chłodnej zieleni do jasnej, ciepłej – wszystko soczyste
+            r = int(40 + 45 * v)
+            g = int(120 + 70 * v)
+            b = int(28 + 18 * v)
+            px[x, y] = (r, g, b)
+
+    draw = ImageDraw.Draw(img)
+    # źdźbła: krótkie, lekko pochylone kreski w wielu odcieniach zieleni
+    greens = [(52, 140, 34), (66, 160, 40), (84, 178, 46), (104, 196, 56), (124, 206, 66),
+              (44, 118, 30), (96, 170, 38), (140, 214, 80)]
+    for _ in range(14000):
+        x, y = rnd.uniform(0, SIZE), rnd.uniform(0, SIZE)
+        length = rnd.uniform(4, 11)
+        ang = math.radians(rnd.uniform(-115, -65))
+        dx, dy = math.cos(ang) * length, math.sin(ang) * length
+        base = rnd.choice(greens)
+        shade = 0.85 + 0.3 * low[int(y) % SIZE][int(x) % SIZE]
+        col = tuple(min(255, int(c * shade)) for c in base)
+        wrapped(lambda X, Y: draw.line((X, Y, X + dx, Y + dy), fill=col, width=1), x, y)
+
+    # lekkie zmiękczenie – mniej migotania z daleka; filtrujemy kafelek otoczony swoimi
+    # kopiami, żeby na krawędziach nie powstała kreska
+    big = Image.new("RGB", (SIZE * 3, SIZE * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(img, (i * SIZE, j * SIZE))
+    img = big.filter(ImageFilter.SMOOTH).crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
+    draw = ImageDraw.Draw(img)
+
+    # rzadkie kwiatki łąkowe: białe stokrotki, żółte jaskry, fioletowe koniczyny
+    flowers = [((250, 250, 245), (250, 215, 60)), ((255, 220, 40), (255, 170, 20)),
+               ((200, 140, 230), (170, 100, 210)), ((255, 255, 255), (255, 230, 120))]
+    for _ in range(46):
+        x, y = rnd.uniform(0, SIZE), rnd.uniform(0, SIZE)
+        petal, center = rnd.choice(flowers)
+        r = rnd.uniform(1.6, 2.6)
+
+        def flower(X, Y, petal=petal, center=center, r=r):
+            for k in range(5):
+                a = k * 2 * math.pi / 5
+                cx, cy = X + math.cos(a) * r, Y + math.sin(a) * r
+                draw.ellipse((cx - r * 0.75, cy - r * 0.75, cx + r * 0.75, cy + r * 0.75), fill=petal)
+            draw.ellipse((X - r * 0.55, Y - r * 0.55, X + r * 0.55, Y + r * 0.55), fill=center)
+        wrapped(flower, x, y)
+    return img
+
+
+def blurred_noise(rnd, radius):
+    """Bezszwowy szum pikselowy rozmyty o radius (do ziarna cegieł i zaprawy), wartości ~0..1."""
+    small = Image.new("L", (SIZE, SIZE))
+    small.putdata([rnd.randint(0, 255) for _ in range(SIZE * SIZE)])
+    big = Image.new("L", (SIZE * 3, SIZE * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(small, (i * SIZE, j * SIZE))
+    big = big.filter(ImageFilter.GaussianBlur(radius)).crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
+    lo, hi = big.getextrema()
+    data = big.tobytes()
+    return [[(data[y * SIZE + x] - lo) / max(1, hi - lo) for x in range(SIZE)] for y in range(SIZE)]
+
+
+def bricks():
+    rnd = random.Random(1888)
+    rows, per_row = 8, 4                    # 8 warstw po 4 cegły na kafelek
+    bh, bw = SIZE // rows, SIZE // per_row  # 64 x 128 px
+    mortar = 9
+    grime = tileable_noise(SIZE, 4, rnd)    # duże zabrudzenia
+    salt = tileable_noise(SIZE, 6, rnd)     # wykwity (białawe naloty soli)
+    grain = blurred_noise(rnd, 1.2)         # drobne ziarno
+    pores = blurred_noise(rnd, 3.0)         # większe nierówności
+
+    # zaprawa: ciemna, szarobeżowa, wykruszona (leży głębiej niż cegły)
+    img = Image.new("RGB", (SIZE, SIZE))
+    px = img.load()
+    for y in range(SIZE):
+        for x in range(SIZE):
+            v = 0.5 * grain[y][x] + 0.5 * pores[y][x]
+            g = int(78 + 50 * v)
+            px[x, y] = (g, int(g * 0.94), int(g * 0.84))
+    mask = Image.new("L", (SIZE, SIZE), 0)  # gdzie są cegły (do ziarna i relief)
+    draw = ImageDraw.Draw(img)
+    mdraw = ImageDraw.Draw(mask)
+    palette = [(150, 62, 44), (166, 74, 50), (138, 58, 40), (176, 88, 60), (120, 52, 38),
+               (158, 92, 66), (110, 46, 34), (184, 104, 74), (146, 80, 58), (128, 66, 48)]
+    for row in range(rows):
+        shift = (bw // 2) if row % 2 else 0
+        for k in range(per_row + 1):
+            x0, y0 = k * bw - shift, row * bh
+            base = rnd.choice(palette)
+            fade = rnd.uniform(0.82, 1.1)
+            if rnd.random() < 0.1:
+                fade *= 0.68                     # czasem zakopcona, bardzo ciemna cegła
+            col = tuple(min(255, int(c * fade)) for c in base)
+            j = [rnd.randint(-2, 2) for _ in range(4)]   # stare cegły nie są równe
+            rect = (x0 + mortar // 2 + j[0], y0 + mortar // 2 + j[1],
+                    x0 + bw - mortar // 2 + j[2], y0 + bh - mortar // 2 + j[3])
+            # wyszczerbione rogi: odcinamy losowe trójkąty
+            cut = [rnd.choice((0, 0, rnd.randint(4, 11))) for _ in range(4)]
+            spall = rnd.random() < 0.22          # odprysk lica (jaśniejsza, szorstka łata)
+            sp = (rnd.uniform(0.15, 0.6), rnd.uniform(0.2, 0.7), rnd.uniform(14, 30), rnd.uniform(9, 18))
+
+            def brick(X, Y, col=col, rect=rect, cut=cut, spall=spall, sp=sp, x0=x0, y0=y0):
+                dx, dy = X - x0, Y - y0
+                x1, y1, x2, y2 = rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy
+                poly = [(x1 + cut[0], y1), (x2 - cut[1], y1), (x2, y1 + cut[1] * 0.6), (x2, y2 - cut[2] * 0.6),
+                        (x2 - cut[2], y2), (x1 + cut[3], y2), (x1, y2 - cut[3] * 0.6), (x1, y1 + cut[0] * 0.6)]
+                draw.polygon(poly, fill=col)
+                mdraw.polygon(poly, fill=255)
+                if spall:
+                    cx, cy = x1 + (x2 - x1) * sp[0], y1 + (y2 - y1) * sp[1]
+                    pts = [(cx + math.cos(a) * sp[2] * rnd.uniform(0.6, 1.0),
+                            cy + math.sin(a) * sp[3] * rnd.uniform(0.6, 1.0)) for a in
+                           [i * 2 * math.pi / 9 for i in range(9)]]
+                    draw.polygon(pts, fill=tuple(min(255, int(c * 1.18)) for c in col))
+            wrapped(brick, x0, y0, margin=bw)
+
+    # ziarno, relief krawędzi (cień na dole i z prawej, światło u góry) i zabrudzenia
+    m = mask.load()
+    for y in range(SIZE):
+        for x in range(SIZE):
+            r, g, b = px[x, y]
+            if m[x, y]:
+                n = 0.66 + 0.46 * grain[y][x] + 0.2 * pores[y][x]
+                if not m[x, (y - 2) % SIZE]:
+                    n *= 1.15                      # górna krawędź łapie światło
+                elif not m[x, (y + 3) % SIZE] or not m[(x + 2) % SIZE, y]:
+                    n *= 0.7                       # dolna / prawa krawędź w cieniu
+            else:
+                n = 1.0
+                if m[x, (y - 3) % SIZE]:
+                    n = 0.6                        # cień cegły na zaprawie pod nią
+            d = 0.72 + 0.36 * grime[y][x]
+            r, g, b = r * n * d, g * n * d, b * n * d
+            w = max(0.0, salt[y][x] - 0.68) * 1.3 * grain[y][x]   # plamiste, białawe wykwity
+            r, g, b = r + (205 - r) * w, g + (198 - g) * w, b + (185 - b) * w
+            px[x, y] = (int(min(255, r)), int(min(255, g)), int(min(255, b)))
+
+    draw = ImageDraw.Draw(img)
+    # rysy: krótkie, łamane, ciemne linie przez cegły
+    for _ in range(16):
+        x, y = rnd.uniform(0, SIZE), rnd.uniform(0, SIZE)
+        pts = [(0.0, 0.0)]
+        for _ in range(rnd.randint(3, 7)):
+            pts.append((pts[-1][0] + rnd.uniform(-8, 8), pts[-1][1] + rnd.uniform(3, 9)))
+        wrapped(lambda X, Y, pts=pts: draw.line([(X + a, Y + b) for a, b in pts], fill=(48, 28, 22), width=1),
+                x, y, margin=80)
+    # pionowe zacieki brudu spływające z zaprawy
+    px = img.load()
+    for _ in range(22):
+        sx, sy, length = rnd.uniform(0, SIZE), rnd.uniform(0, SIZE), rnd.uniform(40, 160)
+        width = rnd.uniform(2, 6)
+        for yy in range(int(length)):
+            k = 1 - 0.16 * (1 - yy / length)
+            for xx in range(-int(width), int(width) + 1):
+                X, Y = int(sx + xx) % SIZE, int(sy + yy) % SIZE
+                f = 1 - (1 - k) * (1 - abs(xx) / (width + 1))
+                r, g, b = px[X, Y]
+                px[X, Y] = (int(r * f), int(g * f), int(b * f))
+    big = Image.new("RGB", (SIZE * 3, SIZE * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(img, (i * SIZE, j * SIZE))
+    return big.filter(ImageFilter.SMOOTH).crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
+
+
+def streaks(rnd, rows):
+    """Bezszwowe pionowe smugi (słoje drewna): szum o `rows` wierszach rozciągnięty w pionie, 0..1."""
+    small = Image.new("L", (SIZE, rows))
+    small.putdata([rnd.randint(0, 255) for _ in range(SIZE * rows)])
+    big = Image.new("L", (SIZE * 3, rows * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(small, (i * SIZE, j * rows))
+    big = big.resize((SIZE * 3, SIZE * 3), Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.8))
+    big = big.crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
+    lo, hi = big.getextrema()
+    data = big.tobytes()
+    return [[(data[y * SIZE + x] - lo) / max(1, hi - lo) for x in range(SIZE)] for y in range(SIZE)]
+
+
+def planks():
+    rnd = random.Random(1907)
+    boards = 4                               # 4 pionowe deski na kafelek (kafelek = 1 kratka ściany)
+    bw = SIZE // boards                      # 128 px
+    gap = 5                                  # szpara między deskami
+    fine = streaks(rnd, 24)                  # drobne, długie słoje
+    coarse = streaks(rnd, 6)                 # szersze pasma słojów
+    grime = tileable_noise(SIZE, 4, rnd)     # zabrudzenia i zawilgocenia
+    grey = tileable_noise(SIZE, 5, rnd)      # gdzie drewno bardziej posiwiało od słońca i deszczu
+    grain = blurred_noise(rnd, 1.0)          # drobna faktura włókien
+
+    # deski: każda w innym odcieniu starego drewna (brązy, przybrudzone, wyblakłe)
+    palette = [(122, 88, 58), (108, 78, 52), (134, 100, 68), (98, 72, 50), (128, 96, 70),
+               (116, 90, 66), (142, 106, 72), (104, 82, 60)]
+    info = []
+    for k in range(boards):
+        base = rnd.choice(palette)
+        fade = rnd.uniform(1.0, 1.28)        # w grze ściana jest cieniowana, więc tekstura jaśniejsza
+        joint = rnd.uniform(0, SIZE) if rnd.random() < 0.6 else None   # łączenie desek na długości
+        knots = [(rnd.uniform(0.25, 0.75) * bw, rnd.uniform(0, SIZE), rnd.uniform(7, 13))
+                 for _ in range(rnd.choice((0, 1, 1, 2)))]
+        info.append(dict(col=[c * fade for c in base], joint=joint, knots=knots,
+                         phase=rnd.uniform(0, 6.3), freq=rnd.uniform(0.22, 0.34),
+                         wl=rnd.randint(0, 3), wr=rnd.randint(0, 3)))
+
+    img = Image.new("RGB", (SIZE, SIZE))
+    px = img.load()
+    for y in range(SIZE):
+        for x in range(SIZE):
+            k = x // bw
+            b = info[k]
+            lx = x - k * bw
+            # szpara między deskami (ciemna, w głębi) – krawędzie desek są nierówne i wytarte
+            left, right = gap // 2 + b["wl"] * (0.5 + 0.5 * fine[y][x]), bw - gap // 2 - b["wr"] * fine[y][x]
+            if lx < left or lx > right:
+                v = 18 + 16 * grain[y][x]
+                px[x, y] = (int(v * 1.1), int(v * 0.95), int(v * 0.8))
+                continue
+            # słoje: falujące linie, które omijają sęki
+            t = lx
+            dk = 1.0
+            for kx, ky, kr in b["knots"]:
+                dy = min(abs(y - ky), SIZE - abs(y - ky))
+                d2 = ((lx - kx) / kr) ** 2 + (dy / (kr * 2.2)) ** 2
+                t += (lx - kx) * 1.6 * math.exp(-d2 * 0.35)        # słoje rozchodzą się wokół sęka
+                if d2 < 1.0:
+                    dk = 0.3 + 0.3 * d2 + 0.12 * math.sin(d2 * 14)   # ciemny sęk ze słojami
+                elif d2 < 1.6:
+                    dk = 0.72                                      # obwódka sęka
+            wave = math.sin(t * b["freq"] + coarse[y][x] * 7.0 + b["phase"])
+            line = 1.0 - 0.34 * max(0.0, wave) ** 2                # ciemniejsze linie słojów
+            n = (0.72 + 0.3 * fine[y][x] + 0.12 * grain[y][x]) * line * dk
+            # krawędzie deski: lewa łapie światło, prawa w cieniu
+            if lx - left < 3:
+                n *= 1.12
+            elif right - lx < 4:
+                n *= 0.72
+            # łączenie desek: ciemna pozioma szczelina
+            if b["joint"] is not None:
+                dj = (y - b["joint"]) % SIZE
+                if dj < 3:
+                    n *= 0.3
+                elif dj < 6:
+                    n *= 1.1
+            d = 0.78 + 0.3 * grime[y][x]
+            r, g, bb = (c * n * d for c in b["col"])
+            # posiwienie: stare, nieimpregnowane drewno szarzeje
+            w = min(0.55, max(0.0, grey[y][x] - 0.3) * 0.9)
+            lum = (r + g + bb) / 3 * 1.05
+            r, g, bb = r + (lum - r) * w, g + (lum - g) * w, bb + (lum * 0.97 - bb) * w
+            px[x, y] = (int(min(255, r)), int(min(255, g)), int(min(255, bb)))
+
+    draw = ImageDraw.Draw(img)
+    # pęknięcia wzdłuż włókien
+    for _ in range(14):
+        k = rnd.randrange(boards)
+        x = k * bw + rnd.uniform(14, bw - 14)
+        y, length = rnd.uniform(0, SIZE), rnd.uniform(30, 120)
+        pts = [(0.0, 0.0)]
+        while pts[-1][1] < length:
+            pts.append((pts[-1][0] + rnd.uniform(-1.2, 1.2), pts[-1][1] + rnd.uniform(6, 12)))
+        wrapped(lambda X, Y, pts=pts: draw.line([(X + a, Y + c) for a, c in pts], fill=(30, 22, 16), width=2),
+                x, y, margin=130)
+    # zardzewiałe gwoździe (rząd na poprzecznej łacie) z rdzawymi zaciekami
+    px = img.load()
+    nail_y = 40
+    for k in range(boards):
+        for fx in (0.3, 0.7):
+            nx, ny = int(k * bw + fx * bw + rnd.uniform(-4, 4)), nail_y + rnd.randint(-3, 3)
+            for yy in range(int(rnd.uniform(30, 90))):            # rdzawy zaciek w dół
+                f = 0.6 * (1 - yy / 90)
+                for xx in (-2, -1, 0, 1, 2):
+                    X, Y = (nx + xx) % SIZE, (ny + 4 + yy) % SIZE
+                    g = f * (1 - abs(xx) / 3)
+                    r, gg, b = px[X, Y]
+                    px[X, Y] = (int(r + (120 - r) * g), int(gg + (58 - gg) * g), int(b + (30 - b) * g))
+            draw.ellipse((nx - 6, ny - 6, nx + 6, ny + 6), fill=(46, 30, 22))
+            draw.ellipse((nx - 5, ny - 5, nx + 4, ny + 4), fill=(112, 62, 36))
+            draw.ellipse((nx - 3, ny - 3, nx, ny), fill=(146, 88, 54))
+    big = Image.new("RGB", (SIZE * 3, SIZE * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(img, (i * SIZE, j * SIZE))
+    return big.filter(ImageFilter.SMOOTH).crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
+
+
+def honeycomb():
+    """Plaster miodu: sześciokątne komórki z woskowymi ściankami – z miodem, zasklepione albo puste."""
+    rnd = random.Random(1951)
+    cols, rows = 8, 10                       # komórek w poziomie i rzędów (parzyście: wzór się powtarza)
+    w = 64.0                                 # odstęp komórek w poziomie
+    r = w / math.sqrt(3)                     # promień sześciokąta (wierzchołek u góry)
+    W, H = int(cols * w), int(round(rows * 1.5 * r))
+    wax = blurred_noise(rnd, 1.5)
+
+    img = Image.new("RGB", (W, H))
+    px = img.load()
+    for y in range(H):                       # wosk między komórkami: złoty, z fakturą
+        for x in range(W):
+            v = 0.85 + 0.3 * wax[y % SIZE][x % SIZE]
+            px[x, y] = (int(min(255, 214 * v)), int(min(255, 158 * v)), int(min(255, 52 * v)))
+    draw = ImageDraw.Draw(img)
+
+    def hexagon(cx, cy, rad):
+        return [(cx + rad * math.cos(math.radians(90 + 60 * i)), cy + rad * math.sin(math.radians(90 + 60 * i)))
+                for i in range(6)]
+
+    def mix(a, b, t):
+        return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+    for row in range(rows):
+        for col in range(cols):
+            cx = col * w + (w / 2 if row % 2 else 0)
+            cy = row * 1.5 * r
+            kind = rnd.random()
+            fill = rnd.uniform(0.85, 1.1)
+            for ox in (-W, 0, W):
+                for oy in (-H, 0, H):
+                    x, y = cx + ox, cy + oy
+                    if x < -w or x > W + w or y < -w or y > H + w:
+                        continue
+                    draw.polygon(hexagon(x, y, r - 1), fill=(150, 100, 28))          # cień ścianki
+                    inner = r - 6
+                    if kind < 0.58:                                               # komórka z miodem
+                        edge, mid = (150, 66, 8), (246, 168, 30)
+                        mid = tuple(min(255, int(c * fill)) for c in mid)
+                        for i in range(12):                                       # miód: ciemny przy ściankach
+                            t = i / 11
+                            draw.polygon(hexagon(x + t * 3, y + t * 3, inner * (1 - 0.8 * t)), fill=mix(edge, mid, t))
+                        draw.ellipse((x - inner * 0.55, y - inner * 0.6, x - inner * 0.05, y - inner * 0.25),
+                                     fill=(255, 226, 140))                        # połysk
+                        draw.ellipse((x - inner * 0.45, y - inner * 0.52, x - inner * 0.22, y - inner * 0.36),
+                                     fill=(255, 246, 210))
+                    elif kind < 0.86:                                             # zasklepiona woskiem
+                        edge, mid = (196, 138, 44), (246, 214, 120)
+                        for i in range(10):
+                            t = i / 9
+                            draw.polygon(hexagon(x - t * 2, y - t * 2, inner * (1 - 0.75 * t)), fill=mix(edge, mid, t))
+                    else:                                                         # pusta, głęboka
+                        edge, mid = (120, 76, 22), (70, 40, 12)
+                        for i in range(8):
+                            t = i / 7
+                            draw.polygon(hexagon(x + t * 2, y + t * 3, inner * (1 - 0.7 * t)), fill=mix(edge, mid, t))
+    # tu i ówdzie miód wycieka z komórek i spływa w dół
+    px = img.load()
+    for _ in range(9):
+        sx, sy, length = rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(25, 90)
+        width = rnd.uniform(6, 10)
+        for yy in range(int(length)):
+            wd = width * (0.6 + 0.4 * math.sin(yy * 0.15)) * (1 - 0.4 * yy / length)
+            for xx in range(-int(wd), int(wd) + 1):
+                X, Y = int(sx + xx) % W, int(sy + yy) % H
+                t = 1 - abs(xx) / (wd + 1)
+                col = (236, 148, 20) if abs(xx) > wd * 0.35 else (255, 196, 70)
+                r0, g0, b0 = px[X, Y]
+                px[X, Y] = mix((r0, g0, b0), col, 0.85 * t)
+        draw.ellipse((sx - width - 1, sy + length - width, sx + width + 1, sy + length + width + 2),
+                     fill=(240, 160, 30))
+    img = img.resize((SIZE, SIZE), Image.LANCZOS)
+    big = Image.new("RGB", (SIZE * 3, SIZE * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(img, (i * SIZE, j * SIZE))
+    return big.filter(ImageFilter.SMOOTH).crop((SIZE, SIZE, SIZE * 2, SIZE * 2))
+
+
+def concrete():
+    """Beton: płyty (1 płyta = 1 kratka) z fugami, plamami, porami, ziarnem kruszywa i rysami."""
+    rnd = random.Random(1962)
+    stains = tileable_noise(SIZE, 4, rnd)     # duże zacieki i przebarwienia
+    blotch = tileable_noise(SIZE, 11, rnd)    # mniejsze plamy
+    grain = blurred_noise(rnd, 0.8)           # drobne ziarno cementu
+    sand = blurred_noise(rnd, 2.2)            # kruszywo
+    img = Image.new("RGB", (SIZE, SIZE))
+    px = img.load()
+    joint = 7                                 # fuga na krawędzi płyty (po pół z każdej strony)
+    for y in range(SIZE):
+        for x in range(SIZE):
+            v = 0.74 + 0.16 * stains[y][x] + 0.1 * blotch[y][x] + 0.1 * grain[y][x]
+            if sand[y][x] > 0.78:
+                v *= 0.88                     # ciemniejsze ziarenka kruszywa
+            elif sand[y][x] < 0.16:
+                v *= 1.06
+            ex = min(x, SIZE - 1 - x)
+            ey = min(y, SIZE - 1 - y)
+            e = min(ex, ey)
+            if e < joint // 2 + (1 if grain[y][x] > 0.6 else 0):
+                v *= 0.45                     # fuga
+            elif e < joint // 2 + 3:
+                v *= 0.86 if (ex == e and x > SIZE // 2) or (ey == e and y > SIZE // 2) else 1.08
+            g = 150 * v
+            px[x, y] = (int(min(255, g * 1.0)), int(min(255, g * 0.99)), int(min(255, g * 0.95)))
+    draw = ImageDraw.Draw(img)
+    for _ in range(260):                      # pory (pęcherzyki powietrza)
+        x, y, r = rnd.uniform(8, SIZE - 8), rnd.uniform(8, SIZE - 8), rnd.choice((1, 1, 1.5, 2, 2.5))
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=(78, 76, 72))
+        draw.arc((x - r, y - r, x + r, y + r), 200, 340, fill=(190, 188, 182))
+    for _ in range(4):                        # rysy
+        x, y = rnd.uniform(40, SIZE - 40), rnd.uniform(40, SIZE - 40)
+        pts = [(x, y)]
+        a = rnd.uniform(0, 6.3)
+        for _ in range(rnd.randint(5, 10)):
+            a += rnd.uniform(-0.7, 0.7)
+            nx, ny = pts[-1][0] + math.cos(a) * rnd.uniform(6, 14), pts[-1][1] + math.sin(a) * rnd.uniform(6, 14)
+            pts.append((min(SIZE - 6, max(6, nx)), min(SIZE - 6, max(6, ny))))
+        draw.line(pts, fill=(70, 68, 64), width=1)
+    for _ in range(3):                        # ciemne plamy (olej, woda)
+        x, y, r = rnd.uniform(60, SIZE - 60), rnd.uniform(60, SIZE - 60), rnd.uniform(18, 40)
+        spot = Image.new("L", (SIZE, SIZE), 0)
+        ImageDraw.Draw(spot).ellipse((x - r, y - r * 0.7, x + r, y + r * 0.7), fill=60)
+        spot = spot.filter(ImageFilter.GaussianBlur(r * 0.4))
+        img = Image.composite(Image.new("RGB", (SIZE, SIZE), (70, 68, 64)), img, spot)
+        draw = ImageDraw.Draw(img)
+    return img.filter(ImageFilter.SMOOTH)
+
+
+if __name__ == "__main__":
+    os.makedirs(FOLDER, exist_ok=True)
+    for name, make in (("trawa.png", grass), ("cegly.png", bricks), ("deski.png", planks), ("miod.png", honeycomb), ("beton.png", concrete)):
+        path = os.path.join(FOLDER, name)
+        make().save(path)
+        print(path)

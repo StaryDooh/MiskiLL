@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.1.3
+# Miśki LL – wersja 0.0.1.4
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -52,8 +52,7 @@ Serwer i boty potrzebują tylko standardowego Pythona. Ursina jest potrzebna tyl
 `Buduj_Instalator.bat` (wyżej) przy okazji zostawia gotową grę w katalogu `dist\`:
 
 - `dist\MiskiLL\` – `MiskiLL.exe` (gra), `MiskiLL-Serwer.exe` (serwer z botami), folder `mapy`,
-  `edytor_map.html`, katalog `_internal` z bibliotekami oraz `wersja.txt`, README i CHANGELOG,
-- `dist\MiskiLL-<wersja>-win32.zip` – to samo spakowane.
+  `edytor_map.html`, katalog `_internal` z bibliotekami oraz `wersja.txt`, README i CHANGELOG.
 
 Ten katalog można też po prostu skopiować na inny komputer i uruchomić `MiskiLL.exe` – bez instalatora.
 Katalog `_internal` musi zostać obok plików .exe. Windows może ostrzec przed nieznanym wydawcą
@@ -93,6 +92,8 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 - Wybierz narzędzie po lewej (albo klawisz 1–9, 0) i maluj lewym przyciskiem myszy; prawy przywraca podłogę.
 - **Wysokość** maluje poziom podłogi 0–6 (pół misia na poziom). Różnica 1 poziomu to schody,
   2 poziomy trzeba przeskoczyć, wyższe stopnie są nie do przejścia (ale zeskoczyć można z każdej wysokości).
+  Podwyższenia i schody są betonowe.
+- **Rodzaj podłogi** (trawa albo beton) maluje się osobno – zmienia tylko wygląd podłogi na ziemi.
 - **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa CTF jest uczciwa.
 - Po prawej jest obracany podgląd 3D i **Sprawdzenie mapy** (flagi, starty, czy da się dojść do flag).
 - **Zapisz mapę** zapisuje plik `.json`. Włóż go do folderu **`Dokumenty\MiskiLL\mapy`** (skrót „Moje mapy”
@@ -177,7 +178,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, misie z prostych brył, broń, HUD, feed zabójstw.
-- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków.
+- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
+- `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.
 - `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
 - `ai.py` – mózg botów działających w serwerze (w CTF biegają po flagę, odnoszą ją i bronią swojej).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
@@ -191,7 +193,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - `wersja.txt` – nazwa programu, wersja i autor.
 
 Mapy tworzy się w edytorze (wyżej). W pliku mapy `tiles` to znaki kratek: `#` cegła, `W` drewno, `M` miód,
-`.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi; `heights` to cyfry 0–6 (poziom podłogi). Liczby (obrażenia, prędkość itd.) też są w `common.py`.
+`.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi; `heights` to cyfry 0–6 (poziom podłogi),
+`floors` to `t` (trawa) albo `c` (beton) – bez tego pola cała podłoga jest trawą. Liczby (obrażenia, prędkość itd.) też są w `common.py`.
 
 ## Założenia prototypu
 

@@ -134,7 +134,7 @@ WŁASNE MAPY
 ---------------------------------------------------------------------
 1. Menu Start -> Miśki LL -> "Edytor map".
    Edytor otworzy się w przeglądarce internetowej.
-2. Narysuj mapę (ściany, podłogi, schody, bazy, flagi, starty).
+2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty).
 3. Kliknij "Zapisz mapę" i zapisz plik w folderze "Moje mapy"
    (Menu Start -> Miśki LL -> "Moje mapy").
 4. Przy starcie serwer pokaże Twoją mapę na liście.

@@ -14,7 +14,7 @@ import math
 import os
 import random
 
-from ursina import Entity, Vec3, color, destroy
+from ursina import Entity, Vec2, Vec3, color, destroy
 from ursina.shader import Shader
 
 KOLOR_SHADER = Shader(name="miski_kolor_shader", language=Shader.GLSL, vertex="""
@@ -46,6 +46,96 @@ void main() {
     fragColor = vec4(c.rgb * shade, c.a);
 }
 """, geometry="")
+
+# Shader łąki: tekstura trawy powtarzana texture_scale razy (shader basic_lighting z Ursiny
+# nie obsługuje powtarzania). Duże, rozmyte plamy jaśniejszej i ciemniejszej zieleni rozbijają
+# widoczny wzór kafelków, a delikatna mgiełka w oddali dodaje głębi.
+TRAWA_SHADER = Shader(name="miski_trawa_shader", language=Shader.GLSL, vertex="""
+#version 140
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform mat4 p3d_ModelViewMatrix;
+uniform vec2 texture_scale;
+in vec4 p3d_Vertex;
+in vec2 p3d_MultiTexCoord0;
+out vec2 uv;
+out float view_dist;
+
+void main() {
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+    uv = p3d_MultiTexCoord0 * texture_scale;
+    view_dist = length((p3d_ModelViewMatrix * p3d_Vertex).xyz);
+}
+""", fragment="""
+#version 140
+uniform sampler2D p3d_Texture0;
+uniform vec4 p3d_ColorScale;
+in vec2 uv;
+in float view_dist;
+out vec4 fragColor;
+
+void main() {
+    vec3 c = texture(p3d_Texture0, uv).rgb;
+    // duże plamy jaśniejszej/ciemniejszej łąki: ta sama tekstura, mocno rozmyta (wysoki poziom mipmapy)
+    vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.21 + vec2(0.37, 0.71);
+    float patch = texture(p3d_Texture0, uv2, 6.0).g;
+    c *= mix(0.8, 1.2, smoothstep(0.6, 0.68, patch)) * p3d_ColorScale.rgb;
+    float haze = clamp((view_dist - 18.0) / 60.0, 0.0, 0.35);
+    c = mix(c, vec3(0.62, 0.78, 0.6), haze);
+    fragColor = vec4(c, 1.0);
+}
+""", geometry="", default_input={"texture_scale": Vec2(1, 1)})
+
+# Shader starych ścian i betonu (ceglany mur, stare deski, plaster miodu, beton): współrzędne tekstury liczone ze współrzędnych świata (każda ściana
+# dostaje cegły w tej samej skali, niezależnie od wysokości bloku – bez rozciągania),
+# cieniowanie jak w basic_lighting oraz zawilgocenie i mech przy samej ziemi.
+MUR_SHADER = Shader(name="miski_mur_shader", language=Shader.GLSL, vertex="""
+#version 140
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform mat4 p3d_ModelMatrix;
+in vec4 p3d_Vertex;
+in vec3 p3d_Normal;
+out vec3 world_pos;
+out vec3 world_normal;
+
+void main() {
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+    world_pos = (p3d_ModelMatrix * p3d_Vertex).xyz;
+    world_normal = normalize(mat3(p3d_ModelMatrix) * p3d_Normal);
+}
+""", fragment="""
+#version 140
+uniform sampler2D p3d_Texture0;
+uniform vec4 p3d_ColorScale;
+uniform float tile_size;
+uniform float aging;          // 1 = stara ściana (wilgoć i mech przy ziemi), 0 = bez
+uniform float moss_at;        // próg mchu (zależy od jasności zieleni w teksturze)
+in vec3 world_pos;
+in vec3 world_normal;
+out vec4 fragColor;
+
+void main() {
+    vec3 n = abs(world_normal);
+    vec2 uv;
+    if (n.y > 0.5) uv = world_pos.xz;                 // wierzch muru
+    else if (n.x > n.z) uv = vec2(world_pos.z, world_pos.y);
+    else uv = vec2(world_pos.x, world_pos.y);
+    uv /= tile_size;
+    vec3 c = texture(p3d_Texture0, uv).rgb * p3d_ColorScale.rgb;
+
+    // cieniowanie ścian według kierunku (jak basic_lighting_shader)
+    vec3 l = world_normal * 0.5 + 0.5;
+    c *= 0.21 * l.r + 0.71 * l.g + 0.07 * l.b + 0.1;
+
+    // stara ściana: ciemniejsza i wilgotna przy ziemi, a tam gdzieniegdzie mech
+    float side = n.y > 0.5 ? 0.0 : 1.0;
+    float low = aging * side * (1.0 - smoothstep(0.0, 0.9, world_pos.y));
+    c *= 1.0 - 0.3 * low;
+    float spots = texture(p3d_Texture0, uv * 0.37 + vec2(0.13, 0.57), 5.0).g;
+    float moss = low * smoothstep(moss_at - 0.02, moss_at + 0.02, spots);
+    c = mix(c, vec3(0.26, 0.36, 0.13) * (0.7 + 0.6 * texture(p3d_Texture0, uv * 3.0).g), moss * 0.75);
+    fragColor = vec4(c, 1.0);
+}
+""", geometry="", default_input={"tile_size": 1.0, "aging": 1.0, "moss_at": 0.29})
 
 BALL_SPEED = 38.0          # jednostki mapy na sekundę
 BALL_SIZE = 0.16
@@ -220,3 +310,110 @@ class Sounds:
         snd.setVolume(max(0.0, min(1.0, volume * self.volume)))
         snd.setPlayRate(random.uniform(0.94, 1.06))   # lekka zmiana wysokości – mniej monotonnie
         snd.play()
+
+
+# --- Pszczółki przy ścianach z plastrami miodu -------------------------------------------
+BEE_MAX = 10               # najwięcej pszczółek naraz (na całej mapie)
+BEE_RANGE = 24.0           # pszczółki pojawiają się tylko w pobliżu gracza
+BEE_SPEED = 1.6            # jednostki mapy na sekundę
+
+
+class _Bee:
+    __slots__ = ("entity", "wings", "home", "pos", "target", "age", "life", "retarget", "phase")
+
+
+class Bees:
+    """Małe pszczółki, które od czasu do czasu wylatują z plastra miodu, krążą chwilę przed nim
+    i wracają. Tylko grafika (nie wpływają na grę). Wywołuj update(dt, pozycja_gracza) w każdej klatce.
+
+    homes – lista (x, y, nx, ny): środek ściany z plastrem miodu i kierunek na zewnątrz (współrzędne mapy).
+    is_open(x, y) – czy w tym punkcie mapy jest wolne miejsce (nie ściana).
+    floor_height(x, y) – wysokość podłogi; top – najwyższa wysokość lotu.
+    """
+
+    def __init__(self, homes, is_open, floor_height, top):
+        self.homes = [dict(x=h[0], y=h[1], nx=h[2], ny=h[3], next=random.uniform(1.0, 12.0)) for h in homes]
+        self.is_open = is_open
+        self.floor_height = floor_height
+        self.top = top
+        self.active = []
+        self.pool = []
+
+    def _make(self):
+        bee = _Bee()
+        root = Entity(shader=KOLOR_SHADER, scale=1.7)       # trochę większe niż prawdziwe – żeby było je widać
+        Entity(parent=root, model="sphere", color=color.rgb32(255, 196, 24), scale=(0.09, 0.08, 0.14),
+               shader=KOLOR_SHADER)
+        for z in (-0.02, 0.025):                                     # czarne paski
+            Entity(parent=root, model="sphere", color=color.rgb32(30, 22, 12), scale=(0.093, 0.083, 0.022),
+                   z=z, shader=KOLOR_SHADER)
+        Entity(parent=root, model="sphere", color=color.rgb32(30, 22, 12), scale=0.06, z=0.07,
+               shader=KOLOR_SHADER)                                  # główka
+        bee.wings = []
+        for side in (-1, 1):
+            pivot = Entity(parent=root, y=0.035, x=0.015 * side)
+            Entity(parent=pivot, model="quad", color=color.rgba32(235, 245, 255, 170), scale=(0.1, 0.06),
+                   x=0.05 * side, rotation_x=90, double_sided=True, shader=KOLOR_SHADER)
+            bee.wings.append((pivot, side))
+        bee.entity = root
+        return bee
+
+    def _pick_target(self, bee):
+        h = bee.home
+        tx, ty = -h["ny"], h["nx"]                                   # wzdłuż ściany
+        for _ in range(6):
+            out, side = random.uniform(0.3, 1.6), random.uniform(-1.0, 1.0)
+            x, y = h["x"] + h["nx"] * out + tx * side, h["y"] + h["ny"] * out + ty * side
+            if self.is_open(x, y):
+                break
+        else:
+            x, y = h["x"] + h["nx"] * 0.4, h["y"] + h["ny"] * 0.4
+        floor = self.floor_height(x, y)
+        z = min(self.top - 0.3, floor + random.uniform(0.5, 2.4))
+        bee.target = Vec3(x, z, y)
+        bee.retarget = random.uniform(0.6, 1.4)
+
+    def _spawn(self, home):
+        bee = self.pool.pop() if self.pool else self._make()
+        bee.home = home
+        floor = self.floor_height(home["x"] + home["nx"] * 0.3, home["y"] + home["ny"] * 0.3)
+        bee.pos = Vec3(home["x"], min(self.top - 0.3, floor + random.uniform(0.6, 2.2)), home["y"])
+        bee.age, bee.life, bee.phase = 0.0, random.uniform(5.0, 10.0), random.uniform(0, 6.3)
+        bee.entity.position = bee.pos
+        bee.entity.enabled = True
+        self._pick_target(bee)
+        self.active.append(bee)
+
+    def update(self, dt, listener):
+        lx, lz = listener.x, listener.z
+        for home in self.homes:
+            home["next"] -= dt
+            if home["next"] <= 0:
+                home["next"] = random.uniform(4.0, 14.0)             # „od czasu do czasu”
+                if len(self.active) < BEE_MAX and (home["x"] - lx) ** 2 + (home["y"] - lz) ** 2 < BEE_RANGE ** 2:
+                    self._spawn(home)
+        for bee in list(self.active):
+            bee.age += dt
+            bee.retarget -= dt
+            if bee.age > bee.life:                                   # wraca do plastra
+                h = bee.home
+                bee.target = Vec3(h["x"], bee.target.y, h["y"])
+                if (bee.pos - bee.target).length() < 0.15:
+                    bee.entity.enabled = False
+                    self.active.remove(bee)
+                    self.pool.append(bee)
+                    continue
+            elif bee.retarget <= 0 or (bee.pos - bee.target).length() < 0.1:
+                self._pick_target(bee)
+            step = bee.target - bee.pos
+            dist = step.length()
+            if dist > 1e-4:
+                bee.pos += step / dist * min(dist, BEE_SPEED * dt)
+            bee.phase += dt * 9.0
+            wobble = Vec3(0, math.sin(bee.phase) * 0.04, 0)          # lekkie bujanie w locie
+            bee.entity.position = bee.pos + wobble
+            if dist > 0.05:
+                bee.entity.look_at(bee.target)
+            flap = math.sin(bee.age * 160.0) * 55.0                  # szybkie machanie skrzydełkami
+            for pivot, side in bee.wings:
+                pivot.rotation_z = flap * side

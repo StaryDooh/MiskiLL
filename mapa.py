@@ -10,7 +10,8 @@ Format pliku:
   "name": "Leśna Polana", "author": "Krzysztof Markowski",
   "width": 32, "height": 21,
   "tiles":   ["#####...", ...],   # znak na kratkę, opis znaków w common.py
-  "heights": ["00000...", ...]    # poziom podłogi 0–6 na kratkę (opcjonalnie)
+  "heights": ["00000...", ...],   # poziom podłogi 0–6 na kratkę (opcjonalnie)
+  "floors":  ["ttttc...", ...]    # rodzaj podłogi: t = trawa, c = beton (opcjonalnie, domyślnie trawa)
 }
 """
 import glob
@@ -127,7 +128,8 @@ def problems(game_map, ctf=True):
     if errors:
         return errors
     # osiągalność: z każdego punktu odrodzenia da się dojść do obu baz
-    old = GameMap(MAP.tiles, ["".join(map(str, r)) for r in MAP.levels], MAP.name, MAP.author)
+    old = GameMap(MAP.tiles, ["".join(map(str, r)) for r in MAP.levels], MAP.name, MAP.author,
+                  ["".join(r) for r in MAP.floors])
     set_map(m)
     try:
         targets = m.cells("BP") if ctf else m.cells("Sbp")[:1]

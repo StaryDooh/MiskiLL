@@ -10,6 +10,45 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.1.4] - 2026-12-14
+
+### Zmieniono
+- **Podłoga to teraz soczyście zielona łąka.** Nowa tekstura trawy (`tekstury/trawa.png`): plamy jaśniejszej
+  i ciemniejszej zieleni, tysiące źdźbeł w różnych odcieniach i drobne kwiatki (stokrotki, jaskry, koniczyna).
+  Tekstura jest bezszwowa, a dodatkowe duże, rozmyte plamy koloru rozbijają powtarzający się wzór.
+  W oddali łąka lekko blednie (mgiełka), co dodaje głębi. Trawa jest ostra także daleko i nie migocze
+  (mipmapy i filtrowanie anizotropowe). Koszt dla płynności jest pomijalny – to wciąż jedna płaszczyzna.
+- Wcześniej powtarzanie tekstury podłogi nie działało (shader Ursiny go nie obsługuje), więc podłoga była
+  jednym rozciągniętym kafelkiem. Łąka ma własny shader (`TRAWA_SHADER` w `efekty.py`).
+- **Ściany z cegieł wyglądają jak stary ceglany mur.** Nowa tekstura `tekstury/cegly.png`: cegły w różnych
+  odcieniach czerwieni i brązu, wgłębiona ciemna zaprawa, obtłuczone rogi, odpryski, rysy, zacieki brudu
+  i białe wykwity soli. Ściany mają własny shader (`MUR_SHADER` w `efekty.py`): cegły mają stały rozmiar
+  niezależnie od wielkości ściany (współrzędne świata), a przy ziemi mur jest zawilgocony i miejscami
+  porośnięty mchem.
+- **Ściany drewniane wyglądają jak stare deski.** Nowa tekstura `tekstury/deski.png`: pionowe deski
+  w różnych odcieniach brązu, słoje omijające sęki, pęknięcia wzdłuż włókien, szpary między deskami,
+  miejsca posiwiałe od deszczu i słońca oraz zardzewiałe gwoździe z rdzawymi zaciekami. Deski używają
+  tego samego shadera co mur, więc też mają stały rozmiar i są zawilgocone przy ziemi.
+- **Ściany z miodem wyglądają jak plastry miodu.** Nowa tekstura `tekstury/miod.png`: sześciokątne
+  komórki z woskowymi ściankami, pełne lśniącego miodu, zasklepione woskiem albo puste, a tu i ówdzie
+  miód spływa w dół.
+- **Podwyższenia i schody są betonowe** (`tekstury/beton.png`: płyty z fugami, porami, przebarwieniami
+  i rysami; przy ziemi trochę mchu). W edytorze podwyższenia są teraz szare, jak w grze.
+
+### Dodano
+- **Dwa rodzaje podłogi: trawa i beton.** W edytorze map jest nowe narzędzie „Rodzaj podłogi”; maluje się
+  nim podłogę na ziemi (widać to też w podglądzie 3D). W pliku mapy to nowe, opcjonalne pole `floors`
+  (`t` = trawa, `c` = beton); starsze mapy bez niego mają całą podłogę z trawy. Serwer wysyła rodzaj
+  podłogi razem z mapą.
+
+### Usunięto
+- `Buduj_Instalator.bat` nie tworzy już archiwum `dist\MiskiLL-<wersja>-win32.zip` (nie było potrzebne –
+  jest instalator, a gra bez instalatora leży w `dist\MiskiLL\`). Stare archiwa z poprzednich budowań skrypt usuwa.
+- **Pszczółki.** Od czasu do czasu z plastra miodu wylatuje mała pszczółka, krąży chwilę przed ścianą,
+  machając skrzydełkami, i wraca. To tylko ozdoba (nie przeszkadza w grze); pszczółki pojawiają się
+  wyłącznie w pobliżu gracza i jest ich najwyżej 10 naraz, więc nie spowalniają gry (`Bees` w `efekty.py`).
+- `tekstury.py` – generator tekstur (Pillow); gotowe tekstury są w repozytorium i trafiają do gry i instalatora.
+
 ## [0.0.1.3] - 2026-12-14
 
 ### Dodano
@@ -291,6 +330,7 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.1.4]: #
 [0.0.1.3]: #
 [0.0.1.2]: #
 [0.0.1.1]: #

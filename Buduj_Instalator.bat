@@ -4,7 +4,7 @@ rem  Buduj_Instalator.bat - buduje gre "Miski LL" i jej instalator
 rem
 rem  1) sprawdza Pythona i biblioteki (instaluje tylko brakujace),
 rem  2) buduje pliki .exe w trybie katalogu (PyInstaller)
-rem     -> dist\MiskiLL\ oraz dist\MiskiLL-<wersja>-win32.zip,
+rem     -> dist\MiskiLL\,
 rem  3) buduje instalator (Inno Setup 7 lub 6, MiskiLL.iss)
 rem     -> MiskiLL-Instalator-<wersja>.exe (w tym folderze).
 rem
@@ -139,7 +139,7 @@ echo.
 echo ================================================================
 echo  GOTOWE
 echo  Instalator:  MiskiLL-Instalator-%VER%.exe
-echo  Gra (katalog): dist\MiskiLL\   archiwum: dist\MiskiLL-%VER%-win32.zip
+echo  Gra (katalog): dist\MiskiLL\
 echo  Ten sam instalator instaluje gre od zera i aktualizuje starsza wersje.
 echo ================================================================
 start "" explorer /select,"%~dp0MiskiLL-Instalator-%VER%.exe"
@@ -299,7 +299,10 @@ if (ROOT / "mapy").is_dir():
 # dzwieki gry (pliki .wav z dzwieki.py) - klient laduje je z folderu "dzwieki" obok .exe
 if (ROOT / "dzwieki").is_dir():
     shutil.copytree(ROOT / "dzwieki", out_dir / "dzwieki", dirs_exist_ok=True)
-archive = shutil.make_archive(str(Path(DISTPATH) / f"MiskiLL-{VERSION}-{sys.platform}"), "zip",
-                              root_dir=DISTPATH, base_dir=DIST_NAME)
+# tekstury gry (trawa itd., z tekstury.py) - klient laduje je z folderu "tekstury" obok .exe
+if (ROOT / "tekstury").is_dir():
+    shutil.copytree(ROOT / "tekstury", out_dir / "tekstury", dirs_exist_ok=True)
+# archiwum .zip nie jest potrzebne (jest instalator) - sprzatamy stare z poprzednich wersji
+for old_zip in Path(DISTPATH).glob("MiskiLL-*.zip"):
+    old_zip.unlink()
 print(f"[MiskiLL] Gotowe: {out_dir}")
-print(f"[MiskiLL] Archiwum: {archive}")

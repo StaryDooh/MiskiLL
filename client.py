@@ -135,12 +135,14 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     configure_frozen_panda()
     from panda3d.core import WindowProperties
     from ursina import (
-        Button, Entity, InputField, Sky, Slider, Text, Ursina, Vec3, application, camera, color, destroy,
+        Button, Entity, InputField, Sky, Slider, Text, Texture, Ursina, Vec3, application, camera, color, destroy,
         held_keys, invoke, time as utime, window,
     )
+    from pathlib import Path
+
     from ursina.shaders import basic_lighting_shader
 
-    from efekty import KOLOR_SHADER, ShotEffects, Sounds   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
+    from efekty import KOLOR_SHADER, MUR_SHADER, TRAWA_SHADER, Bees, ShotEffects, Sounds   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
     import os
@@ -178,18 +180,67 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     LEVEL_COLORS = [(110, 150, 90), (150, 140, 105), (165, 150, 115), (178, 162, 125),
                     (190, 174, 136), (200, 186, 148), (210, 198, 160)]
     WALL_STYLES = {
-        "#": dict(texture="brick", color=color.rgb32(190, 120, 100)),      # cegła
-        "W": dict(texture="white_cube", color=color.rgb32(150, 100, 55)),  # drewniane skrzynie
-        "M": dict(texture="white_cube", color=color.rgb32(240, 180, 40)),  # plastry miodu
+        "#": dict(texture="brick", color=color.rgb32(190, 120, 100)),      # cegła (zastępowana starym murem)
+        "W": dict(texture="white_cube", color=color.rgb32(150, 100, 55)),  # drewno (zastępowane starymi deskami)
+        "M": dict(texture="white_cube", color=color.rgb32(240, 180, 40)),  # miód (zastępowany plastrem miodu)
     }
+
+    # Łąka: tekstura trawy z tekstury.py (bezszwowa, 1 kafelek na GRASS_TILE x GRASS_TILE kratek).
+    # Mipmapy + filtrowanie anizotropowe: trawa nie migocze i jest ostra także daleko.
+    GRASS_TILE = 4
+    grass_path = os.path.join(here, "tekstury", "trawa.png")
+    grass_tex = None
+    if os.path.isfile(grass_path):
+        grass_tex = Texture(Path(grass_path), filtering="mipmap")
+        grass_tex._texture.setAnisotropicDegree(8)
+    else:
+        print("Brak tekstury trawy:", grass_path)
+
+    brick_path = os.path.join(here, "tekstury", "cegly.png")
+    if os.path.isfile(brick_path):          # stary ceglany mur z tekstury.py
+        brick_tex = Texture(Path(brick_path), filtering="mipmap")
+        brick_tex._texture.setAnisotropicDegree(8)
+        WALL_STYLES["#"] = dict(texture=brick_tex, color=color.white, shader=MUR_SHADER)
+    else:
+        print("Brak tekstury muru:", brick_path)
+
+    planks_path = os.path.join(here, "tekstury", "deski.png")
+    if os.path.isfile(planks_path):         # stare deski z tekstury.py (ten sam shader co mur)
+        planks_tex = Texture(Path(planks_path), filtering="mipmap")
+        planks_tex._texture.setAnisotropicDegree(8)
+        WALL_STYLES["W"] = dict(texture=planks_tex, color=color.white, shader=MUR_SHADER)
+    else:
+        print("Brak tekstury desek:", planks_path)
+
+    concrete_path = os.path.join(here, "tekstury", "beton.png")
+    concrete_tex = None                     # beton: podłoga do wyboru w edytorze, podwyższenia i schody
+    if os.path.isfile(concrete_path):
+        concrete_tex = Texture(Path(concrete_path), filtering="mipmap")
+        concrete_tex._texture.setAnisotropicDegree(8)
+    else:
+        print("Brak tekstury betonu:", concrete_path)
+
+    honey_path = os.path.join(here, "tekstury", "miod.png")
+    if os.path.isfile(honey_path):          # plaster miodu: większe komórki (1 kafelek = 2 kratki), bez mchu
+        honey_tex = Texture(Path(honey_path), filtering="mipmap")
+        honey_tex._texture.setAnisotropicDegree(8)
+        WALL_STYLES["M"] = dict(texture=honey_tex, color=color.white, shader=MUR_SHADER,
+                                inputs={"tile_size": 2.0, "aging": 0.0})
+    else:
+        print("Brak tekstury miodu:", honey_path)
 
     def build_world():
         root = Entity()
-        Entity(parent=root, model="plane", texture="white_cube", color=rgb(LEVEL_COLORS[0]),
-               scale=(MAP.width, 1, MAP.height), position=(MAP.width / 2, 0, MAP.height / 2),
-               texture_scale=(MAP.width, MAP.height))
+        if grass_tex is not None:
+            Entity(parent=root, model="plane", texture=grass_tex, color=color.white, shader=TRAWA_SHADER,
+                   scale=(MAP.width, 1, MAP.height), position=(MAP.width / 2, 0, MAP.height / 2),
+                   texture_scale=(MAP.width / GRASS_TILE, MAP.height / GRASS_TILE))
+        else:
+            Entity(parent=root, model="plane", texture="white_cube", color=rgb(LEVEL_COLORS[0]),
+                   scale=(MAP.width, 1, MAP.height), position=(MAP.width / 2, 0, MAP.height / 2),
+                   texture_scale=(MAP.width, MAP.height))
 
-        def block_group(cells, height, texture, col):
+        def block_group(cells, height, texture, col, shader=None, inputs=None):
             if not cells:
                 return
             group = Entity(parent=root)
@@ -200,16 +251,28 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             group.texture = texture
             group.color = col
             group.texture_scale = (1, max(1, round(height)))
+            if shader is not None:
+                group.shader = shader
+                for key, value in (inputs or {}).items():
+                    group.set_shader_input(key, value)
 
-        # podwyższenia podłogi (piętra i schody): słupek od ziemi do poziomu
+        # betonowa podłoga na ziemi (płyta 2 cm nad łąką, żeby nie migotała)
+        if concrete_tex is not None:
+            cells = [(ix, iy) for iy in range(MAP.height) for ix in range(MAP.width)
+                     if MAP.floor_kind(ix, iy) == "c" and MAP.level(ix, iy) == 0 and MAP.cell(ix, iy) not in WALL_CHARS]
+            block_group(cells, 0.02, concrete_tex, color.white, MUR_SHADER, {"aging": 0.0})
+        # podwyższenia podłogi (piętra i schody): betonowy słupek od ziemi do poziomu
         for lvl in range(1, MAP.max_level() + 1):
             cells = [(ix, iy) for iy in range(MAP.height) for ix in range(MAP.width)
                      if MAP.level(ix, iy) == lvl and MAP.cell(ix, iy) not in WALL_CHARS]
-            block_group(cells, lvl * LEVEL_HEIGHT, "white_cube", rgb(LEVEL_COLORS[min(lvl, 6)]))
+            if concrete_tex is not None:
+                block_group(cells, lvl * LEVEL_HEIGHT, concrete_tex, color.white, MUR_SHADER, {"moss_at": 0.535})
+            else:
+                block_group(cells, lvl * LEVEL_HEIGHT, "white_cube", rgb(LEVEL_COLORS[min(lvl, 6)]))
         wall_h = MAP.wall_height()
         for ch, style in WALL_STYLES.items():
             cells = [(ix, iy) for iy in range(MAP.height) for ix in range(MAP.width) if MAP.cell(ix, iy) == ch]
-            block_group(cells, wall_h, style["texture"], style["color"])
+            block_group(cells, wall_h, style["texture"], style["color"], style.get("shader"), style.get("inputs"))
         return root
 
     # --- Model misia (placeholder z prostych brył) ----------------------
@@ -434,6 +497,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             self.flags = {}            # powstaną, gdy serwer przyśle mapę
             self.bases = []
             self.world = None
+            self.bees = None           # pszczółki przy plastrach miodu (po wczytaniu mapy)
             self.menu = None
 
         # --- odbiór stanu ---
@@ -466,6 +530,17 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 status_text.text = f"Serwer przysłał błędną mapę: {exc}"
                 return False
             self.world = build_world()
+            # pszczółki: domki na każdej ścianie z plastrem miodu, która wychodzi na wolne pole
+            homes = []
+            for iy in range(MAP.height):
+                for ix in range(MAP.width):
+                    if MAP.cell(ix, iy) != "M":
+                        continue
+                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        if MAP.cell(ix + dx, iy + dy) not in WALL_CHARS:
+                            homes.append((ix + 0.5 + dx * 0.52, iy + 0.5 + dy * 0.52, dx, dy))
+            self.bees = Bees(homes, lambda x, y: MAP.cell(int(math.floor(x)), int(math.floor(y))) not in WALL_CHARS,
+                             floor_at, MAP.wall_height()) if homes else None
             if len(FLAG_BASES) == 2:
                 self.flags = {0: make_flag(0), 1: make_flag(1)}
                 self.bases = [make_base(0), make_base(1)]
@@ -667,6 +742,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
 
             # HUD
             effects.update(dt)
+            if self.bees is not None:
+                self.bees.update(dt, camera.world_position)
             self.update_ctf_hud()
             damage_flash.color = color.rgba(1, 0, 0, max(0.0, damage_flash.color.a - dt * 1.2))
             dead = self.my_id is not None and not self.alive and self.ctf.get("win", -1) < 0
