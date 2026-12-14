@@ -77,5 +77,5 @@ na swojej licencji (licencja MIT gry ich nie zmienia):
 Teksty licencji tych bibliotek są w folderze "licencje" obok gry
 oraz pod podanymi adresami.
 
-Grafika, mapy i edytor map gry Miśki LL są dziełem autora
+Grafika, dźwięki, mapy i edytor map gry Miśki LL są dziełem autora
 gry i są objęte licencją MIT jak cały program.

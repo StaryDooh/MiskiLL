@@ -10,6 +10,32 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.1.2] - 2026-12-14
+
+### Dodano
+- **Dźwięki.** Wesołe, syntetyzowane odgłosy (bez cudzych plików, licencja jak cała gra):
+  - „pyk” przy wystrzale kulki – własny strzał słychać od razu po kliknięciu,
+  - „plask”, gdy kulka trafia w misia, ścianę albo podłogę i rozpada się na kawałki,
+  - mokre „chlap” w futro, gdy Twoja kulka trafi przeciwnika.
+  Strzały i plaski innych misiów są cichsze, im dalej od Ciebie; każdy dźwięk ma lekko losową wysokość,
+  żeby seria nie brzmiała monotonnie. Gdy komputer nie ma karty dźwiękowej, gra działa bez dźwięku.
+  Dźwięki mają główną energię w paśmie ok. 0,5–3 kHz, więc są dobrze słyszalne także w małych głośnikach
+  laptopa (sam niski „bum” w nich ginie).
+- Skrót **„Aktualizacja”** w menu Start: otwiera stronę najnowszego wydania gry na GitHubie
+  (https://github.com/StaryDooh/MiskiLL/releases/latest). Ten sam adres widać w „Aplikacjach” Windows.
+- `dzwieki.py` – generator dźwięków w czystym Pythonie; gotowe pliki są w folderze `dzwieki`
+  (`strzal.wav`, `plask.wav`, `trafienie.wav`) i trafiają do gry oraz instalatora.
+
+## [0.0.1.1] - 2026-12-14
+
+### Zmieniono
+- **Odrodzenie po 6 sekundach** (wcześniej 2,5 s) – dotyczy ludzi i botów.
+
+### Dodano
+- **Pasek odrodzenia.** Po śmierci na środku ekranu pojawia się żółty pasek, który kurczy się do zera,
+  oraz napis „Wracasz za N s”. Gdy miś wraca do gry, pasek znika. Czas podaje serwer
+  (nowe pole `rs` w stanie gracza), więc pasek zgadza się z faktycznym odrodzeniem.
+
 ## [0.0.1.0] - 2026-12-14
 
 ### Dodano
@@ -248,6 +274,8 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.1.2]: #
+[0.0.1.1]: #
 [0.0.1.0]: #
 [0.0.0.10]: #
 [0.0.0.9]: #

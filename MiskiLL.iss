@@ -3,7 +3,7 @@
 ;  Autor: Krzysztof Markowski
 ;
 ;  Budowanie: Buduj_Instalator.bat (buduje .exe w trybie katalogu, potem ten plik).
-;  Ręcznie:   ISCC.exe /DAppVersion=0.0.1.0 MiskiLL.iss
+;  Ręcznie:   ISCC.exe /DAppVersion=0.0.1.2 MiskiLL.iss
 ;
 ;  AKTUALIZACJE: AppId poniżej NIGDY się nie zmienia. Dzięki temu nowszy
 ;  instalator rozpozna zainstalowaną grę, zainstaluje się w tym samym
@@ -12,7 +12,7 @@
 ; =====================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.0.1.0"
+  #define AppVersion "0.0.1.2"
 #endif
 #define AppName      "Miśki LL"
 #define AppPublisher "Krzysztof Markowski"
@@ -20,6 +20,8 @@
 #define ServerExe    "MiskiLL-Serwer.exe"
 #define SourceDir    "dist\MiskiLL"
 #define FirewallRule "Miski LL"
+#define AppURL       "https://github.com/StaryDooh/MiskiLL"
+#define UpdatesURL   "https://github.com/StaryDooh/MiskiLL/releases/latest"
 
 [Setup]
 AppId={{0D980341-C552-427A-A788-786869002B9D}
@@ -27,6 +29,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+AppPublisherURL={#AppURL}
+AppSupportURL={#AppURL}
+AppUpdatesURL={#UpdatesURL}
 AppCopyright=© {#AppPublisher}
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany={#AppPublisher}
@@ -87,6 +92,8 @@ Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Co
 Name: "{group}\Serwer gry"; Filename: "{app}\{#ServerExe}"; WorkingDir: "{app}"; Comment: "Załóż grę w sieci domowej (z botami)"
 Name: "{group}\Edytor map"; Filename: "{app}\edytor_map.html"; IconFilename: "{app}\miski.ico"; Comment: "Twórz własne mapy w przeglądarce"
 Name: "{group}\Instrukcja"; Filename: "{app}\Instrukcja.txt"; Comment: "Jak włączyć serwer, dodać boty i zagrać"
+; skrót internetowy (.url) do najnowszego wydania gry na GitHubie
+Name: "{group}\Aktualizacja"; Filename: "{#UpdatesURL}"
 Name: "{group}\Moje mapy"; Filename: "{userdocs}\MiskiLL\mapy"; Comment: "Tu zapisuj mapy z edytora"
 Name: "{group}\Odinstaluj {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon

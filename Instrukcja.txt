@@ -22,6 +22,9 @@ KROK 0. INSTALACJA (raz, na każdym komputerze)
   Wersję sprawdzisz w pliku wersja.txt albo w czarnym oknie serwera.
 - Nowszą wersję instalujesz tak samo, na starą. Twoje ustawienia
   i mapy zostaną.
+- Skąd wziąć nowszą wersję? Menu Start -> Miśki LL -> "Aktualizacja".
+  Otworzy się strona z najnowszym wydaniem gry - pobierz plik
+  MiskiLL-Instalator-....exe i uruchom go.
 
 
 ---------------------------------------------------------------------
@@ -92,7 +95,8 @@ ZASADY (tryb "Zdobądź flagę")
   Twoja flaga też stoi w bazie.
 - Wygrywa drużyna, która pierwsza zdobędzie 3 punkty.
 - Trafiony miś traci zdrowie. 3 trafienia = miś wraca na start
-  po 2,5 sekundy. Kto niesie flagę i oberwie, ten ją upuszcza.
+  po 6 sekundach (pasek na środku ekranu pokazuje, ile jeszcze).
+  Kto niesie flagę i oberwie, ten ją upuszcza.
   Upuszczona flaga po 20 sekundach sama wraca do bazy.
 - Swoich nie da się zranić.
 
@@ -140,6 +144,8 @@ INNE PROBLEMY
 - Gra się zacina: włącz mniej botów albo zamknij inne programy.
 - Myszka "ucieka" z okna: kliknij w okno gry.
 - Chcę wyjść: Esc -> "Wyjdź z gry".
+- Nie słychać strzałów: sprawdź głośność w Windows (ikona głośnika
+  przy zegarze) i czy głośniki/słuchawki są włączone.
 - Ustawienia gry są w:  %APPDATA%\MiskiLL\ustawienia.json
   (usuń ten plik, a gra zapyta o imię jak za pierwszym razem).
 

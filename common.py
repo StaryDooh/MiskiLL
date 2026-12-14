@@ -16,13 +16,13 @@ DISCOVERY_PORT = 27961     # UDP: rozgłaszanie serwera w LAN
 TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła stan
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 PROTOCOL_VERSION = 3
-GAME_VERSION = "0.0.1.0"
+GAME_VERSION = "0.0.1.2"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
 DAMAGE = 34                # 3 trafienia = koniec misia
 FIRE_COOLDOWN = 0.30       # sekundy między strzałami
-RESPAWN_TIME = 2.5         # sekundy po śmierci
+RESPAWN_TIME = 6.0         # sekundy po śmierci (0.0.1.1: było 2,5)
 MOVE_SPEED = 4.5           # kratki na sekundę (0.0.0.4: szybciej, było 3.6)
 PLAYER_RADIUS = 0.22       # promień kolizji ze ścianą
 HIT_RADIUS = 0.33          # promień trafienia (trochę większy, misie są puchate)

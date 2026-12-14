@@ -1,0 +1,127 @@
+"""Generator dźwięków Miśki LL (czysty Python, bez dodatkowych bibliotek).
+
+Uruchom:  python dzwieki.py   – zapisuje pliki .wav do folderu "dzwieki".
+Dźwięki są syntetyzowane od zera (fale i szum), więc są w całości częścią gry
+i mają tę samą licencję co gra. Gotowe pliki .wav leżą w repozytorium, więc
+budowanie gry nie wymaga uruchamiania tego skryptu – tylko po zmianie brzmienia.
+
+  strzal.wav     – wesołe „pyk” przy wystrzale kulki z Miodomiotu
+  plask.wav      – „plask”, gdy kulka trafia i rozpada się na kawałki
+  trafienie.wav  – mokre „chlap” w futro, gdy TWOJA kulka trafi przeciwnika
+"""
+import math
+import os
+import random
+import struct
+import wave
+
+RATE = 44100
+FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dzwieki")
+
+
+def write_wav(name, samples):
+    """Zapisuje próbki (-1..1) jako 16-bitowy plik mono, z normalizacją i miękkim końcem."""
+    peak = max(1e-9, max(abs(s) for s in samples))
+    fade = int(RATE * 0.004)
+    out = bytearray()
+    for i, s in enumerate(samples):
+        s = s / peak * 0.85
+        if i >= len(samples) - fade:
+            s *= (len(samples) - i) / fade
+        out += struct.pack("<h", int(max(-1.0, min(1.0, s)) * 32767))
+    os.makedirs(FOLDER, exist_ok=True)
+    path = os.path.join(FOLDER, name)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(bytes(out))
+    return path
+
+
+def sweep(duration, f_start, f_end, decay, shape=lambda ph: math.sin(ph)):
+    """Ton opadający od f_start do f_end z wykładniczym wygasaniem."""
+    n = int(RATE * duration)
+    phase, out = 0.0, []
+    for i in range(n):
+        t = i / RATE
+        f = f_end + (f_start - f_end) * math.exp(-t * 30)
+        phase += 2 * math.pi * f / RATE
+        attack = min(1.0, i / (RATE * 0.002))
+        out.append(shape(phase) * math.exp(-t * decay) * attack)
+    return out
+
+
+def noise(duration, decay, smooth=0.0, seed=1):
+    """Szum z wygasaniem; smooth > 0 przyciemnia go (prosty filtr dolnoprzepustowy)."""
+    rnd = random.Random(seed)
+    n = int(RATE * duration)
+    last, out = 0.0, []
+    for i in range(n):
+        x = rnd.uniform(-1, 1)
+        last = last * smooth + x * (1 - smooth)
+        out.append(last * math.exp(-i / RATE * decay))
+    return out
+
+
+def mix(*tracks):
+    n = max(len(t) for t, _ in tracks)
+    out = [0.0] * n
+    for track, gain in tracks:
+        for i, s in enumerate(track):
+            out[i] += s * gain
+    return out
+
+
+def shot():
+    # „pyk”: szybko opadający ton (jak korek z butelki) + krótki klik na początku
+    body = sweep(0.16, 1100, 260, 28)
+    click = noise(0.012, 400, smooth=0.3, seed=7)
+    return mix((body, 1.0), (click, 0.35))
+
+
+def splat():
+    # „plask”: miękki, przyciemniony szum + niski „bum” pod spodem
+    # (pasmo podniesione do ok. 0,4–2 kHz – sam niski „bum” jest niesłyszalny w małych głośnikach)
+    wet = bandpass_sweep(noise(0.22, 20, smooth=0.0, seed=3), 1800, 450, 1.2, 15)
+    thump = sweep(0.2, 260, 110, 22)
+    wet_peak = max(abs(x) for x in wet) or 1.0
+    mixed = mix(([x / wet_peak for x in wet], 1.0), (thump, 0.3))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(1.8 * x / peak) for x in mixed]
+
+
+def bandpass_sweep(signal, f_start, f_end, q, speed):
+    """Rezonansowy filtr pasmowy (biquad), którego częstotliwość opada od f_start do f_end."""
+    out, x1, x2, y1, y2 = [], 0.0, 0.0, 0.0, 0.0
+    for i, x in enumerate(signal):
+        t = i / RATE
+        f = f_end + (f_start - f_end) * math.exp(-t * speed)
+        w = 2 * math.pi * f / RATE
+        alpha = math.sin(w) / (2 * q)
+        a0 = 1 + alpha
+        b0, b2 = alpha / a0, -alpha / a0
+        a1, a2 = -2 * math.cos(w) / a0, (1 - alpha) / a0
+        y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+        x2, x1, y2, y1 = x1, x, y1, y
+        out.append(y)
+    return out
+
+
+def hit():
+    # „chlap” w mokre futro: wyraźne, średnio wysokie plaśnięcie (szum przez filtr opadający
+    # 2600 -> 700 Hz), mokre „mlaśnięcie” tuż po nim i krótkie kapnięcia. Pasmo 0,5–3 kHz
+    # jest dobrze słychać także w małych głośnikach laptopa (sam bas ginął – 0.0.1.2 v1).
+    slap = bandpass_sweep(noise(0.16, 26, smooth=0.0, seed=11), 2600, 700, 1.6, 22)
+    squelch = bandpass_sweep(noise(0.22, 14, smooth=0.0, seed=5), 1500, 500, 3.0, 9)
+    squelch = [0.0] * int(RATE * 0.03) + squelch          # mlaśnięcie chwilę po uderzeniu
+    drip1 = [0.0] * int(RATE * 0.11) + sweep(0.05, 1900, 1200, 55)
+    drip2 = [0.0] * int(RATE * 0.17) + sweep(0.05, 1600, 1000, 60)
+    mixed = mix((slap, 1.0), (squelch, 0.9), (drip1, 0.18), (drip2, 0.14))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(2.2 * x / peak) for x in mixed]    # łagodne nasycenie = głośniej, bez trzasków
+
+
+if __name__ == "__main__":
+    for name, make in (("strzal.wav", shot), ("plask.wav", splat), ("trafienie.wav", hit)):
+        print(write_wav(name, make()))

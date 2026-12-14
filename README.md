@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.1.0
+# Miśki LL – wersja 0.0.1.2
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -16,7 +16,7 @@ w menu Start: Miśki LL → Instrukcja.
 Najprościej: uruchom **`MiskiLL-Instalator-<wersja>.exe`**. Instalator:
 
 - instaluje grę (domyślnie dla wszystkich użytkowników; w okienku można wybrać „tylko dla mnie”, wtedy bez administratora),
-- dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Moje mapy**, opcjonalnie na pulpicie,
+- dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Aktualizacja** (strona najnowszego wydania na GitHubie), **Moje mapy**, opcjonalnie na pulpicie,
 - może dodać regułę Zapory Windows dla sieci prywatnej (sieć domowa powinna być w Windows ustawiona jako *prywatna*),
 - tworzy folder na własne mapy: `Dokumenty\MiskiLL\mapy`.
 
@@ -157,7 +157,10 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - Każdy miś ma 100 HP, trafienie zabiera 34 HP (3 trafienia = frag).
 - Strzał jest natychmiastowy, najwyżej ~3 strzały na sekundę. Kolorowa kulka (każda w innym kolorze) pokazuje, dokąd
   poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
-- Po śmierci miś wraca po 2,5 s w punkcie najdalszym od przeciwników.
+- Dźwięki: „pyk” przy strzale, „plask” przy rozpadzie kulki (cichszy, im dalej), mokre „chlap” w futro, gdy Twoja
+  kulka trafi przeciwnika.
+- Po śmierci miś wraca po 6 s w punkcie najdalszym od przeciwników; pasek na środku ekranu
+  pokazuje, ile czasu zostało, i znika, gdy miś wraca do gry.
 - Pocisk trafia tylko, jeśli na swojej wysokości przechodzi przez misia,
   więc skok potrafi uratować życie.
 
@@ -169,7 +172,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, misie z prostych brył, broń, HUD, feed zabójstw.
-- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki.
+- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków.
+- `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
 - `ai.py` – mózg botów działających w serwerze (w CTF biegają po flagę, odnoszą ją i bronią swojej).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
 - `LICENSE`, `Licencja.txt` – licencja MIT (oryginał i polska wersja z listą licencji bibliotek).

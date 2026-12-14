@@ -72,6 +72,8 @@ class Player:
             "z": round(self.z, 3), "p": round(self.p, 3), "hp": self.hp, "al": self.alive,
             "sp": self.spawn_id, "s": self.score, "d": self.deaths, "c": self.captures,
             "b": 1 if self.is_bot else 0,
+            # ile sekund do odrodzenia (tylko gdy miś nie żyje) – klient rysuje z tego pasek
+            "rs": 0.0 if self.alive else round(max(0.0, self.respawn_at - time.time()), 2),
         }
 
     @property

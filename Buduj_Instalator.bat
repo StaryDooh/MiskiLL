@@ -296,6 +296,9 @@ if py_license.is_file():
 # mapy obok serwera: serwer szuka ich w folderze "mapy" obok pliku .exe
 if (ROOT / "mapy").is_dir():
     shutil.copytree(ROOT / "mapy", out_dir / "mapy", dirs_exist_ok=True)
+# dzwieki gry (pliki .wav z dzwieki.py) - klient laduje je z folderu "dzwieki" obok .exe
+if (ROOT / "dzwieki").is_dir():
+    shutil.copytree(ROOT / "dzwieki", out_dir / "dzwieki", dirs_exist_ok=True)
 archive = shutil.make_archive(str(Path(DISTPATH) / f"MiskiLL-{VERSION}-{sys.platform}"), "zip",
                               root_dir=DISTPATH, base_dir=DIST_NAME)
 print(f"[MiskiLL] Gotowe: {out_dir}")

@@ -11,6 +11,7 @@ encji (p3d_ColorScale) i lekko przyciemnia boki, żeby kulka wyglądała na okr�
 """
 import colorsys
 import math
+import os
 import random
 
 from ursina import Entity, Vec3, color, destroy
@@ -78,9 +79,10 @@ def _shade(rgb, k):
 
 
 class _Ball:
-    __slots__ = ("entity", "start", "direction", "length", "travelled", "rgb", "burst")
+    __slots__ = ("entity", "start", "direction", "length", "travelled", "rgb", "burst", "tag")
 
-    def __init__(self, start, end, rgb, burst):
+    def __init__(self, start, end, rgb, burst, tag=None):
+        self.tag = tag
         self.start = start
         delta = end - start
         self.length = delta.length()
@@ -112,15 +114,18 @@ class _Piece:
 class ShotEffects:
     """Kulki i kawałki. Wywołuj update(dt) w każdej klatce."""
 
-    def __init__(self, floor_height=None):
+    def __init__(self, floor_height=None, on_burst=None):
         self.balls = []
         self.pieces = []
+        # on_burst(pozycja, tag) – wołane, gdy kulka doleci i się rozpada (np. dźwięk „plask”)
+        self.on_burst = on_burst
         # floor_height(x_mapy, y_mapy) -> wysokość podłogi; kawałki odbijają się od niej
         self.floor_height = floor_height
 
-    def shoot(self, start, end, burst=True, rgb=None):
-        """Nowa kulka od start do end (Vec3 w świecie Ursiny). burst – czy na końcu się rozpada."""
-        self.balls.append(_Ball(Vec3(start), Vec3(end), rgb or vivid_color(), burst))
+    def shoot(self, start, end, burst=True, rgb=None, tag=None):
+        """Nowa kulka od start do end (Vec3 w świecie Ursiny). burst – czy na końcu się rozpada,
+        tag – dowolna informacja przekazywana do on_burst."""
+        self.balls.append(_Ball(Vec3(start), Vec3(end), rgb or vivid_color(), burst, tag))
 
     def explode(self, position, rgb, back):
         """Rozpad kulki: kawałki lecą głównie w stronę, z której przyleciała (odbicie)."""
@@ -138,6 +143,8 @@ class ShotEffects:
                 end = ball.start + ball.direction * ball.length
                 if ball.burst:
                     self.explode(end, ball.rgb, -ball.direction)
+                    if self.on_burst:
+                        self.on_burst(end, ball.tag)
                 destroy(ball.entity)
                 self.balls.remove(ball)
             else:
@@ -165,3 +172,51 @@ class ShotEffects:
             destroy(item.entity)
         self.balls.clear()
         self.pieces.clear()
+
+
+class Sounds:
+    """Dźwięki gry (pliki .wav z folderu "dzwieki"). Brak karty dźwiękowej albo plików nie psuje gry.
+
+    Każdy dźwięk ma kilka kopii, żeby szybkie strzały mogły się na siebie nakładać.
+    Dźwięki innych misiów są cichsze, im dalej od kamery.
+    """
+    COPIES = 6
+    HEAR_RANGE = 28.0        # dalej niż tyle kratek dźwięk jest już bardzo cichy
+
+    def __init__(self, loader, folder, names=("strzal", "plask", "trafienie")):
+        from panda3d.core import Filename
+        self.sounds = {}
+        self.turn = {}
+        for name in names:
+            path = os.path.join(folder, name + ".wav")
+            if not os.path.isfile(path):
+                print("Brak dźwięku:", path)
+                continue
+            copies = []
+            for _ in range(self.COPIES):
+                try:
+                    snd = loader.loadSfx(Filename.fromOsSpecific(path))
+                except Exception as exc:  # brak audio w systemie – gramy bez dźwięku
+                    print("Nie da się wczytać dźwięku", path, exc)
+                    break
+                if snd is not None:
+                    copies.append(snd)
+            if copies:
+                self.sounds[name] = copies
+                self.turn[name] = 0
+        self.volume = 1.0
+
+    def play(self, name, volume=1.0, where=None, listener=None):
+        copies = self.sounds.get(name)
+        if not copies:
+            return
+        if where is not None and listener is not None:
+            dist = (Vec3(where) - Vec3(listener)).length()
+            volume *= max(0.12, 1.0 - dist / self.HEAR_RANGE) ** 1.5
+        i = self.turn[name]
+        self.turn[name] = (i + 1) % len(copies)
+        snd = copies[i]
+        snd.stop()
+        snd.setVolume(max(0.0, min(1.0, volume * self.volume)))
+        snd.setPlayRate(random.uniform(0.94, 1.06))   # lekka zmiana wysokości – mniej monotonnie
+        snd.play()

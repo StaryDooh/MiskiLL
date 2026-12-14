@@ -19,7 +19,8 @@ import settings
 
 from common import (
     DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, GAME_PORT, GAME_VERSION, GRAVITY,
-    JUMP_SPEED, LEVEL_HEIGHT, MAP, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, STEP_UP,
+    JUMP_SPEED, LEVEL_HEIGHT, MAP, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
+    STEP_UP,
     TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, decode, encode, floor_at, ground_height,
     move_with_collision, set_map,
 )
@@ -113,7 +114,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     )
     from ursina.shaders import basic_lighting_shader
 
-    from efekty import KOLOR_SHADER, ShotEffects   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
+    from efekty import KOLOR_SHADER, ShotEffects, Sounds   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
     import os
@@ -253,6 +254,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     team_text = Text("", position=(-0.85, -0.36), origin=(-0.5, 0), scale=1.3, color=color.white)
     info_text = Text("", position=(0, -0.22), origin=(0, 0), scale=1.6, color=color.yellow)
     hit_marker = Text("x", origin=(0, 0), scale=2.4, color=color.red, enabled=False)
+    # Pasek odrodzenia: pokazuje się po śmierci i kurczy do zera, gdy miś wraca do gry.
+    respawn_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.55), shader=KOLOR_SHADER,
+                            scale=(0.62, 0.045), position=(0, -0.07), enabled=False)
+    respawn_bar = Entity(parent=camera.ui, model="quad", color=color.rgb32(255, 215, 70), shader=KOLOR_SHADER,
+                         origin=(-0.5, 0), scale=(0.6, 0.03), position=(-0.3, -0.07, -0.01), enabled=False)
     damage_flash = Entity(parent=camera.ui, model="quad", scale=(3, 2), color=color.rgba(1, 0, 0, 0.0))
 
     # Broń w łapie (widok z pierwszej osoby): "Miodomiot"
@@ -262,7 +268,14 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
            shader=KOLOR_SHADER)
     paw = Entity(parent=gun, model="sphere", color=color.rgb32(139, 90, 43), scale=0.17, y=-0.08, z=-0.25,
                  shader=KOLOR_SHADER)
-    effects = ShotEffects(floor_height=lambda wx, wz: floor_at(wx, wz))
+    sounds = Sounds(app.loader, os.path.join(here, "dzwieki"))
+
+    def ball_burst(position, own_hit):
+        sounds.play("plask", 0.8, where=position, listener=camera.world_position)
+        if own_hit:
+            sounds.play("trafienie", 0.9)        # TWOJA kulka trafiła przeciwnika
+
+    effects = ShotEffects(floor_height=lambda wx, wz: floor_at(wx, wz), on_burst=ball_burst)
     flash = Entity(parent=gun, model="quad", color=color.rgb32(255, 230, 120), scale=0.22, z=0.33,
                    shader=KOLOR_SHADER, enabled=False)
 
@@ -338,6 +351,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             self.alive = False
             self.spawn_id = -1
             self.hp = MAX_HP
+            self.respawn_left = 0.0         # sekundy do odrodzenia (z serwera, odliczane co klatkę)
+            self.respawn_total = RESPAWN_TIME
             self.shot_seq = 0
             self.last_shot = 0.0
             self.next_send = 0.0
@@ -438,7 +453,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             if pl["hp"] < self.hp:
                 damage_flash.color = color.rgba(1, 0, 0, 0.35)
             self.hp = pl["hp"]
+            if self.alive and not pl["al"]:
+                self.respawn_total = max(pl.get("rs", RESPAWN_TIME), 0.1)   # pełna długość paska
             self.alive = pl["al"]
+            self.respawn_left = pl.get("rs", 0.0) if not self.alive else 0.0
             team = pl.get("tm") if self.mode == MODE_CTF else None
             if team != self.team:
                 self.team = team
@@ -457,7 +475,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d,
                                sh["z"] + math.tan(p) * d)
             hit_something = bool(sh["h"]) or d < MAX_SHOT_RANGE - 0.05
-            effects.shoot(start, end, burst=hit_something)
+            own = sh["o"] == self.my_id
+            effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]))
+            if not own:                           # własny strzał gra od razu przy kliknięciu
+                sounds.play("strzal", 0.75, where=start, listener=camera.world_position)
             if sh["h"] and sh["o"] == self.my_id:
                 hit_marker.enabled = True
                 invoke(setattr, hit_marker, "enabled", False, delay=0.15)
@@ -519,6 +540,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     self.recoil = 1.0
                     flash.enabled = True
                     invoke(setattr, flash, "enabled", False, delay=0.05)
+                    sounds.play("strzal", 0.55)
 
             # kamera
             eye = EYE_HEIGHT if self.alive else 0.25
@@ -577,6 +599,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             effects.update(dt)
             self.update_ctf_hud()
             damage_flash.color = color.rgba(1, 0, 0, max(0.0, damage_flash.color.a - dt * 1.2))
+            dead = self.my_id is not None and not self.alive and self.ctf.get("win", -1) < 0
+            self.respawn_left = max(0.0, self.respawn_left - dt)
+            respawn_bar_bg.enabled = respawn_bar.enabled = dead and self.respawn_left > 0
+            if respawn_bar.enabled:
+                respawn_bar.scale_x = 0.6 * min(1.0, self.respawn_left / self.respawn_total)
             hp_text.text = f"HP {self.hp}"
             hp_text.color = color.white if self.hp > 34 else color.red
             me = next((pl for pl in self.players if pl["id"] == self.my_id), None)
@@ -585,7 +612,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             if self.ctf.get("win", -1) >= 0:
                 center_text.text = f"Misie {TEAM_NAMES[self.ctf['win']].lower()} wygrywają rundę!\nZa chwilę nowa runda..."
             elif self.my_id is not None and not self.alive:
-                center_text.text = "Twój miś padł!\nZaraz wracasz..."
+                center_text.text = f"Twój miś padł!\nWracasz za {math.ceil(self.respawn_left)} s"
             elif self.menu_open():
                 center_text.text = ""
             elif not look.captured:
