@@ -19,7 +19,7 @@ KROK 0. INSTALACJA (raz, na każdym komputerze)
 - Zostaw zaznaczone pole "Zezwól na grę w sieci domowej".
   Bez tego inne komputery nie zobaczą serwera.
 - WAŻNE: na wszystkich komputerach musi być TA SAMA wersja gry.
-  Wersję sprawdzisz w pliku wersja.txt albo w czarnym oknie serwera.
+  Wersję sprawdzisz w pliku wersja.txt albo na pasku okna serwera.
 - Nowszą wersję instalujesz tak samo, na starą. Twoje ustawienia
   i mapy zostaną.
 - Skąd wziąć nowszą wersję? Menu Start -> Miśki LL -> "Aktualizacja".
@@ -33,25 +33,29 @@ KROK 1. WŁĄCZ SERWER (na jednym komputerze)
 Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
 
 1. Menu Start -> Miśki LL -> "Serwer gry".
-2. Otworzy się CZARNE OKNO. Za pierwszym razem zapyta o trzy rzeczy:
-   a) MAPĘ: wpisz numer mapy z listy i naciśnij Enter.
-      (Sam Enter = mapa podana w nawiasie.)
-   b) BOTY (misie sterowane przez komputer): wpisz liczbę od 0 do 16
-      i naciśnij Enter. (Sam Enter = liczba podana w nawiasie.)
-      Przykład: wpiszesz 6 -> w grze zawsze będzie 6 misiów.
+2. Otworzy się OKNO SERWERA i serwer OD RAZU zacznie działać.
+   Za pierwszym razem: mapa nr 1, 6 botów, poziom botów 30.
+   Później: tak jak ostatnio.
+3. Chcesz coś zmienić? Po lewej stronie okna wybierz:
+   a) MAPĘ - z listy (przycisk ze strzałką w kółku odświeża listę,
+      gdy dodasz nową mapę).
+   b) TRYB GRY - "Flagi (CTF)" albo "Każdy na każdego".
+   c) ILE FLAG WYGRYWA rundę (tylko w trybie flag).
+   d) BOTY (misie sterowane przez komputer): od 0 do 16.
+      Przykład: 6 -> w grze zawsze będzie 6 misiów.
       Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
-   c) POZIOM BOTÓW: liczba od 1 do 100 - tyle strzałów na 100
-      bot trafia. 10 = łatwo wygrać, 30 = średnio, 70 = trudno,
+   e) POZIOM BOTÓW: od 1 do 100 - tyle strzałów na 100 bot trafia.
+      10 = łatwo wygrać, 30 = średnio, 70 = trudno,
       100 = bot trafia zawsze.
-   Serwer ZAPAMIĘTA te odpowiedzi. Następnym razem pokaże je
-   i wystarczy nacisnąć Enter. Chcesz coś zmienić? Wpisz Z
-   i naciśnij Enter - serwer zapyta jeszcze raz.
-3. W oknie pojawi się linia "Adres tego komputera w sieci: ...".
-   Zapisz ten adres (np. 192.168.1.15) - przyda się, gdyby coś
-   nie działało.
-4. NIE ZAMYKAJ czarnego okna! Zamknięcie okna = koniec gry dla
+   Potem kliknij [Restart]. Gracze zobaczą w grze napis, a po
+   5 sekundach serwer ruszy z nowymi ustawieniami. Gra u graczy
+   sama połączy się ponownie i wczyta nową mapę.
+   Serwer ZAPAMIĘTA ustawienia na następny raz.
+4. Po prawej stronie widać graczy (i ich wyniki) oraz dziennik,
+   a na górze "Adres tego komputera: ...". Zapisz ten adres
+   (np. 192.168.1.15) - przyda się, gdyby coś nie działało.
+5. NIE ZAMYKAJ okna serwera! Zamknięcie okna = koniec gry dla
    wszystkich. Możesz je zminimalizować.
-   Koniec gry: zamknij okno albo naciśnij w nim Ctrl+C.
 
 Jeśli Windows zapyta o zgodę w zaporze - kliknij "Zezwól"
 (zaznacz "Sieci prywatne").
@@ -108,7 +112,7 @@ ZASADY (tryb "Zdobądź flagę")
 ---------------------------------------------------------------------
 GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
 ---------------------------------------------------------------------
-1. Czy czarne okno serwera jest włączone na drugim komputerze?
+1. Czy okno serwera jest włączone na drugim komputerze?
 2. Czy oba komputery są w TEJ SAMEJ sieci Wi-Fi?
    (Nie w sieci "dla gości" i nie na telefonie jako hotspot
    z izolacją.)
@@ -122,7 +126,7 @@ GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
       -> Właściwości.
    b) W polu "Element docelowy" dopisz NA KOŃCU, za cudzysłowem,
       spację i:   --host 192.168.1.15
-      (zamiast 192.168.1.15 wpisz adres z czarnego okna serwera).
+      (zamiast 192.168.1.15 wpisz adres z okna serwera).
       Ma wyglądać mniej więcej tak:
       "C:\Program Files\Miśki LL\MiskiLL.exe" --host 192.168.1.15
    c) Kliknij OK i uruchom grę tą ikoną.
@@ -137,7 +141,7 @@ WŁASNE MAPY
 2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty).
 3. Kliknij "Zapisz mapę" i zapisz plik w folderze "Moje mapy"
    (Menu Start -> Miśki LL -> "Moje mapy").
-4. Przy starcie serwer pokaże Twoją mapę na liście.
+4. W oknie serwera wybierz swoją mapę z listy i kliknij [Restart].
 Mapa jest potrzebna TYLKO na komputerze z serwerem - gracze dostaną
 ją automatycznie.
 

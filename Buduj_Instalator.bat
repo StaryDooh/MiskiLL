@@ -109,6 +109,15 @@ call :need panda3d "panda3d"
 if errorlevel 1 goto :fail
 call :need PyInstaller "pyinstaller>=6.10"
 if errorlevel 1 goto :fail
+rem okno serwera: CustomTkinter (wymaga Tcl/Tk, ktory jest w zwyklym instalatorze Pythona)
+%PY% -c "import tkinter" >nul 2>nul
+if errorlevel 1 (
+    echo [BLAD] Ten Python nie ma modulu tkinter (Tcl/Tk^), a potrzebuje go okno serwera.
+    echo        Uruchom ponownie instalator Pythona z python.org: Modify - zaznacz "tcl/tk and IDLE".
+    goto :fail
+)
+call :need customtkinter "customtkinter>=5.2"
+if errorlevel 1 goto :fail
 
 rem --- 3. Pliki .exe w trybie katalogu -------------------------------
 echo [3/4] Buduje pliki .exe (to potrwa kilka minut) ...
@@ -177,7 +186,7 @@ rem ================================================================
 #
 # Wynik: dist/MiskiLL/ z dwoma programami, ktore dziela te same biblioteki:
 #   MiskiLL.exe         - gra (klient 3D)
-#   MiskiLL-Serwer.exe  - serwer LAN
+#   MiskiLL-Serwer.exe  - serwer LAN z oknem (CustomTkinter)
 # (boty dzialaja wewnatrz serwera; bot.py to tylko narzedzie testowe i nie jest budowany)
 import re
 import sys
@@ -205,7 +214,19 @@ for package in ("ursina", "panda3d", "direct", "panda3d_gltf", "simplepbr", "scr
     binaries += b
     hiddenimports += h
 
-EXCLUDES = ["tkinter", "matplotlib", "numpy.tests", "PIL.ImageQt", "PyQt5", "PySide2", "PySide6"]
+EXCLUDES = ["matplotlib", "numpy.tests", "PIL.ImageQt", "PyQt5", "PySide2", "PySide6"]
+
+# Okno serwera: CustomTkinter ma motywy (.json) i czcionki jako pliki danych.
+gui_datas, gui_binaries, gui_hidden = [], [], []
+for package in ("customtkinter", "darkdetect"):
+    try:
+        d, b, h = collect_all(package)
+    except Exception as exc:
+        print(f"[MiskiLL] pomijam {package}: {exc}")
+        continue
+    gui_datas += d
+    gui_binaries += b
+    gui_hidden += h
 
 
 def version_resource(description, internal_name):
@@ -234,14 +255,15 @@ def version_resource(description, internal_name):
     )
 
 
-def program(script, name, description, extra_datas=(), with_engine=False):
+def program(script, name, description, extra_datas=(), with_engine=False, window=False):
+    """with_engine: gra (Ursina/Panda3D, bez tkintera); window: serwer z oknem (bez konsoli)."""
     analysis = Analysis(
         [str(ROOT / script)],
         pathex=[str(ROOT)],
-        binaries=binaries if with_engine else [],
-        datas=(datas if with_engine else []) + list(extra_datas),
-        hiddenimports=hiddenimports if with_engine else [],
-        excludes=EXCLUDES + ([] if with_engine else ["ursina", "panda3d", "direct"]),
+        binaries=binaries if with_engine else gui_binaries,
+        datas=(datas if with_engine else gui_datas) + list(extra_datas),
+        hiddenimports=hiddenimports if with_engine else gui_hidden + ["serwer_okno"],
+        excludes=EXCLUDES + (["tkinter", "customtkinter"] if with_engine else ["ursina", "panda3d", "direct"]),
         noarchive=False,
     )
     pyz = PYZ(analysis.pure)
@@ -249,7 +271,7 @@ def program(script, name, description, extra_datas=(), with_engine=False):
         pyz, analysis.scripts, [],
         exclude_binaries=True,
         name=name,
-        console=True,       # okno konsoli pokazuje komunikaty i bledy (prototyp)
+        console=not window,  # gra: konsola z komunikatami; serwer: tylko jego wlasne okno
         upx=False,
         version=version_resource(description, name),
         icon=str(ICON) if ICON.exists() else None,
@@ -258,7 +280,7 @@ def program(script, name, description, extra_datas=(), with_engine=False):
 
 
 client_a, client_exe = program("client.py", DIST_NAME, f"{APP_NAME} \u2013 gra", with_engine=True)
-server_a, server_exe = program("server.py", f"{DIST_NAME}-Serwer", f"{APP_NAME} \u2013 serwer LAN")
+server_a, server_exe = program("server.py", f"{DIST_NAME}-Serwer", f"{APP_NAME} \u2013 serwer LAN", window=True)
 
 coll = COLLECT(
     client_exe, client_a.binaries, client_a.datas,
@@ -280,7 +302,7 @@ from importlib import metadata  # noqa: E402
 lic_dir = out_dir / "licencje"
 lic_dir.mkdir(exist_ok=True)
 for dist_name in ("ursina", "panda3d", "panda3d-gltf", "panda3d-simplepbr", "pillow", "screeninfo",
-                  "pyperclip", "sswg", "pyinstaller"):
+                  "pyperclip", "sswg", "pyinstaller", "customtkinter", "darkdetect", "packaging"):
     try:
         dist = metadata.distribution(dist_name)
     except metadata.PackageNotFoundError:

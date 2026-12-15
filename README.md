@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.1.4
+# Miśki LL – wersja 0.0.2.0
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -45,13 +45,14 @@ Potrzebny Python 3.10 lub nowszy.
 pip install -r requirements.txt
 ```
 
-Serwer i boty potrzebują tylko standardowego Pythona. Ursina jest potrzebna tylko klientowi.
+Ursina jest potrzebna tylko klientowi. Serwer potrzebuje CustomTkintera (okno serwera); bez niego
+(albo z opcją `--konsola`) działa w konsoli na samym standardowym Pythonie.
 
 ## Wersja .exe bez instalatora (Windows, bez instalowania Pythona)
 
 `Buduj_Instalator.bat` (wyżej) przy okazji zostawia gotową grę w katalogu `dist\`:
 
-- `dist\MiskiLL\` – `MiskiLL.exe` (gra), `MiskiLL-Serwer.exe` (serwer z botami), folder `mapy`,
+- `dist\MiskiLL\` – `MiskiLL.exe` (gra), `MiskiLL-Serwer.exe` (serwer z botami, w okienku), folder `mapy`,
   `edytor_map.html`, katalog `_internal` z bibliotekami oraz `wersja.txt`, README i CHANGELOG.
 
 Ten katalog można też po prostu skopiować na inny komputer i uruchomić `MiskiLL.exe` – bez instalatora.
@@ -62,17 +63,21 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 
 ## Gra w sieci lokalnej
 
-1. Na jednym komputerze uruchom serwer. Zapyta o mapę, liczbę botów i ich poziom (Enter = domyślne).
-   Odpowiedzi zapisuje w `%APPDATA%\MiskiLL\serwer.json` (Linux: `~/.config/miskill/serwer.json`)
-   i przy następnym starcie je pokazuje: Enter = graj tak samo, `Z` = przejdź pytania jeszcze raz
-   (zapamiętane wartości są wtedy domyślne).
+1. Na jednym komputerze uruchom serwer. Otwiera się **okno serwera** (CustomTkinter) i serwer od razu
+   działa z ostatnimi ustawieniami; przy pierwszym uruchomieniu: mapa nr 1 z listy, 6 botów, poziom 30.
+   W oknie zmienia się mapę, tryb (flagi / każdy na każdego), limit flag, liczbę botów i ich poziom;
+   **[Restart]** uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze dostają ostrzeżenie
+   w grze, a potem same łączą się ponownie i wczytują nową mapę). Okno pokazuje też graczy z wynikami,
+   dziennik i adres komputera. Ustawienia zapisują się w `%APPDATA%\MiskiLL\serwer.json`
+   (Linux: `~/.config/miskill/serwer.json`).
    ```
-   python server.py                # tryb CTF (domyślny), pyta o mapę, boty i poziom botów
-   python server.py --boty 6       # 6 miejsc dla botów, bez pytania
-   python server.py --poziom 40    # celność botów 40%, bez pytania
-   python server.py --mapa miodowe_wzgorza_32_21   # mapa z folderu mapy, bez pytania
+   python server.py                # okno serwera, start od razu
+   python server.py --boty 6       # opcje nadpisują zapisane ustawienia (też w oknie)
+   python server.py --poziom 40    # celność botów 40%
+   python server.py --mapa miodowe_wzgorza_32_21   # mapa z folderu mapy
    python server.py --limit 5      # CTF do 5 przechwyceń
    python server.py --mode dm      # każdy na każdego
+   python server.py --konsola      # bez okna (pyta o ustawienia: Enter = jak ostatnio, Z = zmień)
    ```
 2. Na każdym komputerze (także na tym z serwerem) uruchom klienta:
    ```
@@ -98,7 +103,7 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 - Po prawej jest obracany podgląd 3D i **Sprawdzenie mapy** (flagi, starty, czy da się dojść do flag).
 - **Zapisz mapę** zapisuje plik `.json`. Włóż go do folderu **`Dokumenty\MiskiLL\mapy`** (skrót „Moje mapy”
   w menu Start) albo do folderu `mapy` obok serwera i uruchom serwer:
-  wybierz mapę z listy albo podaj `--mapa nazwa_pliku`. Gracze dostają mapę od serwera automatycznie.
+  wybierz mapę z listy w oknie serwera (i kliknij [Restart]) albo podaj `--mapa nazwa_pliku`. Gracze dostają mapę od serwera automatycznie.
 - Mapy domyślne (także przykłady w edytorze): „Leśna Polana 32-21”, „Miodowe Wzgórza 32-21”
   i duży „Wielki las 64-64”.
 
@@ -114,7 +119,7 @@ W CTF serwer zabiera bota z liczniejszej drużyny, żeby drużyny były równe.
 
 **Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
 Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.
-Ustawia się go przy starcie serwera albo opcją `--poziom`.
+Ustawia się go w oknie serwera albo opcją `--poziom`.
 
 Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 `bot.py` to osobne narzędzie testowe (boty łączące się przez sieć, opcja `--passive` – boty nie strzelają).
@@ -174,10 +179,11 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 - `common.py` – mapa, stałe rozgrywki, ruch z kolizjami, raycast, protokół (JSON w UDP).
 - `server.py` – serwer: gracze, strzały, trafienia, HP, śmierć, odrodzenie, wyniki, rozgłaszanie w LAN.
+- `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze i dziennik.
 - `settings.py` – zapis i odczyt ustawień gracza.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
-- `client.py` – klient 3D: arena, misie z prostych brył, broń, HUD, feed zabójstw.
+- `client.py` – klient 3D: arena, misie z ruchomymi kończynami (chód, bieg, skok), broń, HUD, feed zabójstw.
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
 - `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.
 - `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
@@ -206,7 +212,7 @@ Mapy tworzy się w edytorze (wyżej). W pliku mapy `tiles` to znaki kratek: `#` 
 - Piętra są „słupkami”: kratka ma jeden poziom podłogi, więc nie ma przejść pod mostami ani balkonów.
 - **Jedna broń**, bez amunicji, apteczek i power-upów.
 - **Brak dźwięku**.
-- Misie są złożone z kul i prostopadłościanów (placeholder do podmiany na model .obj/.glb).
+- Misie są złożone z kul (bez gotowego modelu 3D); kończyny animuje kod, bez szkieletu i plików animacji.
 - Prosty shader oświetlenia (`basic_lighting_shader`), bo ładniejszy shader z cieniami
   wywracał się na programowym OpenGL; na zwykłych kartach można go później włączyć.
 - Kod sieciowy nie ma szyfrowania ani logowania – tylko do zaufanej sieci lokalnej.

@@ -279,31 +279,117 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     TEAM_TAG_COLORS = [color.rgb32(255, 200, 140), color.rgb32(170, 220, 255)]
 
     def make_bear(pid, label, team=None):
-        """team=None: tryb każdy na każdego (kolor wg numeru gracza)."""
+        """Miś z ruchomymi kończynami. team=None: tryb każdy na każdego (kolor wg numeru gracza).
+
+        Części są przypięte do „stawów” (biodra, barki, szyja), które animate_bear obraca
+        przy chodzeniu, bieganiu i skakaniu. Pozycja (0, 0, 0) to miejsce między stopami."""
         fur = BEAR_COLORS[(pid - 1) % len(BEAR_COLORS)] if team is None else TEAM_FUR[team]
-        light = rgb(fur, 1.35)
+        if sum(fur) > 600:                                   # jasne futro: kremowy pyszczek i brzuszek
+            light = color.rgb32(int(fur[0] * 0.93), int(fur[1] * 0.86), int(fur[2] * 0.72))
+        else:
+            light = rgb(fur, 1.4)
+        dark = rgb(fur, 0.72)
+        furc = rgb(fur)
+        ink = color.rgb32(28, 22, 18)
+
+        def part(parent, model="sphere", col=furc, **kw):
+            return Entity(parent=parent, model=model, color=col, shader=KOLOR_SHADER, **kw)
+
         root = Entity()
-        body = Entity(parent=root)  # przechylany przy śmierci
-        Entity(parent=body, model="sphere", color=rgb(fur), scale=(0.62, 0.78, 0.5), y=0.42)
-        Entity(parent=body, model="sphere", color=light, scale=(0.42, 0.5, 0.12), y=0.42, z=0.2)
-        Entity(parent=body, model="sphere", color=rgb(fur), scale=0.46, y=1.03)
+        body = Entity(parent=root)            # całe ciało: przechylane przy śmierci, bujane w biegu
+        # tułów: okrągły brzuszek, szerszy na dole
+        part(body, scale=(0.62, 0.62, 0.5), y=0.66)
+        part(body, scale=(0.5, 0.42, 0.42), y=0.92)
+        part(body, col=light, scale=(0.38, 0.42, 0.12), y=0.64, z=0.17)
+        part(body, col=dark, scale=0.12, y=0.6, z=-0.25)                  # ogonek
+        # nogi (staw w biodrze): udo + stopa z jasną poduszeczką
+        legs = []
         for side in (-1, 1):
-            Entity(parent=body, model="sphere", color=rgb(fur), scale=0.17, x=0.17 * side, y=1.25)
-            Entity(parent=body, model="sphere", color=light, scale=0.09, x=0.17 * side, y=1.25, z=0.04)
-            Entity(parent=body, model="sphere", color=color.black, scale=0.06, x=0.09 * side, y=1.1, z=0.2)
-            Entity(parent=body, model="sphere", color=rgb(fur), scale=(0.16, 0.16, 0.16), x=0.3 * side, y=0.1)
-        Entity(parent=body, model="sphere", color=light, scale=(0.2, 0.15, 0.16), y=0.98, z=0.2)
-        Entity(parent=body, model="sphere", color=color.black, scale=0.06, y=1.01, z=0.29)
-        # łapa z bronią
-        Entity(parent=body, model="sphere", color=rgb(fur), scale=0.15, x=0.26, y=0.62, z=0.22)
-        Entity(parent=body, model="cube", color=color.rgb32(60, 50, 40), scale=(0.08, 0.1, 0.42),
-               x=0.26, y=0.66, z=0.42)
-        tag = Text(text=label, parent=root, y=1.65, scale=8, origin=(0, 0), billboard=True,
+            hip = Entity(parent=body, x=0.15 * side, y=0.46)
+            part(hip, scale=(0.24, 0.36, 0.25), y=-0.16)
+            part(hip, scale=(0.22, 0.12, 0.3), y=-0.4, z=0.05)
+            part(hip, col=light, scale=(0.15, 0.08, 0.04), y=-0.4, z=0.19)
+            legs.append(hip)
+        # głowa (staw w szyi): duża, okrągła, z pyszczkiem, noskiem, oczkami i uszkami
+        neck = Entity(parent=body, y=1.05)
+        part(neck, scale=(0.52, 0.48, 0.48), y=0.18)
+        part(neck, scale=(0.4, 0.3, 0.36), y=0.08)                         # policzki
+        part(neck, col=light, scale=(0.26, 0.18, 0.2), y=0.1, z=0.2)       # pyszczek
+        part(neck, col=ink, scale=(0.1, 0.07, 0.07), y=0.16, z=0.3)        # nosek
+        part(neck, col=ink, scale=(0.08, 0.02, 0.02), y=0.04, z=0.29)      # uśmiech
+        for side in (-1, 1):
+            part(neck, col=ink, scale=(0.07, 0.08, 0.05), x=0.11 * side, y=0.25, z=0.2)          # oczko
+            part(neck, col=color.white, scale=0.025, x=0.11 * side + 0.012, y=0.27, z=0.225)    # błysk
+            part(neck, scale=(0.17, 0.17, 0.09), x=0.19 * side, y=0.39)                         # ucho
+            part(neck, col=light, scale=(0.1, 0.1, 0.05), x=0.19 * side, y=0.38, z=0.03)
+        # ręce (staw w barku). Prawa trzyma Miodomiot i celuje tam, gdzie patrzy miś.
+        arms = []
+        for side in (-1, 1):
+            shoulder = Entity(parent=body, x=0.29 * side, y=0.98)
+            if side == 1:
+                part(shoulder, scale=(0.15, 0.15, 0.34), z=0.12, y=-0.06)
+                part(shoulder, scale=0.15, z=0.3, y=-0.08)
+                part(shoulder, model="cube", col=color.rgb32(60, 50, 40), scale=(0.08, 0.1, 0.42), z=0.44, y=-0.02)
+                part(shoulder, model="cube", col=color.rgb32(240, 180, 40), scale=(0.11, 0.11, 0.14), z=0.36,
+                     y=-0.02)
+            else:
+                part(shoulder, scale=(0.15, 0.36, 0.15), y=-0.16)
+                part(shoulder, scale=0.15, y=-0.34, z=0.02)
+            arms.append(shoulder)
+        tag = Text(text=label, parent=root, y=1.75, scale=8, origin=(0, 0), billboard=True,
                    color=color.white if team is None else TEAM_TAG_COLORS[team])
         root.team = team
         root.body = body
+        root.legs = legs
+        root.arms = arms
+        root.neck = neck
         root.tag = tag
+        root.walk = 0.0           # faza kroku (rośnie z przebytą drogą)
+        root.speed = 0.0          # wygładzona prędkość pozioma
+        root.last = None          # poprzednia pozycja (do liczenia prędkości)
         return root
+
+    STRIDE = 1.25                 # tyle kratek miś przechodzi na jeden pełny cykl kroków
+
+    def animate_bear(bear, dt, alive, airborne, pitch):
+        """Chód i bieg (kończyny wahadłowo, ciało lekko podskakuje), skok (podkulone nogi)."""
+        pos = bear.position
+        if bear.last is None:
+            bear.last = Vec3(pos)
+        moved = math.hypot(pos.x - bear.last.x, pos.z - bear.last.z)
+        bear.last = Vec3(pos)
+        if moved > 1.5:                         # odrodzenie / teleport – to nie był krok
+            moved = 0.0
+        bear.speed += (moved / max(dt, 1e-3) - bear.speed) * min(1.0, dt * 10)
+        if not alive:
+            for joint in (*bear.legs, *bear.arms[:1]):
+                joint.rotation_x = 0
+            bear.body.rotation_z, bear.body.y = 85, 0.3
+            return
+        bear.body.rotation_z = 0
+        amount = min(1.0, bear.speed / MOVE_SPEED)          # 0 = stoi, 1 = pełny bieg
+        bear.walk += moved * 2 * math.pi / STRIDE
+        swing = math.sin(bear.walk)
+        gun_arm = bear.arms[1]
+        gun_arm.rotation_x = -math.degrees(pitch) * 0.8      # celuje w górę i w dół
+        if airborne:                                         # skok: nogi podkulone, wolna ręka w górze
+            bear.legs[0].rotation_x, bear.legs[1].rotation_x = -40, 15
+            bear.arms[0].rotation_x, bear.arms[0].rotation_z = -120, -20
+            bear.body.y = 0.0
+            bear.neck.rotation_x = 0
+            return
+        legs_amp = 38 * amount
+        bear.legs[0].rotation_x = swing * legs_amp
+        bear.legs[1].rotation_x = -swing * legs_amp
+        bear.arms[0].rotation_x = -swing * 42 * amount
+        bear.arms[0].rotation_z = -6 * amount
+        gun_arm.rotation_x += swing * 5 * amount            # broń lekko kołysze się w biegu
+        bear.body.y = abs(math.cos(bear.walk)) * 0.06 * amount
+        bear.body.rotation_x = 8 * amount                    # w biegu miś pochyla się do przodu
+        # na postoju: spokojny oddech i lekko kiwająca się głowa
+        breath = math.sin(pytime.time() * 2.2 + id(bear) % 7)
+        bear.neck.rotation_x = breath * 3 * (1 - amount)
+        bear.neck.rotation_z = breath * 2 * (1 - amount)
 
     # --- Flagi i bazy (tryb CTF) -----------------------------------------
     FLAG_CLOTH = [(120, 70, 30), (245, 245, 250)]
@@ -517,10 +603,35 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     if self.world is None and not self.load_map(msg.get("map")):
                         continue
                     self.my_id = msg["id"]
+                    self.last_state = pytime.time()
                 elif t == "reject":
                     status_text.text = "Serwer odrzucił połączenie: " + str(msg.get("why"))
+                elif t == "restart":
+                    if self.world is not None:
+                        self.reset_world("Serwer uruchamia się ponownie z nowymi ustawieniami...")
                 elif t == "state":
                     self.apply_state(msg)
+
+        def reset_world(self, text):
+            """Serwer wystartował od nowa (np. [Restart] w oknie serwera): usuwamy świat
+            i łączymy się ponownie – serwer przyśle nową mapę razem z powitaniem."""
+            for bear in self.bears.values():
+                destroy(bear)
+            for flag in self.flags.values():
+                destroy(flag)
+            for base in self.bases:
+                destroy(base)
+            if self.bees is not None:
+                self.bees.destroy()
+            if self.world is not None:
+                destroy(self.world)
+            self.bears, self.targets, self.flags, self.bases = {}, {}, {}, []
+            self.world = self.bees = None
+            self.players, self.ctf, self.mode, self.team = [], {}, "", None
+            self.my_id, self.alive, self.spawn_id = None, False, -1
+            self.next_hello = pytime.time() + 1.0
+            self.last_state = 0.0
+            status_text.text = text
 
         def load_map(self, data):
             """Buduje świat z mapy przysłanej przez serwer."""
@@ -572,7 +683,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     bear = make_bear(pid, pl["n"], team)
                     bear.position = map_to_world(pl["x"], pl["y"], pl.get("z", 0))
                     self.bears[pid] = bear
-                self.targets[pid] = (pl["x"], pl["y"], pl.get("z", 0.0), pl["a"], pl["al"])
+                self.targets[pid] = (pl["x"], pl["y"], pl.get("z", 0.0), pl["a"], pl["al"], pl.get("p", 0.0))
             for pid in list(self.bears):
                 if pid not in present:
                     destroy(self.bears.pop(pid))
@@ -636,6 +747,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 status_text.text = f"Serwer {host}:{port}   graczy: {len(self.players)}"
             elif self.my_id is not None:
                 status_text.text = "Brak odpowiedzi serwera..."
+                if now - self.last_state > 8.0 and self.world is not None:   # serwer zamknięty i otwarty na nowo?
+                    self.reset_world("Brak odpowiedzi serwera – próbuję połączyć się ponownie...")
 
             if look.captured and not app.win.getProperties().getForeground():
                 self.open_menu()                       # Alt+Tab: oddaj kursor systemowi
@@ -707,15 +820,15 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             # inni gracze: płynne dociąganie do pozycji z serwera
             k = min(1.0, dt * 15)
             for pid, bear in self.bears.items():
-                tx, ty, tz, ta, alive = self.targets[pid]
+                tx, ty, tz, ta, alive, tp = self.targets[pid]
                 target = map_to_world(tx, ty, tz)
                 if (bear.position - target).length() > 2:
                     bear.position = target          # odrodzenie: bez przesuwania przez pół mapy
                 else:
                     bear.position += (target - bear.position) * k
                 bear.rotation_y = angle_to_rot_y(ta)
-                bear.body.rotation_z = 0 if alive else 85
-                bear.body.y = 0 if alive else 0.3
+                airborne = tz - floor_at(tx, ty) > 0.12
+                animate_bear(bear, dt, alive, airborne, tp)
                 bear.tag.enabled = alive
 
             # flagi

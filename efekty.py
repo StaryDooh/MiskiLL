@@ -384,6 +384,12 @@ class Bees:
         self._pick_target(bee)
         self.active.append(bee)
 
+    def destroy(self):
+        """Usuwa wszystkie pszczółki (np. gdy serwer zmienia mapę)."""
+        for bee in self.active + self.pool:
+            destroy(bee.entity)
+        self.active, self.pool, self.homes = [], [], []
+
     def update(self, dt, listener):
         lx, lz = listener.x, listener.z
         for home in self.homes:

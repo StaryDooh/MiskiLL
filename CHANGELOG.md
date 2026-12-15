@@ -10,6 +10,41 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.2.0] - 2026-12-15
+
+### Dodano
+- **Okno serwera** (CustomTkinter, `serwer_okno.py`). Serwer startuje od razu, bez pytań, z ostatnimi
+  ustawieniami; przy pierwszym uruchomieniu: mapa nr 1 z listy, 6 botów, poziom botów 30.
+  W oknie można wybrać mapę (z odświeżaniem listy), tryb gry (flagi / każdy na każdego), liczbę flag
+  potrzebnych do wygranej, liczbę miejsc dla botów (0–16) i ich poziom (1–100).
+- **Przycisk [Restart]**: sprawdza mapę, ostrzega graczy w grze („Serwer uruchomi się ponownie za 5 s”)
+  i po 5 sekundach uruchamia serwer z nowymi ustawieniami. Ustawienia zapisują się na następny raz.
+- Okno pokazuje działającą mapę i ustawienia, adres komputera w sieci, listę graczy i botów
+  z wynikiem drużyn, fragami, śmierciami i flagami oraz dziennik serwera.
+- Gra po restarcie serwera sama łączy się ponownie i wczytuje nową mapę. Robi to też, gdy serwer
+  zniknie na dłużej niż 8 sekund (np. zamknięty i włączony od nowa).
+- Opcja `--konsola`: serwer bez okna, jak dotąd (pytania przy starcie).
+
+### Zmieniono
+- `MiskiLL-Serwer.exe` jest teraz programem okienkowym (bez czarnej konsoli).
+- `Buduj_Instalator.bat` instaluje brakujący `customtkinter` i sprawdza, czy Python ma Tcl/Tk.
+- Wersja protokołu 4 (nowa wiadomość „restart”) – wszyscy gracze muszą mieć wersję 0.0.2.0.
+- Pierwszy strzał gracza po wejściu do gry nie jest już liczony podwójnie przy ponownym połączeniu.
+
+## [0.0.1.5] - 2026-12-14
+
+### Zmieniono
+- **Nowy wygląd misiów.** Okrągły tułów z jaśniejszym brzuszkiem, duża głowa z policzkami, pyszczkiem,
+  noskiem, uśmiechem i błyszczącymi oczkami, uszka z jasnym środkiem, ogonek i stopy z poduszeczkami.
+  Białe misie mają kremowy pyszczek i brzuszek. Wszystkie części używają `KOLOR_SHADER` (kolory jak trzeba
+  także na Windowsie).
+
+### Dodano
+- **Ruchome kończyny.** Misie chodzą i biegają: nogi i wolna ręka machają w rytm kroków (szybciej
+  i szerzej w biegu), ciało lekko podskakuje i pochyla się do przodu. W skoku miś podkula nogi i unosi
+  rękę. Na postoju spokojnie oddycha i kiwa głową. Ręka z Miodomiotem celuje tam, gdzie miś patrzy
+  (w górę i w dół). Animacja liczy się u każdego gracza z ruchu misia – serwer i protokół się nie zmieniły.
+
 ## [0.0.1.4] - 2026-12-14
 
 ### Zmieniono
@@ -330,6 +365,8 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.2.0]: #
+[0.0.1.5]: #
 [0.0.1.4]: #
 [0.0.1.3]: #
 [0.0.1.2]: #

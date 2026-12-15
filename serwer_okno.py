@@ -1,0 +1,308 @@
+"""Okno serwera Miśki LL (CustomTkinter).
+
+Serwer startuje od razu z ostatnimi ustawieniami (pierwsze uruchomienie: mapa nr 1, 6 botów,
+poziom 30). W oknie można zmienić mapę, tryb gry, limit flag, liczbę botów i ich poziom,
+a przycisk [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach. Gracze
+dostają ostrzeżenie w grze, a po restarcie same łączą się ponownie i wczytują nową mapę.
+
+Sam serwer (GameServer z server.py) działa w osobnym wątku; okno co chwilę odczytuje
+listę graczy i dziennik. Blokada (lock) wstrzymuje serwer na ułamek sekundy, gdy okno
+czyta jego stan albo sprawdza nową mapę.
+"""
+import os
+import queue
+import sys
+import threading
+import time
+
+import customtkinter as ctk
+
+from ai import LEVEL_MAX, LEVEL_MIN
+from common import GAME_VERSION, MODE_CTF, MODE_DM, TEAM_NAMES, set_map
+import server
+
+RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowymi ustawieniami
+HONEY, HONEY_HOVER = "#e0a020", "#c08410"
+MODES = {"Flagi (CTF)": MODE_CTF, "Każdy na każdego": MODE_DM}
+
+
+class ServerWindow(ctk.CTk):
+    def __init__(self, args, cfg):
+        super().__init__()
+        self.args = args
+        self.cfg = dict(cfg)
+        self.lines = queue.Queue()             # dziennik z wątku serwera
+        self.lock = threading.Lock()
+        self.game = None                       # działający GameServer
+        self.stop = None
+        self.thread = None
+        self.countdown = 0
+        self.pending = None                    # (cfg, mapa) czekające na restart
+
+        self.title(f"Miśki LL – serwer {GAME_VERSION}")
+        self.geometry("1000x640")
+        self.minsize(860, 520)
+        icon = os.path.join(base_dir(), "miski.ico")
+        if sys.platform == "win32" and os.path.isfile(icon):
+            try:
+                self.iconbitmap(icon)
+            except Exception:  # noqa: BLE001 – brak ikony nie przeszkadza
+                pass
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+        self.build_settings()
+        self.build_status()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.after(50, self.first_start)
+        self.after(200, self.refresh)
+
+    # --- wygląd ------------------------------------------------------------
+    def build_settings(self):
+        box = ctk.CTkFrame(self, width=330)
+        box.grid(row=0, column=0, sticky="nsw", padx=(12, 6), pady=12)
+        box.grid_propagate(False)
+        box.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(box, text="Ustawienia serwera", font=ctk.CTkFont(size=18, weight="bold")).grid(
+            row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 10))
+
+        ctk.CTkLabel(box, text="Mapa").grid(row=1, column=0, sticky="w", padx=14)
+        self.map_menu = ctk.CTkOptionMenu(box, values=["…"], dynamic_resizing=False, width=250)
+        self.map_menu.grid(row=2, column=0, sticky="ew", padx=(14, 4))
+        ctk.CTkButton(box, text="↻", width=34, command=self.load_map_list).grid(row=2, column=1, padx=(0, 14))
+        self.load_map_list()
+
+        ctk.CTkLabel(box, text="Tryb gry").grid(row=3, column=0, sticky="w", padx=14, pady=(12, 0))
+        self.mode_btn = ctk.CTkSegmentedButton(box, values=list(MODES), command=lambda _v: self.update_labels())
+        self.mode_btn.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14)
+
+        self.limit_label = ctk.CTkLabel(box, text="")
+        self.limit_label.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
+        self.limit = ctk.CTkSlider(box, from_=1, to=10, number_of_steps=9, command=lambda _v: self.update_labels())
+        self.limit.grid(row=6, column=0, columnspan=2, sticky="ew", padx=14)
+
+        self.bots_label = ctk.CTkLabel(box, text="")
+        self.bots_label.grid(row=7, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
+        self.bots = ctk.CTkSlider(box, from_=0, to=16, number_of_steps=16, command=lambda _v: self.update_labels())
+        self.bots.grid(row=8, column=0, columnspan=2, sticky="ew", padx=14)
+
+        self.level_label = ctk.CTkLabel(box, text="")
+        self.level_label.grid(row=9, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
+        self.level = ctk.CTkSlider(box, from_=LEVEL_MIN, to=LEVEL_MAX, number_of_steps=LEVEL_MAX - LEVEL_MIN,
+                                   command=lambda _v: self.update_labels())
+        self.level.grid(row=10, column=0, columnspan=2, sticky="ew", padx=14)
+
+        ctk.CTkLabel(box, text="Ludzie zajmują miejsca botów. Zmiany zaczną\ndziałać po kliknięciu [Restart].",
+                     justify="left", text_color="gray70").grid(row=11, column=0, columnspan=2, sticky="w",
+                                                               padx=14, pady=(14, 6))
+        self.restart_btn = ctk.CTkButton(box, text="Restart", height=40, fg_color=HONEY, hover_color=HONEY_HOVER,
+                                         text_color="#2a1a05", text_color_disabled="#6b4a10",
+                                         font=ctk.CTkFont(size=16, weight="bold"),
+                                         command=self.on_restart)
+        self.restart_btn.grid(row=12, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
+        self.note = ctk.CTkLabel(box, text="", wraplength=290, justify="left")
+        self.note.grid(row=13, column=0, columnspan=2, sticky="w", padx=14)
+        self.show_cfg(self.cfg)
+
+    def build_status(self):
+        box = ctk.CTkFrame(self)
+        box.grid(row=0, column=1, sticky="nsew", padx=(6, 12), pady=12)
+        box.grid_columnconfigure(0, weight=1)
+        box.grid_rowconfigure(3, weight=1)
+        box.grid_rowconfigure(5, weight=1)
+        self.status = ctk.CTkLabel(box, text="Uruchamiam serwer…", font=ctk.CTkFont(size=16, weight="bold"),
+                                   justify="left", anchor="w")
+        self.status.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 0))
+        ip = server.local_ip()
+        addr = f"Adres tego komputera: {ip}, port {self.args.port}" if ip else f"Port {self.args.port}"
+        self.address = ctk.CTkLabel(box, text=addr + "   (gra zwykle znajduje serwer sama)",
+                                    text_color="gray70", anchor="w")
+        self.address.grid(row=1, column=0, sticky="ew", padx=14)
+        ctk.CTkLabel(box, text="Gracze", font=ctk.CTkFont(weight="bold"), anchor="w").grid(
+            row=2, column=0, sticky="ew", padx=14, pady=(10, 0))
+        self.players = ctk.CTkTextbox(box, font=ctk.CTkFont(family="Consolas", size=13), wrap="none")
+        self.players.grid(row=3, column=0, sticky="nsew", padx=14)
+        ctk.CTkLabel(box, text="Dziennik", font=ctk.CTkFont(weight="bold"), anchor="w").grid(
+            row=4, column=0, sticky="ew", padx=14, pady=(10, 0))
+        self.log = ctk.CTkTextbox(box, font=ctk.CTkFont(family="Consolas", size=12), wrap="word")
+        self.log.grid(row=5, column=0, sticky="nsew", padx=14, pady=(0, 14))
+        for tb in (self.players, self.log):
+            tb.configure(state="disabled")
+
+    def load_map_list(self):
+        choices = server.map_choices()
+        self.map_files = {}
+        labels = []
+        for path, name in choices:
+            file_name = os.path.basename(path)
+            label = f"{len(labels) + 1}. {name}"
+            self.map_files[label] = file_name
+            labels.append(label)
+        self.map_menu.configure(values=labels)
+        current = self.cfg.get("mapa")
+        self.map_menu.set(next((lb for lb, fn in self.map_files.items() if fn == current), labels[0]))
+
+    def show_cfg(self, cfg):
+        self.mode_btn.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
+        self.limit.set(cfg["limit"])
+        self.bots.set(cfg["boty"])
+        self.level.set(cfg["poziom"])
+        self.update_labels()
+
+    def update_labels(self):
+        ctf = MODES[self.mode_btn.get()] == MODE_CTF
+        self.limit_label.configure(text=f"Wygrana po przechwyceniu flag: {int(self.limit.get())}")
+        self.limit.configure(state="normal" if ctf else "disabled")
+        self.limit_label.configure(text_color=("gray10", "gray90") if ctf else "gray50")
+        bots = int(self.bots.get())
+        self.bots_label.configure(text=f"Miejsca dla botów: {bots}")
+        level = int(self.level.get())
+        self.level_label.configure(text=f"Poziom botów: {level}  (trafiają {level} na 100 strzałów)")
+
+    def chosen_cfg(self):
+        return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
+                "tryb": MODES[self.mode_btn.get()], "limit": int(self.limit.get()),
+                "boty": int(self.bots.get()), "poziom": int(self.level.get())}
+
+    def say(self, text, error=False):
+        self.note.configure(text=text, text_color="#ff7b6b" if error else ("gray10", "gray90"))
+
+    # --- serwer ------------------------------------------------------------
+    def first_start(self):
+        game_map, error = server.read_map(self.cfg["mapa"], self.cfg["tryb"] == MODE_CTF)
+        if game_map is None:                       # zapisana mapa zniknęła albo nie pasuje: mapa nr 1
+            self.write_log(error)
+            first = next(iter(self.map_files.values()))
+            self.cfg.update(mapa=first, tryb=MODE_CTF)
+            self.load_map_list()
+            self.show_cfg(self.cfg)
+            game_map, error = server.read_map(first, True)
+        if game_map is None:
+            self.write_log(error)
+            self.say("Nie da się uruchomić serwera: " + error, error=True)
+            return
+        self.launch(self.cfg, game_map)
+
+    def launch(self, cfg, game_map):
+        set_map(game_map)
+        try:
+            game = server.GameServer(self.args.port, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
+                                     log_fn=self.lines.put)
+        except OSError as exc:
+            self.game = None
+            self.status.configure(text="Serwer nie działa")
+            self.say(f"Port {self.args.port} jest zajęty ({exc}). Czy inny serwer już działa? "
+                     f"Zamknij go i kliknij [Restart].", error=True)
+            return
+        self.cfg = dict(cfg)
+        server.save_config(self.cfg)
+        self.game = game
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=game.run, args=(self.stop, self.lock), daemon=True)
+        self.thread.start()
+        mode = "flagi (CTF)" if cfg["tryb"] == MODE_CTF else "każdy na każdego"
+        self.status.configure(text=f"Działa: {game_map.name} · {mode} · botów {cfg['boty']} · poziom {cfg['poziom']}")
+
+    def shutdown(self, notify):
+        if self.game is None:
+            return
+        self.stop.set()
+        self.thread.join(timeout=2)
+        if notify:
+            self.game.close()
+        else:
+            self.game.sock.close()
+            self.game.beacon.close()
+        self.game = None
+
+    def on_restart(self):
+        if self.countdown:
+            return
+        cfg = self.chosen_cfg()
+        with self.lock:                             # problems() na chwilę podmienia mapę – serwer czeka
+            game_map, error = server.read_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)
+            if game_map is not None and self.game is not None:
+                self.game.add_event(f"Serwer uruchomi się ponownie za {RESTART_DELAY} s (mapa: {game_map.name})")
+        if game_map is None:
+            self.say(error, error=True)
+            self.write_log(error)
+            return
+        self.pending = (cfg, game_map)
+        self.countdown = RESTART_DELAY if self.game is not None else 1
+        self.restart_btn.configure(state="disabled")
+        self.tick_countdown()
+
+    def tick_countdown(self):
+        if self.countdown > 0:
+            self.say(f"Restart za {self.countdown} s…")
+            self.restart_btn.configure(text=f"Restart za {self.countdown}…")
+            self.countdown -= 1
+            self.after(1000, self.tick_countdown)
+            return
+        cfg, game_map = self.pending
+        self.pending = None
+        self.shutdown(notify=True)
+        time.sleep(0.2)                              # stary port zwalnia się w mgnieniu oka
+        self.write_log("— restart serwera —")
+        self.launch(cfg, game_map)
+        self.restart_btn.configure(state="normal", text="Restart")
+        if self.game is not None:
+            self.say("Serwer działa z nowymi ustawieniami. Gracze połączą się sami.")
+
+    def on_close(self):
+        self.shutdown(notify=False)
+        self.destroy()
+
+    # --- odświeżanie okna ----------------------------------------------------
+    def write_log(self, line):
+        self.log.configure(state="normal")
+        self.log.insert("end", line + "\n")
+        if float(self.log.index("end")) > 600:      # trzymamy ostatnie ~500 wierszy
+            self.log.delete("1.0", "100.0")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def refresh(self):
+        while True:
+            try:
+                self.write_log(self.lines.get_nowait())
+            except queue.Empty:
+                break
+        rows = []
+        if self.game is not None:
+            with self.lock:
+                game = self.game
+                players = sorted(game.players.values(), key=lambda p: (p.team, -p.score, p.name))
+                table = [(p.name, p.team, p.score, p.deaths, p.captures, p.is_bot, p.alive) for p in players]
+                ctf, score = game.ctf, list(game.team_score)
+            if ctf:
+                rows.append(f"Wynik:  {TEAM_NAMES[0]} {score[0]} : {score[1]} {TEAM_NAMES[1]}")
+                rows.append("")
+            rows.append(f"{'Miś':<18}{'drużyna':<11}{'fragi':>6}{'śmierci':>9}{'flagi':>7}")
+            for name, team, frags, deaths, caps, bot, alive in table:
+                who = "bot" if bot else "gracz"
+                state = "" if alive else "  (czeka na odrodzenie)"
+                tname = TEAM_NAMES[team] if ctf else "–"
+                rows.append(f"{name[:16]:<18}{tname:<11}{frags:>6}{deaths:>9}{caps:>7}   {who}{state}")
+            humans = sum(1 for row in table if not row[5])
+            rows.append("")
+            rows.append(f"Ludzi: {humans}, botów: {len(table) - humans}")
+        text = "\n".join(rows)
+        if text != getattr(self, "_last_players", None):
+            self._last_players = text
+            self.players.configure(state="normal")
+            self.players.delete("1.0", "end")
+            self.players.insert("1.0", text)
+            self.players.configure(state="disabled")
+        self.after(500, self.refresh)
+
+
+def base_dir():
+    return os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(
+        os.path.abspath(__file__))
+
+
+def run(args):
+    ctk.set_appearance_mode("dark")
+    cfg, _had_saved = server.initial_config(args)
+    window = ServerWindow(args, cfg)
+    window.mainloop()

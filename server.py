@@ -1,15 +1,17 @@
 """Serwer Miśki LL (UDP, LAN).
 
-Uruchom:  python server.py                 (tryb CTF: brunatne kontra polarne)
+Uruchom:  python server.py                 (okno serwera; start od razu z ostatnimi ustawieniami)
+          python server.py --konsola       (bez okna, w konsoli – pyta o ustawienia: Enter = jak ostatnio)
           python server.py --boty 6        (6 miejsc dla botów; każdy człowiek zajmuje miejsce jednego)
           python server.py --poziom 50     (celność botów 1–100: procent trafionych strzałów)
           python server.py --mapa miodowe_wzgorza_32_21   (mapa z folderu "mapy")
-
-Bez opcji serwer pyta o mapę, liczbę botów i ich poziom. Odpowiedzi zapisuje
-w folderze użytkownika (serwer.json obok ustawień gry) i przy następnym starcie
-proponuje je od razu: Enter = graj tak samo, Z = zmień.
           python server.py --mode dm       (każdy na każdego)
           python server.py --limit 5       (ile przechwyceń wygrywa rundę)
+
+Okno serwera (serwer_okno.py, CustomTkinter) pozwala zmienić mapę, tryb, boty i ich poziom;
+[Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze przechodzą sami).
+Ustawienia zapisują się w folderze użytkownika (serwer.json obok ustawień gry). Przy pierwszym
+uruchomieniu: mapa nr 1 z listy, 6 botów, poziom 30.
 
 Założenia:
 - grafika jest po stronie klienta (Ursina); serwer zna tylko mapę z góry
@@ -62,7 +64,7 @@ class Player:
         self.captures = 0          # przechwycone flagi
         self.last_seen = time.time()
         self.last_shot = 0.0
-        self.shot_seq = 0          # licznik strzałów od klienta (odporny na zgubione pakiety)
+        self.shot_seq = None       # licznik strzałów od klienta (odporny na zgubione pakiety); None = nieznany
         self.last_move = time.time()
 
     def to_dict(self):
@@ -101,8 +103,10 @@ class Flag:
 
 
 class GameServer:
-    def __init__(self, port, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL):
+    def __init__(self, port, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
+                 log_fn=None):
         self.port = port
+        self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
         self.bot_slots = max(0, bot_slots)
         self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
         self.mode = mode
@@ -129,7 +133,10 @@ class GameServer:
 
     # --- pomocnicze -----------------------------------------------------
     def log(self, text):
-        print(time.strftime("[%H:%M:%S]"), text, flush=True)
+        line = time.strftime("[%H:%M:%S] ") + text
+        print(line, flush=True)            # w wersji okienkowej .exe nie ma konsoli – print nic nie robi
+        if self.log_fn:
+            self.log_fn(line)
 
     def add_event(self, text):
         self.events.append((time.time(), text))
@@ -320,9 +327,10 @@ class GameServer:
             return
         p.a = a
         p.p = max(-1.4, min(1.4, pitch))
-        if not p.alive:
+        if not p.alive or p.shot_seq is None:      # martwy albo pierwsza wiadomość: tylko zapamiętaj licznik
             p.shot_seq = seq
-            return
+            if not p.alive:
+                return
         # Pozycja ze starego życia (przed odrodzeniem) jest ignorowana.
         if sp == p.spawn_id:
             dt = now - p.last_move
@@ -430,9 +438,11 @@ class GameServer:
         except OSError:
             pass  # brak sieci z rozgłaszaniem – klient poda adres ręcznie
 
-    def run(self):
+    def start(self, console=True):
+        """Wypisuje powitanie i wpuszcza boty; potem wołaj step() w pętli (robi to run())."""
         mode = "CTF (brunatne kontra polarne)" if self.ctf else "każdy na każdego"
-        self.log(f"Serwer Miśki LL {GAME_VERSION}, tryb: {mode}, UDP {self.port}. Ctrl+C kończy.")
+        end = " Ctrl+C kończy." if console else ""
+        self.log(f"Serwer Miśki LL {GAME_VERSION}, tryb: {mode}, UDP {self.port}.{end}")
         self.log(f"Mapa: {MAP.name} ({MAP.width}x{MAP.height})")
         self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "
                  f"poziom botów: {self.bot_level} (trafiają średnio {self.bot_level} na 100 strzałów)")
@@ -441,32 +451,55 @@ class GameServer:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
                      f"uruchom ją z opcją --host {ip})")
         self.sync_bots()
-        dt = 1.0 / TICK_RATE
-        next_tick = time.time()
-        next_beacon = 0.0
+        self.next_tick = time.time()
+        self.next_beacon = 0.0
+
+    def step(self):
+        """Jeden obrót pętli serwera: odbiór wiadomości, a gdy przyszła pora – tick gry i beacon."""
         while True:
-            while True:
-                try:
-                    data, addr = self.sock.recvfrom(4096)
-                except BlockingIOError:
-                    break
-                except ConnectionResetError:
-                    continue  # Windows zgłasza tak "port nieosiągalny" od rozłączonego klienta
-                msg = decode(data)
-                if msg:
-                    self.handle(msg, addr)
-            now = time.time()
-            if now >= next_tick:
-                self.tick += 1
-                self.update()
-                self.broadcast_state()
-                next_tick += dt
-                if next_tick < now - 0.5:
-                    next_tick = now
-            if now >= next_beacon:
-                self.send_beacon()
-                next_beacon = now + 1.0
+            try:
+                data, addr = self.sock.recvfrom(4096)
+            except BlockingIOError:
+                break
+            except ConnectionResetError:
+                continue  # Windows zgłasza tak "port nieosiągalny" od rozłączonego klienta
+            msg = decode(data)
+            if msg:
+                self.handle(msg, addr)
+        now = time.time()
+        if now >= self.next_tick:
+            self.tick += 1
+            self.update()
+            self.broadcast_state()
+            self.next_tick += 1.0 / TICK_RATE
+            if self.next_tick < now - 0.5:
+                self.next_tick = now
+        if now >= self.next_beacon:
+            self.send_beacon()
+            self.next_beacon = now + 1.0
+
+    def run(self, stop=None, lock=None):
+        """Pętla serwera. stop – threading.Event kończący pętlę; lock – blokada, którą okno
+        serwera bierze na chwilę, gdy czyta listę graczy albo sprawdza nową mapę."""
+        self.start(console=stop is None)
+        while stop is None or not stop.is_set():
+            if lock is None:
+                self.step()
+            else:
+                with lock:
+                    self.step()
             time.sleep(0.002)
+
+    def close(self):
+        """Zamyka serwer przed restartem: gracze dostają „restart” i po chwili łączą się z nowym."""
+        for p in self.humans():
+            for _ in range(3):                    # UDP może zgubić pakiet
+                try:
+                    self.sock.sendto(encode({"t": "restart"}), p.addr)
+                except OSError:
+                    pass
+        self.sock.close()
+        self.beacon.close()
 
 
 def local_ip():
@@ -559,40 +592,48 @@ def ask_number(prompt, default, low, high):
         print(f"Podaj liczbę od {low} do {high}.")
 
 
-def load_map(file_name, ctf):
-    """Wczytuje mapę (nazwa pliku, nazwa mapy albo ścieżka; "" = mapa wbudowana) i ją sprawdza."""
+FIRST_RUN = {"boty": 6, "poziom": 30}     # pierwsze uruchomienie: mapa nr 1, 6 botów, poziom 30
+
+
+def read_map(file_name, ctf):
+    """Wczytuje mapę (nazwa pliku, nazwa mapy albo ścieżka; "" = mapa wbudowana) i ją sprawdza.
+
+    Zwraca (mapa, None) albo (None, opis problemu)."""
     if not file_name:
-        return mapa.builtin_map()
+        return mapa.builtin_map(), None
     path = mapa.find_map(file_name)
     if path is None:
-        print(f"Nie znaleziono mapy '{file_name}' (szukam w: {', '.join(mapa.maps_dirs())}).")
-        return None
+        return None, f"Nie znaleziono mapy '{file_name}' (szukam w: {', '.join(mapa.maps_dirs())})."
     try:
         game_map = mapa.load_file(path)
     except (OSError, ValueError) as exc:
-        print(f"Nie da się wczytać mapy {path}: {exc}")
-        return None
+        return None, f"Nie da się wczytać mapy {path}: {exc}"
     errors = mapa.problems(game_map, ctf)
     if errors:
-        print(f"Na mapie '{game_map.name}' nie da się grać w tym trybie:")
-        for e in errors:
-            print("  -", e)
-        return None
+        mode = "CTF" if ctf else "każdy na każdego"
+        return None, f"Na mapie '{game_map.name}' nie da się grać w trybie {mode}: " + "; ".join(errors)
+    return game_map, None
+
+
+def load_map(file_name, ctf):
+    game_map, error = read_map(file_name, ctf)
+    if error:
+        print(error)
     return game_map
 
 
-def configure(args):
-    """Ustala mapę, liczbę botów i ich poziom: z opcji, z zapisanych ustawień albo z pytań.
-
-    Opcje z wiersza poleceń zawsze wygrywają i nie są zadawane jako pytania.
-    """
+def initial_config(args):
+    """Ustawienia na start: zapisane (albo pierwsze uruchomienie), a opcje z wiersza poleceń wygrywają."""
     saved = load_config()
-    maps = map_choices()
-    files = [os.path.basename(path) for path, _ in maps]
+    files = [os.path.basename(path) for path, _ in map_choices()]
+    boty, poziom = saved.get("boty"), saved.get("poziom")
     cfg = {
-        "mapa": saved.get("mapa") if saved.get("mapa") in files else files[0],
-        "boty": saved.get("boty", 0) if isinstance(saved.get("boty"), int) and 0 <= saved.get("boty") <= 16 else 0,
-        "poziom": clamp_level(saved["poziom"]) if isinstance(saved.get("poziom"), int) else DEFAULT_LEVEL,
+        "mapa": saved.get("mapa") if saved.get("mapa") in files else files[0],   # mapa nr 1 z listy
+        "boty": boty if isinstance(boty, int) and 0 <= boty <= 16 else FIRST_RUN["boty"],
+        "poziom": clamp_level(poziom) if isinstance(poziom, int) else FIRST_RUN["poziom"],
+        "tryb": saved.get("tryb") if saved.get("tryb") in (MODE_CTF, MODE_DM) else MODE_CTF,
+        "limit": saved.get("limit") if isinstance(saved.get("limit"), int) and 1 <= saved["limit"] <= 20
+        else CAPTURE_LIMIT,
     }
     if args.mapa is not None:
         cfg["mapa"] = args.mapa
@@ -600,10 +641,23 @@ def configure(args):
         cfg["boty"] = max(0, min(16, args.boty))
     if args.poziom is not None:
         cfg["poziom"] = clamp_level(args.poziom)
+    if args.mode is not None:
+        cfg["tryb"] = args.mode
+    if args.limit is not None:
+        cfg["limit"] = max(1, min(20, args.limit))
+    return cfg, bool(saved)
+
+
+def configure(args):
+    """Tryb konsolowy: ustala mapę, liczbę botów i ich poziom z zapisanych ustawień albo z pytań.
+
+    Opcje z wiersza poleceń zawsze wygrywają i nie są zadawane jako pytania.
+    """
+    cfg, had_saved = initial_config(args)
     all_given = args.mapa is not None and args.boty is not None and args.poziom is not None
     if interactive() and not all_given:
         change = True
-        if saved:
+        if had_saved:
             print("Ostatnie ustawienia serwera:")
             print(f"  mapa:   {map_label(cfg['mapa'])}")
             print(f"  boty:   {cfg['boty']}")
@@ -631,25 +685,34 @@ def configure(args):
 def main():
     ap = argparse.ArgumentParser(description="Serwer Miśki LL")
     ap.add_argument("--port", type=int, default=GAME_PORT)
-    ap.add_argument("--mode", choices=[MODE_CTF, MODE_DM], default=MODE_CTF,
+    ap.add_argument("--mode", choices=[MODE_CTF, MODE_DM], default=None,
                     help="ctf = przechwytywanie flagi (domyślnie), dm = każdy na każdego")
-    ap.add_argument("--limit", type=int, default=CAPTURE_LIMIT, help="przechwycenia potrzebne do wygranej")
+    ap.add_argument("--limit", type=int, default=None, help="przechwycenia potrzebne do wygranej")
     ap.add_argument("--boty", type=int, default=None,
                     help="ile botów gra na serwerze; każdy dołączający człowiek zastępuje jednego")
     ap.add_argument("--poziom", type=int, default=None,
-                    help=f"celność botów w procentach ({LEVEL_MIN}-{LEVEL_MAX}), domyślnie {DEFAULT_LEVEL}")
-    ap.add_argument("--mapa", default=None,
-                    help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka); bez tej opcji serwer zapyta")
+                    help=f"celność botów w procentach ({LEVEL_MIN}-{LEVEL_MAX})")
+    ap.add_argument("--mapa", default=None, help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka)")
+    ap.add_argument("--konsola", action="store_true",
+                    help="bez okna: serwer w konsoli (pyta o ustawienia jak w starszych wersjach)")
     args = ap.parse_args()
+    if not args.konsola:
+        try:
+            import serwer_okno
+        except ImportError as exc:                 # brak tkintera/customtkintera – zostaje konsola
+            print(f"Okno serwera niedostępne ({exc}); uruchamiam serwer w konsoli.")
+        else:
+            serwer_okno.run(args)
+            return
     cfg = configure(args)
-    game_map = load_map(cfg["mapa"], args.mode == MODE_CTF)
+    game_map = load_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)
     if game_map is None:
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
     set_map(game_map)
     try:
-        GameServer(args.port, args.mode, max(1, args.limit), cfg["boty"], cfg["poziom"]).run()
+        GameServer(args.port, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"]).run()
     except KeyboardInterrupt:
         print("\nSerwer zatrzymany.")
 
