@@ -43,6 +43,14 @@
   .legend { display:grid; grid-template-columns: 1fr 1fr; gap:3px 10px; font-size:12px; color:var(--muted); }
   .legend span { display:flex; align-items:center; gap:6px; }
   kbd { background:#3a3229; border:1px solid #5a4e40; border-radius:3px; padding:0 4px; font-size:11px; }
+  #center { flex-direction:column; gap:8px; }
+  #stories { display:flex; gap:6px; }
+  #stories button { padding:6px 16px; font-weight:600; }
+  #stories button.active { background:#7a5a12; border-color:var(--accent); }
+  #storyHint { color:var(--muted); font-size:12px; max-width:720px; text-align:center; min-height:16px; }
+  .modes label { display:flex; align-items:center; gap:7px; color:var(--text); font-size:13px; margin:4px 0; }
+  .modes input { accent-color: var(--accent); }
+  .warn { color:#e8b04a; }
   #toast { position:fixed; right:16px; bottom:16px; background:#3a3229; border:1px solid var(--accent); padding:8px 12px; border-radius:6px; display:none; max-width:420px; }
 </style>
 </head>
@@ -59,6 +67,7 @@
   <input type="file" id="file" accept=".json,application/json" hidden>
 </header>
 
+
 <aside>
   <h2>Mapa</h2>
   <label for="name">Nazwa</label><input type="text" id="name" maxlength="40">
@@ -66,16 +75,23 @@
   <label>Rozmiar (szerokość × wysokość, 8–64)</label>
   <div class="row"><input type="number" id="w" min="8" max="64"><input type="number" id="h" min="8" max="64"><button id="btnResize">Zmień</button></div>
 
+  <h2>Tryby gry</h2>
+  <div class="modes">
+    <label><input type="checkbox" id="modeDm" checked disabled> Każdy na każdego (zawsze)</label>
+    <label><input type="checkbox" id="modeCtf" checked> Przechwytywanie flagi</label>
+  </div>
+  <p class="hint">Zaznacz, do jakich trybów nadaje się mapa. Do flagi potrzebne są obie flagi i starty obu drużyn.</p>
+
   <h2>Narzędzia</h2>
   <div class="tools" id="tools"></div>
 
   <h2>Rodzaj podłogi</h2>
   <div class="tools" id="floors"></div>
-  <p class="hint">Maluje rodzaj podłogi na ziemi: soczystą trawę albo beton. Podwyższenia i schody są zawsze betonowe.</p>
+  <p class="hint" id="floorHint"></p>
 
   <h2>Wysokość podłogi</h2>
   <div class="levels" id="levels"></div>
-  <p class="hint">Narzędzie „Wysokość” maluje poziom 0–6 (jeden poziom = pół misia). Sąsiednie kratki różniące się o 1 to schody; wyżej trzeba podskoczyć (do 2 poziomów) albo nie da się wejść. W dół można zeskoczyć z każdej wysokości.</p>
+  <p class="hint">Narzędzie „Wysokość” maluje poziom 0–6 (jeden poziom = pół misia). Sąsiednie kratki różniące się o 1 to schody; wyżej trzeba podskoczyć (do 2 poziomów) albo nie da się wejść. W dół można zeskoczyć z każdej wysokości. <b>Schody na piętro:</b> piętro niżej poziomy 1, 2, 3, 4, 5, 6 – poziom 6 to wysokość następnego piętra (z parteru na piętro 1, z piętra 1 na piętro 2), a nad schodami musi być „Pusto”.</p>
 
   <h2>Pędzel i symetria</h2>
   <label for="brush">Rozmiar pędzla</label>
@@ -86,19 +102,26 @@
     <option value="h" selected>lewo ↔ prawo (z zamianą drużyn)</option>
     <option value="hv">lewo ↔ prawo i góra ↔ dół</option>
   </select>
-  <p class="hint">Lewy przycisk myszy maluje, prawy przywraca podłogę. <kbd>1</kbd>–<kbd>9</kbd> wybiera narzędzie, <kbd>Ctrl+Z</kbd> cofa.</p>
+  <p class="hint">Lewy przycisk myszy maluje, prawy przywraca podłogę (na piętrze: „Pusto”). <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd> wybiera narzędzie, <kbd>P</kbd> przełącza parter / piętro 1 / piętro 2, <kbd>Ctrl+Z</kbd> cofa.</p>
 </aside>
 
 <main id="center">
+  <div id="stories">
+    <button id="tabGround" title="Edytuj parter (klawisz P)">Parter</button>
+    <button id="tabUpper" title="Edytuj piętro 1 (klawisz P)">Piętro 1</button>
+    <button id="tabUpper2" title="Edytuj piętro 2 (klawisz P)">Piętro 2</button>
+  </div>
   <canvas id="grid"></canvas>
+  <div id="storyHint"></div>
   <div id="hover"></div>
 </main>
+
 
 <section id="right">
   <div>
     <h2>Podgląd 3D</h2>
     <canvas id="view" width="700" height="700"></canvas>
-    <div class="hint">Przeciągnij, żeby obrócić; kółko myszy przybliża.</div>
+    <div class="hint">Przeciągnij, żeby obrócić; kółko myszy przybliża. <label style="display:inline-flex;gap:5px;align-items:center;margin:0"><input type="checkbox" id="show3dUpper" checked> pokaż wyższe piętra</label></div>
   </div>
   <div>
     <h2>Sprawdzenie mapy</h2>
@@ -124,14 +147,18 @@
 // ---------------------------------------------------------------------------
 // Dane wbudowane: przykładowe mapy (wstawiane przy budowaniu pliku)
 // ---------------------------------------------------------------------------
-const EXAMPLES = [{"format": "miski-ll-mapa", "version": 1, "name": "Leśna Polana 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "tiles": ["################################", "#b.....#................#.....p#", "#......#.......MM.......#......#", "#..WW......................WW..#", "#..WW......WW......WW......WW..#", "#......#...WW..MM..WW...#......#", "###.####................####.###", "#......#...#........#...#......#", "#.b........#........#........p.#", "#..............................#", "#..B..........M..M..........P..#", "#.......#..............#.......#", "#.b....#...#........#...#....p.#", "#......#...#........#...#......#", "###.####................####.###", "#......#...WW......WW...#......#", "#..WW......WW......WW......WW..#", "#..WW..........MM..........WW..#", "#......#.......MM.......#......#", "#b.....#................#.....p#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}, {"format": "miski-ll-mapa", "version": 1, "name": "Miodowe Wzgórza 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "tiles": ["################################", "#b............................p#", "#.......#...M......M...#.......#", "#..WW...#..............#...WW..#", "#..WW......................WW..#", "#.......#..............#.......#", "###.#####..............#####.###", "#.......#....W....W....#.......#", "#.b.....#....W....W....#.....p.#", "#.......##............##.......#", "#..B...........MM...........P..#", "#.......##............##.......#", "#.b.....#....W....W....#.....p.#", "#.......#....W....W....#.......#", "###.#####..............#####.###", "#.......#..............#.......#", "#..WW......................WW..#", "#..WW...#..............#...WW..#", "#.......#...M......M...#.......#", "#b............................p#", "################################"], "heights": ["00000000000000000000000000000000", "04444444444444444444444444444440", "04333344033333333333333044333340", "04340344022222222222222044304340", "04340344011111111111111044304340", "03212344000000000000000044321230", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "03212344000000000000000044321230", "04340334011111111111111043304340", "04340334022222222222222043304340", "04333344033333333333333044333340", "04444444444444444444444444444440", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}, {"format": "miski-ll-mapa", "version": 1, "name": "Wielki las 64-64", "author": "Krzysztof Markowski", "width": 64, "height": 64, "tiles": ["################################################################", "#.......................W..............W.......................#", "#.......................W..............W.......................#", "#...........#...........WW............WW...........#...........#", "#..b......###....M.......W............W.......M....###......p..#", "#........##......M.......W............W.......M......##........#", "#................M.......W..b.MMMM.p..W.......M................#", "#....MM.......b..M.......W....MMMM....W.......M..p.......MM....#", "#..MM............M.......W.....MM.....W.......M............MM..#", "#.M.......WW.....M.......W............W.......M.....WW.......M.#", "#.M......WW......M.......WW..........WW.......M......WW......M.#", "#.M......W......M.........W..........W.........M......W......M.#", "#.MM.....W................W..........W................W.....MM.#", "#..M.....W................WW........WW................W.....M..#", "#...M....W.................WW......WW.................W....M...#", "#...M....W..................W......W..................W....M...#", "#........WW................WW......WW................WW........#", "#.........WWW.........WWWWWW........WWWWWW.........WWW.........#", "#......b....W......................................W....p......#", "#...........W......................................W...........#", "#..##.......WW..............MMMMMMMM..............WW.......##..#", "#...#........WW........#................#........WW........#...#", "#....#####....WW.......##..............##.......WW....#####....#", "#..............................................................#", "#.b..........................WWWWWW..........................p.#", "#.............................WWWW.............................#", "#...................MM.......WW..WW.......MM...................#", "#............##.....MM.......W....W.......MM.....##............#", "#WWWWWWWWW.....##............W....W............##.....WWWWWWWWW#", "#...............##........b..W....W..p........##...............#", "#................##..........WW..WW..........##................#", "#.................#...........W..W...........#.................#", "#.................##.......WWWW..WWWW.......##.................#", "#B...b.............#.....WWW........WWW.....#.............p...P#", "#.............W....#........................#....W.............#", "#.............W..................................W.............#", "#.............W..................................W.............#", "#.............W..................................W.............#", "#.............W................WW................W.............#", "#WWWWWWWWWWWWWW................WW................WWWWWWWWWWWWWW#", "#..............................WW..............................#", "#..............................WW..............................#", "#..b...........................WW...........................p..#", "#........b.....................WW.....................p........#", "#..............................WW..............................#", "#..............................WW..............................#", "#....M.....WWWWWW..............WW..............WWWWWW.....M....#", "#...MM....WW....W..............WW..............W....WW....MM...#", "#...M....WW....................WW....................WW....M...#", "#...M....W............................................W....M...#", "#...M....WW......W............................W......WW....M...#", "#...MM....W......WW..........................WW......W....MM...#", "#....MM.......b...W..........................W...p.......MM....#", "#.................W..........................W.................#", "#..b..............WW......WW........WW......WW..............p..#", "#..................W.......WWW....WWW.......W..................#", "#........W.........W.........W....W.........W.........W........#", "#....#....W.......W..........WW..WW..........W.......W....#....#", "#....##...WWW...WWW....##..b..WWWW..p..##....WWW...WWW...##....#", "#....##.....WWWWW.....##.......WW.......##.....WWWWW.....##....#", "#...##................#.......WWWW.......#................##...#", "#..##........................WW..WW........................##..#", "#..#........................................................#..#", "################################################################"], "heights": ["0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000001111100000000000011111000000000000000000000", "0000000000000000000001111100000000000011111000000000000000000000", "0000000000000000000222222222200000022222222220000000000000000000", "0000000000000000000233333333200000023333333320000000000000000000", "0000000000000000000234444443200000023444444320000000000000000000", "0000000000000000000234555543200000023455554320000000000000000000", "0000000000000000000344566543200000023456654430000000000000000000", "0000000000000000000344566543200000023456654430000000000000000000", "0000000000000000000344555443200000023445554430000000000000000000", "0000000000000000000334444433200000023344444330000000000000000000", "0000000000000000000223333322200000022233333220000000000000000000", "0000000000000000000222333221000000001223332220000000000000000000", "0000000000000000000022222211000000001122222200000000000000000000", "0000000000000000000002211110000000000111122000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"]}];
-const GAME_VERSION = "0.0.2.3";
+const EXAMPLES = [{"format": "miski-ll-mapa", "version": 2, "name": "Biegajnik 64-64", "author": "Krzysztof Markowski", "width": 64, "height": 64, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################################################", "#b.......W.......W............................W.......W.......p#", "#........W.......W............................W.......W........#", "#........W.......W............................W.......W........#", "#........W.......W............................W.......W........#", "#.........W......W......W..............W......W......W.........#", "#.........W......WW.....W..............W.....WW......W.........#", "#.........W.......W.....W..............W.....W.......W.........#", "#.........W.......W.....W..............W.....W.......W.........#", "#.........W.......W.....W..............W.....W.......W.........#", "#.........W.......W.....W..............W.....W.......W.........#", "#.........W.......W....WWWWWWWWWWWWWWWWWW....W.......W.........#", "#.........W.......W..........................W.......W.........#", "#.........W......WW..........................WW......W.........#", "#.........W...S..W............................W..S...W.........#", "#.........W......W........W..........W........W......W.........#", "#........WW......W........W..........W........W......WW........#", "#........W......WW........W..........W........WW......W........#", "#........W......W.........W..........W.........W......W........#", "#........W......W.........W..........W.........W......W........#", "#........W......W..............................W......W........#", "#........W......W..............................W......W........#", "#........W............................................W........#", "#.......................WWWWWWWWWWWWWWWW.......................#", "#..............................................................#", "#..............................................................#", "#..............................................................#", "#..............................................................#", "#..............................................................#", "#..............................................................#", "#..............................SS..............................#", "#..............................................................#", "#..............................................................#", "#...MMMMMMMMMMMMMMMMMMMM................MMMMMMMMMMMMMMMMMMMM...#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#................#.....M...MM......MM...M.....#................#", "#................#.....M....M......M....M.....#................#", "############.....#.....M....M......M....M.....#.....############", "#................#.....M....M......M....M.....#................#", "#................#..........M......M..........#................#", "#................#..........M......M..........#................#", "#................#..........M......M..........#................#", "#B...............#..........M......M..........#...............P#", "#................#..........M......M..........#................#", "#................#..........M......M..........#................#", "#................#..........M......M..........#................#", "#..........#.....#..........M......M..........#.....#..........#", "#..........#.....#..........M......M..........#.....#..........#", "#..........#.....#..........M......M..........#.....#..........#", "############.....#..........M......M..........#.....############", "#................#.....M....M......M....M.....#................#", "#......................M...MM......MM...M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "#......................M................M......................#", "################################################################"], "heights": ["0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000122333333333333332210000000000000000000000", "0000000000000000000000122333333333333332210000000000000000000000", "0000000000000000000000122334444444444332210000000000000000000000", "0000000000000000000000122124555665554212210000000000000000000000", "0000000000000000000000110123556666553210110000000000000000000000", "0000000000000000000000000123556666553210000000000000000000000000", "0000000000000000000000000123455555543210000000000000000000000000", "0000000000000000000000000123333333333210000000000000000000000000", "0000000000000000000000000122222222222210000000000000000000000000", "0000000000000000000000000111111111111110000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0666660000000000000000000000000000000000000000000000000000666660", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000006000000000000000000000000000000000000000000006000000000", "0000000006600006600000000000000000000000000000066000066000000000", "0000000000666660000000000000000000000000000000000666660000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000066666600000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000006666600000000000000000000000000000000000000000066666000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Leśna Polana 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################", "#b.....#................#.....p#", "#......#.......MM.......#......#", "#..WW......................WW..#", "#..WW......WW......WW......WW..#", "#......#...WW..MM..WW...#......#", "###.####................####.###", "#......#...#........#...#......#", "#.b........#........#........p.#", "#..............................#", "#..B..........M..M..........P..#", "#.......#..............#.......#", "#.b....#...#........#...#....p.#", "#......#...#........#...#......#", "###.####................####.###", "#......#...WW......WW...#......#", "#..WW......WW......WW......WW..#", "#..WW..........MM..........WW..#", "#......#.......MM.......#......#", "#b.....#................#.....p#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Miodowa Wieża 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################", "#b..WW.........WW.........WW..p#", "#....WWWWW............WWWWW....#", "#..............................#", "#..............................#", "#.b........M........M........p.#", "#...........W......W...........#", "#......W....W......W....W......#", "#.b....W....M.M..M.M....W....p.#", "#........M............M........#", "#..B.....M............M.....P..#", "#........M............M........#", "#.b....W....M.M..M.M....W....p.#", "#......W....W......W....W......#", "#...........W......W...........#", "#.b........M........M........p.#", "#..............................#", "#..............................#", "#....WWWWW............WWWWW....#", "#b..WW.........WW.........WW..p#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000123456000000000065432100000", "00000123456000000000065432100000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000123456000000000065432100000", "00000123456000000000065432100000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}, {"tiles": ["################################", "#----------.b......p.----------#", "#----------..........----------#", "#----------..W....W..----------#", "#----------..........----------#", "#----------..........----------#", "#-------------....-------------#", "#-------------....-------------#", "#-----------M-....-M-----------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-----------M-....-M-----------#", "#-------------....-------------#", "#-------------....-------------#", "#----------..........----------#", "#----------..........----------#", "#----------..W....W..----------#", "#----------..........----------#", "#----------.b......p.----------#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000111100000000000000", "00000000000000222200000000000000", "00000000000000333300000000000000", "00000000000000444400000000000000", "00000000000000555500000000000000", "00000000000000666600000000000000", "00000000000000555500000000000000", "00000000000000444400000000000000", "00000000000000333300000000000000", "00000000000000222200000000000000", "00000000000000111100000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddccddddddccddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddccddddddccddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd"]}, {"tiles": ["################################", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#-----------..----..-----------#", "#-----------W.----.W-----------#", "#-----------..----..-----------#", "#-----------W.----.W-----------#", "#-----------..----..-----------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "#------------------------------#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "ddddddddddddccddddccdddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Miodowe pola 50-40", "author": "Krzysztof Markowski", "width": 50, "height": 40, "modes": ["dm", "ctf"], "stories": [{"tiles": ["##################################################", "#...........W.................M..................#", "#.B.........W.................M..................#", "#...........W...........MMMM..M.....M........M...#", "#......b....W...........M..M........M........M...#", "#................M......M...........MMMMMMM..M...#", "#................M......M...........M........MM..#", "#...........W....M......M...........M............#", "#..b..WWWW..W..MMMMMM...M........................#", "#...........W...........M....MMMMMMMMMMMMM.......#", "#...........W...........M................M.......#", "#...........W...........M................M.......#", "#WWWWW..............MMMMM.........MMM....M.......#", "#.................................M......M.......#", "#....b......W..............MMM....M......M....M..#", "#...........W.......M........M....M...........M..#", "#...........W.......M........M....M...........M..#", "#...WWWWW.......MMMMMMMM.....M....M...MMMMMMMMM..#", "#...............M............M....M..............#", "#...............M............M....M..............#", "#............................M....M..............#", "#..MMMMMMMMMM................M....MMMMMMM........#", "#...........M......MMMMMM....M..........M........#", "#...........M................M..............######", "#......M....M................M...................#", "#......M.............M.....MMM...................#", "#......M.............M..............#########..###", "#......M.............M..........M................#", "#......M.............M..........M.........p......#", "#......M......M......M..........M...#............#", "#......M.....MMMMMMMMM..........M................#", "#......M......M......M....M.....M...#...#####....#", "#...MMMMMMM..........M....M.....M...#............#", "#....M...............MMMMMMM........#..........p.#", "#....M..............................#..p.........#", "#....M.........M.................#..#............#", "#....M.....MMMMMMMMMMMMMMMMMM....#..#.....#......#", "#................................#........#....P.#", "#................................#........#......#", "##################################################"], "heights": ["00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttccccccccccccctttt", "tttctttttttttttttttttttttttttttttctttttttttttccctt", "tttctttttttttttttttttttttttttttttctttttttttttttctt", "tttctttttttttttttttttttttttttttttctttttttttttttctt", "tttctttttttttttttttttttttttttttttctttttttttttttctt", "tttccccccccttttttttttttttttccccccctttttttttttttctt", "ttttttttttcttttttttttttttttctttttttttttttttttttctt", "ttttttttttcttttttttttttttttctttttttttttttttttttctt", "ttttttttttcttttttttttttttttctttttttttttttttttttctt", "ttttttttttctttttttttttttttcctttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttctttttttttttttttcttttttttttttttttttttctt", "ttttttttttccccctttttttttttcttttttttttttttttttttctt", "ttttttttttttttctttttttttttctttttttttttttttcccccctt", "ttttttttttttttctttttttttttctttttttttttttttcttttttt", "ttttttttttttttctttttttttttctttttttttttttttcttttttt", "ttttttttttttttcttttcccccccctttttttttttttttcttttttt", "ttttttttttttttcttttcttttttttttttttttttttttcttttttt", "ttttttttttttttcttttcttttttttttttttttttttttcccccttt", "ttttttttttttttccccccttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcttt", "ttttttttttttttttttttttttttttttttttttttttttttttcctt", "tttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttt"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Miodowe Wzgórza 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################", "#b............................p#", "#.......#...M......M...#.......#", "#..WW...#..............#...WW..#", "#..WW......................WW..#", "#.......#..............#.......#", "###.#####..............#####.###", "#.......#....W....W....#.......#", "#.b.....#....W....W....#.....p.#", "#.......##............##.......#", "#..B...........MM...........P..#", "#.......##............##.......#", "#.b.....#....W....W....#.....p.#", "#.......#....W....W....#.......#", "###.#####..............#####.###", "#.......#..............#.......#", "#..WW......................WW..#", "#..WW...#..............#...WW..#", "#.......#...M......M...#.......#", "#b............................p#", "################################"], "heights": ["00000000000000000000000000000000", "04444444444444444444444444444440", "04333344033333333333333044333340", "04340344022222222222222044304340", "04340344011111111111111044304340", "03212344000000000000000044321230", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000001234444443210000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "03212344000000000000000044321230", "04340334011111111111111043304340", "04340334022222222222222043304340", "04333344033333333333333044333340", "04444444444444444444444444444440", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Miodowy Most 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################", "#b..WW.........WW.........WW..p#", "#....WWWWW............WWWWW....#", "#..............................#", "#..............................#", "#.b........M........M........p.#", "#...........W......W...........#", "#......W....W......W....W......#", "#.b....W......M..M......W....p.#", "#........M............M........#", "#..B.....M............M.....P..#", "#........M............M........#", "#.b....W......M..M......W....p.#", "#......W....W......W....W......#", "#...........W......W...........#", "#.b........M........M........p.#", "#..............................#", "#..............................#", "#....WWWWW............WWWWW....#", "#b..WW.........WW.........WW..p#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000123456000000000065432100000", "00000123456000000000065432100000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000123456000000000065432100000", "00000123456000000000065432100000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}, {"tiles": ["################################", "#----------.b......p.----------#", "#----------..........----------#", "#----------..W....W..----------#", "#----------..........----------#", "#----------..........----------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#-------------....-------------#", "#----------..........----------#", "#----------..........----------#", "#----------..W....W..----------#", "#----------..........----------#", "#----------.b......p.----------#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000111100000000000000", "00000000000000111100000000000000", "00000000000000111100000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddccddddddccddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddccddddddccddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Podniesienie 32-21", "author": "Krzysztof Markowski", "width": 32, "height": 21, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################", "#........#.....##.....#........#", "#........#.....##.....#........#", "#........#.....##.....#........#", "#...B....#.....##.....#....P...#", "#........#.....##.....#........#", "#........#..b..##..p..#........#", "#........#.....##.....#........#", "#..b.....#.....##.....#.....p..#", "#........#.....##.....#........#", "#..............##..............#", "#..............##..............#", "#............##..##............#", "#..########..#....#..########..#", "#.........#..#....#..#.........#", "#.........#..#....#..#.........#", "#.........#..#....#..#.........#", "#............#....#............#", "#......b.....#....#.....p......#", "#............#....#............#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00001234560000000000006543210000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "ttdddddttttttttttttttttttdddddtt", "ttdddddttttttttttttttttttdddddtt", "ttdddddttttttttttttttttttdddddtt", "ttdddddttttttttttttttttttdddddtt", "ttdddddttttttttttttttttttdddddtt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttt"]}, {"tiles": ["################################", "#..............MM..............#", "#....b....M..M....M..M....p....#", "#.........M..M....M..M.........#", "#..MMM....M..M....M..M....MMM..#", "#.........M..MMMMMM..M.........#", "#...b.M...M..........M...M.p...#", "#.....M...M..........M...M.....#", "#.........M..........M.........#", "#..M........................M..#", "#..MMMM..................MMMM..#", "#.....MMMMMMM..MM..MMMMMMM.....#", "#...........M..MM..M...........#", "#...........M..MM..M...........#", "#.--------..M..MM..M..--------.#", "#...........M......M...........#", "#...........M......M...........#", "#....MMMMMMMM..MM..MMMMMMMM....#", "#..b...........MM...........p..#", "#..............MM..............#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000060000000000006000000000", "00000000050000000000005000000000", "00000000040000000000004000000000", "00000000030000000000003000000000", "00000000020000000000002000000000", "00000000010000000000001000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["dddddddddddddddddddddddddddddddd", "ddddddddccddddddddddddccdddddddd", "ddddddddcddddddddddddddcdddddddd", "ddddddddcddddddddddddddcdddddddd", "ddddddddcddddddddddddddcdddddddd", "ddddddddcddddddddddddddcdddddddd", "ddddddddcddddddddddddddcdddddddd", "ddddddddcddddddddddddddcdddddddd", "ddddddddccddddddddddddccdddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dccccccccccddddddddddccccccccccd", "dcddddddddcddddddddddcddddddddcd", "dccccccccccddddddddddccccccccccd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddd"]}, {"tiles": ["################################", "#b.#...........##...........#.p#", "#..#...---.....##.....---...#..#", "#......---..#......#..---......#", "#......---...#....#...---......#", "#.---..---....#..#....---..---.#", "#.---..---.....##.....---..---.#", "#.---..---..#......#..---..---.#", "#.---..---.b#......#p.---..---.#", "#...........#......#...........#", "#...b......................p...#", "#..#####.......##.......#####..#", "#.............#..#.............#", "#b...........#....#...........p#", "#....---..b.#......#.p..---....#", "#..b.---...#........#...---.p..#", "#....---..#..........#..---....#", "#........#....####....#........#", "#..#....#..............#....#..#", "#b.#........#......#........#.p#", "################################"], "heights": ["00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000", "00000000000000000000000000000000"], "floors": ["dddddddddddddddddddddddddddddddd", "dddddddddddccccddccccddddddddddd", "ddddddddddddcccddcccdddddddddddd", "dddddddddddddccccccddddddddddddd", "ddcdcdddddddddccccdddddddddcdcdd", "dcdddccddddddddccddddddddccdddcd", "dddddccddddddddddddddddddccddddd", "dcdddccddddddccccccddddddccdddcd", "dddddccdddddddccccdddddddccddddd", "ddcdcddddcddddccccddddcddddcdcdd", "dddddddddccddddccddddccddddddddd", "dddddddddccccddddddccccddddddddd", "dddddddddccccddddddccccddddddddd", "dddddcdcdccddddddddddccdcdcddddd", "dddddddddcddddddddddddcddddddddd", "dddddddddddddddccddddddddddddddd", "dcccddddddddddccccddddddddddcccd", "dcccdcdcddddddddddddddddcdcdcccd", "dddddcccddddddddddddddddcccddddd", "dddddcccdddddccccccdddddcccddddd", "dddddddddddddddddddddddddddddddd"]}]}, {"format": "miski-ll-mapa", "version": 2, "name": "Wielki las 64-64", "author": "Krzysztof Markowski", "width": 64, "height": 64, "modes": ["dm", "ctf"], "stories": [{"tiles": ["################################################################", "#.......................W..............W.......................#", "#.......................W..............W.......................#", "#...........#...........WW............WW...........#...........#", "#..b......###....M.......W............W.......M....###......p..#", "#........##......M.......W............W.......M......##........#", "#................M.......W..b.MMMM.p..W.......M................#", "#....MM.......b..M.......W....MMMM....W.......M..p.......MM....#", "#..MM............M.......W.....MM.....W.......M............MM..#", "#.M.......WW.....M.......W............W.......M.....WW.......M.#", "#.M......WW......M.......WW..........WW.......M......WW......M.#", "#.M......W......M.........W..........W.........M......W......M.#", "#.MM.....W................W..........W................W.....MM.#", "#..M.....W................WW........WW................W.....M..#", "#...M....W.................WW......WW.................W....M...#", "#...M....W..................W......W..................W....M...#", "#........WW................WW......WW................WW........#", "#.........WWW.........WWWWWW........WWWWWW.........WWW.........#", "#......b....W......................................W....p......#", "#...........W......................................W...........#", "#..##.......WW..............MMMMMMMM..............WW.......##..#", "#...#........WW........#................#........WW........#...#", "#....#####....WW.......##..............##.......WW....#####....#", "#..............................................................#", "#.b..........................WWWWWW..........................p.#", "#.............................WWWW.............................#", "#...................MM.......WW..WW.......MM...................#", "#............##.....MM.......W....W.......MM.....##............#", "#WWWWWWWWW.....##............W....W............##.....WWWWWWWWW#", "#...............##........b..W....W..p........##...............#", "#................##..........WW..WW..........##................#", "#.................#...........W..W...........#.................#", "#.................##.......WWWW..WWWW.......##.................#", "#B...b.............#.....WWW........WWW.....#.............p...P#", "#.............W....#........................#....W.............#", "#.............W..................................W.............#", "#.............W..................................W.............#", "#.............W..................................W.............#", "#.............W................WW................W.............#", "#WWWWWWWWWWWWWW................WW................WWWWWWWWWWWWWW#", "#..............................WW..............................#", "#..............................WW..............................#", "#..b...........................WW...........................p..#", "#........b.....................WW.....................p........#", "#..............................WW..............................#", "#..............................WW..............................#", "#....M.....WWWWWW..............WW..............WWWWWW.....M....#", "#...MM....WW....W..............WW..............W....WW....MM...#", "#...M....WW....................WW....................WW....M...#", "#...M....W............................................W....M...#", "#...M....WW......W............................W......WW....M...#", "#...MM....W......WW..........................WW......W....MM...#", "#....MM.......b...W..........................W...p.......MM....#", "#.................W..........................W.................#", "#..b..............WW......WW........WW......WW..............p..#", "#..................W.......WWW....WWW.......W..................#", "#........W.........W.........W....W.........W.........W........#", "#....#....W.......W..........WW..WW..........W.......W....#....#", "#....##...WWW...WWW....##..b..WWWW..p..##....WWW...WWW...##....#", "#....##.....WWWWW.....##.......WW.......##.....WWWWW.....##....#", "#...##................#.......WWWW.......#................##...#", "#..##........................WW..WW........................##..#", "#..#........................................................#..#", "################################################################"], "heights": ["0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000001111100000000000011111000000000000000000000", "0000000000000000000001111100000000000011111000000000000000000000", "0000000000000000000222222222200000022222222220000000000000000000", "0000000000000000000233333333200000023333333320000000000000000000", "0000000000000000000234444443200000023444444320000000000000000000", "0000000000000000000234555543200000023455554320000000000000000000", "0000000000000000000344566543200000023456654430000000000000000000", "0000000000000000000344566543200000023456654430000000000000000000", "0000000000000000000344555443200000023445554430000000000000000000", "0000000000000000000334444433200000023344444330000000000000000000", "0000000000000000000223333322200000022233333220000000000000000000", "0000000000000000000222333221000000001223332220000000000000000000", "0000000000000000000022222211000000001122222200000000000000000000", "0000000000000000000002211110000000000111122000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"], "floors": ["tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"]}]}];
+const GAME_VERSION = "0.0.3.8";
 
 // ---------------------------------------------------------------------------
-// Model mapy – ten sam format co w grze (mapa.py)
+// Model mapy – ten sam format co w grze (mapa.py, common.py)
+// Format 2: "stories" = [parter, piętro 1], "modes" = tryby gry. Format 1 (stary) = sam parter.
 // ---------------------------------------------------------------------------
-const WALLS = "#WM";
+const MAP_VERSION = 2;
+const WALLS = "#WM", EMPTY = "-";
 const LEVEL_HEIGHT = 0.5, MAX_LEVEL = 6, MIN_SIZE = 8, MAX_SIZE = 64;
+const STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT, SLAB = 0.2, PARAPET = 1.0;
+const STEP_UP = 0.55, BEAR_HEIGHT = 1.5, HEADROOM = BEAR_HEIGHT + 0.05, INF = 1e9;
 const TOOLS = [
   { id: ".", name: "Podłoga",          color: "#6e965a" },
   { id: "#", name: "Ściana: cegła",    color: "#be7864" },
@@ -143,74 +170,190 @@ const TOOLS = [
   { id: "S", name: "Start wspólny",    color: "#9ad0ff", label: "S" },
   { id: "B", name: "Flaga brunatnych", color: "#8b5a2b", label: "B" },
   { id: "P", name: "Flaga polarnych",  color: "#ececE6", label: "P" },
+  { id: "-", name: "Pusto (dziura)",   color: "#26221d", label: "·", upperOnly: true },
 ];
 const SWAP = { b: "p", p: "b", B: "P", P: "B" };
 const FLOORS = [
-  { id: "t", name: "Trawa", color: "#6e965a" },
+  { id: "t", name: "Trawa", color: "#6e965a", groundOnly: true },
   { id: "c", name: "Beton", color: "#8f8f8a" },
+  { id: "d", name: "Deski", color: "#a5794a" },
 ];
 // poziom 0 ma kolor rodzaju podłogi; podwyższenia (1–6) są betonowe – coraz jaśniejsza szarość
 const LEVEL_COLORS = ["#6e965a", "#a19e96", "#aba8a0", "#b5b2aa", "#bfbcb4", "#c9c6be", "#d3d0c8"];
-function floorColor(m, x, y) { return m.l[y][x] > 0 ? LEVEL_COLORS[m.l[y][x]] : FLOORS.find(f => f.id === m.f[y][x]).color; }
+const STORY_NAMES = ["Parter", "Piętro 1", "Piętro 2"];
+const STORIES = 3;        // parter, piętro 1, piętro 2
 
-let map = null;           // { name, author, w, h, t: [[char]], l: [[int]], f: [["t"|"c"]] }
+// map = { name, author, w, h, ctf: bool, s: [ {t, l, f}, {t, l, f} ] } – zawsze dwa piętra w edytorze;
+// piętro 1 całe „Pusto” = mapa bez piętra (zapisywana bez niego).
+let map = null;
+let cur = 0;              // które piętro edytujemy: 0 parter, 1 piętro 1
 let tool = "#", level = 1, floorKind = "c";
 let undo = [];
+let world = null;         // słupki kratek (te same zasady co w grze) – liczone po każdej zmianie
 
-function blankMap(w, h, name) {
+function S(k) { return map.s[k === undefined ? cur : k]; }
+function floorColor(st, x, y) { return st.l[y][x] > 0 ? LEVEL_COLORS[st.l[y][x]] : FLOORS.find(f => f.id === st.f[y][x]).color; }
+
+function blankStory(w, h, upper) {
   const t = [], l = [], f = [];
   for (let y = 0; y < h; y++) {
     t.push([]); l.push([]); f.push([]);
     for (let x = 0; x < w; x++) {
-      t[y].push(x === 0 || y === 0 || x === w - 1 || y === h - 1 ? "#" : ".");
+      const border = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      t[y].push(border ? "#" : upper ? EMPTY : ".");
       l[y].push(0);
-      f[y].push("t");
+      f[y].push(upper ? "d" : "t");
     }
   }
-  return { name: name || "Nowa mapa", author: "", w, h, t, l, f };
+  return { t, l, f };
 }
 
+function blankMap(w, h, name) {
+  return { name: name || "Nowa mapa", author: "", w, h, ctf: true, s: [blankStory(w, h, false), blankStory(w, h, true), blankStory(w, h, true)] };
+}
+
+// najwyższe piętro, na którym coś jest (0 = sam parter)
+function topStory(m) {
+  for (let k = STORIES - 1; k > 0; k--) {
+    const u = m.s[k];
+    for (let y = 1; y < m.h - 1; y++) for (let x = 1; x < m.w - 1; x++) if (u.t[y][x] !== EMPTY) return k;
+  }
+  return 0;
+}
+function hasUpper(m) { return topStory(m) > 0; }
+
 function fromJSON(data) {
-  if (!data || !Array.isArray(data.tiles) || !data.tiles.length) throw new Error("to nie jest plik mapy Miśki LL (brak 'tiles')");
-  const h = data.tiles.length, w = data.tiles[0].length;
+  if (!data || typeof data !== "object") throw new Error("to nie jest plik mapy Miśki LL");
+  const version = data.version === undefined ? 1 : data.version;
+  if (!Number.isInteger(version) || version < 1) throw new Error("zły numer wersji mapy");
+  if (version > MAP_VERSION) throw new Error(`ta mapa jest z nowszej wersji gry (format ${version}) – pobierz nowszy edytor (zaktualizuj Miśki LL)`);
+  const stories = version === 1 ? [data] : data.stories;
+  if (!Array.isArray(stories) || !stories.length) throw new Error("to nie jest plik mapy Miśki LL (brak pięter)");
+  if (stories.length > STORIES) throw new Error(`mapa ma ${stories.length} poziomów – ten edytor obsługuje parter, piętro 1 i piętro 2`);
+  const t0 = stories[0].tiles;
+  if (!Array.isArray(t0) || !t0.length) throw new Error("to nie jest plik mapy Miśki LL (brak 'tiles')");
+  const h = t0.length, w = t0[0].length;
   if (w < 4 || h < 4 || w > MAX_SIZE || h > MAX_SIZE) throw new Error("zły rozmiar mapy");
   const m = blankMap(w, h, data.name || "Bez nazwy");
   m.author = data.author || "";
-  for (let y = 0; y < h; y++) {
-    if (data.tiles[y].length !== w) throw new Error(`wiersz ${y + 1} ma złą długość`);
-    for (let x = 0; x < w; x++) {
-      const ch = data.tiles[y][x];
-      if (!"#WM.SbpBP".includes(ch)) throw new Error(`nieznany znak '${ch}' w wierszu ${y + 1}`);
-      m.t[y][x] = ch;
-      const hv = data.heights ? parseInt(data.heights[y][x], 10) : 0;
-      m.l[y][x] = Number.isFinite(hv) ? Math.max(0, Math.min(MAX_LEVEL, hv)) : 0;
-      const fk = data.floors && data.floors[y] ? data.floors[y][x] : "t";
-      m.f[y][x] = fk === "c" ? "c" : "t";
+  stories.forEach((src, k) => {
+    const st = m.s[k], where = k ? ` (piętro ${k})` : "";
+    if (!Array.isArray(src.tiles) || src.tiles.length !== h) throw new Error("piętro ma inny rozmiar niż parter");
+    for (let y = 0; y < h; y++) {
+      if (src.tiles[y].length !== w) throw new Error(`wiersz ${y + 1}${where} ma złą długość`);
+      for (let x = 0; x < w; x++) {
+        const ch = src.tiles[y][x];
+        if (!("#WM.SbpBP" + (k ? EMPTY : "")).includes(ch)) throw new Error(`nieznany znak '${ch}' w wierszu ${y + 1}${where}`);
+        st.t[y][x] = ch;
+        const hv = src.heights ? parseInt(src.heights[y][x], 10) : 0;
+        st.l[y][x] = Number.isFinite(hv) ? Math.max(0, Math.min(MAX_LEVEL, hv)) : 0;
+        const fk = src.floors && src.floors[y] ? src.floors[y][x] : (k ? "d" : "t");
+        st.f[y][x] = (k ? "cd" : "tcd").includes(fk) ? fk : (k ? "d" : "t");
+      }
     }
-  }
+  });
+  const flags = cellsOf("B", m).length === 1 && cellsOf("P", m).length === 1;
+  m.ctf = Array.isArray(data.modes) ? data.modes.includes("ctf") : flags;
   enforceBorder(m);
   return m;
 }
 
 function toJSON(m) {
   enforceBorder(m);
+  const stories = m.s.slice(0, topStory(m) + 1).map(st => ({
+    tiles: st.t.map(r => r.join("")),
+    heights: st.l.map(r => r.join("")),
+    floors: st.f.map(r => r.join("")),
+  }));
   return {
-    format: "miski-ll-mapa", version: 1, name: m.name, author: m.author,
-    width: m.w, height: m.h,
-    tiles: m.t.map(r => r.join("")),
-    heights: m.l.map(r => r.join("")),
-    floors: m.f.map(r => r.join("")),
+    format: "miski-ll-mapa", version: MAP_VERSION, name: m.name, author: m.author,
+    width: m.w, height: m.h, modes: m.ctf ? ["dm", "ctf"] : ["dm"], stories,
   };
 }
 
 function enforceBorder(m) {
-  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++)
-    if (x === 0 || y === 0 || x === m.w - 1 || y === m.h - 1) { m.t[y][x] = "#"; m.l[y][x] = 0; }
+  for (const st of m.s)
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++)
+      if (x === 0 || y === 0 || x === m.w - 1 || y === m.h - 1) { st.t[y][x] = "#"; st.l[y][x] = 0; }
 }
 
-function snapshot() { return JSON.stringify(toJSON(map)); }
+function snapshot() { return JSON.stringify({ map: toJSON(map), ctf: map.ctf }); }
 function pushUndo() { undo.push(snapshot()); if (undo.length > 100) undo.shift(); }
-function doUndo() { if (!undo.length) return toast("Nie ma czego cofać."); map = fromJSON(JSON.parse(undo.pop())); syncInputs(); changed(); }
+function doUndo() {
+  if (!undo.length) return toast("Nie ma czego cofać.");
+  const u = JSON.parse(undo.pop()); map = fromJSON(u.map); map.ctf = u.ctf; syncInputs(); changed();
+}
+
+// ---------------------------------------------------------------------------
+// Słupki kratek – te same zasady co w grze (common.py: GameMap._build_columns)
+// Każda kratka ma listę pełnych odcinków w pionie [lo, hi] i podłogi, na których miś się mieści.
+// ---------------------------------------------------------------------------
+function buildWorld(m) {
+  const n = topStory(m) + 1, upper = n > 1;
+  const cols = [], surfs = [], parapets = [];
+  for (let y = 0; y < m.h; y++) {
+    cols.push([]); surfs.push([]); parapets.push([]);
+    for (let x = 0; x < m.w; x++) {
+      const raw = []; let parapet = null;
+      for (let k = 0; k < n; k++) {
+        const st = m.s[k], ch = st.t[y][x];
+        if (ch === EMPTY) continue;
+        const base = k * STORY_HEIGHT, lo = k === 0 ? -INF : base - SLAB;
+        const above = k + 1 < n ? m.s[k + 1].t[y][x] : EMPTY;
+        let hi;
+        if (WALLS.includes(ch)) {
+          // pod wyższym piętrem – do stropu; najwyższe piętro i brzeg mapy – do nieba; inaczej murek
+          if (above !== EMPTY) hi = (k + 1) * STORY_HEIGHT - SLAB;
+          else if (k === n - 1 || !(x > 0 && y > 0 && x < m.w - 1 && y < m.h - 1)) hi = INF;
+          else hi = parapet = (k + 1) * STORY_HEIGHT + PARAPET;
+        } else hi = base + st.l[y][x] * LEVEL_HEIGHT;
+        raw.push([lo, hi]);
+      }
+      raw.sort((a, b) => a[0] - b[0]);
+      const merged = [];
+      for (const [lo, hi] of raw) {
+        if (merged.length && lo <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], hi);
+        else merged.push([lo, hi]);
+      }
+      const surf = [];
+      merged.forEach(([lo, hi], i) => {
+        if (hi >= INF || hi === parapet) return;
+        const room = (i + 1 < merged.length ? merged[i + 1][0] : INF) - hi;
+        if (room >= HEADROOM) surf.push(hi);
+      });
+      cols[y].push(merged); surfs[y].push(surf); parapets[y].push(parapet);
+    }
+  }
+  return { upper, cols, surfs, parapets, w: m.w, h: m.h };
+}
+
+function wBlocked(W, x, y, z) {
+  if (x < 0 || y < 0 || x >= W.w || y >= W.h) return true;
+  const p = W.parapets[y][x];   // na murek nie da się wejść, wskoczyć ani spaść z góry
+  return W.cols[y][x].some(([lo, hi]) => (hi > z + STEP_UP || hi === p) && lo < z + BEAR_HEIGHT);
+}
+function wLand(W, x, y, z) {
+  let best = null;
+  for (const s of W.surfs[y][x]) if (s <= z + STEP_UP) best = s;
+  return best;
+}
+// wszystkie miejsca (x, y, wysokość), do których da się dojść z (sx, sy, sz)
+function reachable(W, sx, sy, sz) {
+  const key = (x, y, z) => `${x},${y},${z}`;
+  const s0 = wLand(W, sx, sy, sz);
+  const start = [sx, sy, s0 === null ? sz : s0];
+  const seen = new Set([key(...start)]), q = [start];
+  for (let i = 0; i < q.length; i++) {
+    const [x, y, z] = q[i];
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+      if (wBlocked(W, nx, ny, z)) continue;
+      const land = wLand(W, nx, ny, z);
+      if (land === null || seen.has(key(nx, ny, land))) continue;
+      seen.add(key(nx, ny, land)); q.push([nx, ny, land]);
+    }
+  }
+  return seen;
+}
 
 // ---------------------------------------------------------------------------
 // Malowanie
@@ -219,13 +362,15 @@ function inside(x, y) { return x > 0 && y > 0 && x < map.w - 1 && y < map.h - 1;
 
 function setCell(x, y, what) {
   if (!inside(x, y)) return;
-  if (what.level !== undefined) { map.l[y][x] = what.level; return; }
-  if (what.floor !== undefined) { map.f[y][x] = what.floor; return; }
+  const st = S();
+  if (what.level !== undefined) { st.l[y][x] = what.level; return; }
+  if (what.floor !== undefined) { st.f[y][x] = what.floor; return; }
   const ch = what.ch;
-  if (ch === "B" || ch === "P") {   // flaga drużyny jest tylko jedna – stara znika
-    for (let yy = 0; yy < map.h; yy++) for (let xx = 0; xx < map.w; xx++) if (map.t[yy][xx] === ch) map.t[yy][xx] = ".";
+  if (ch === "B" || ch === "P") {   // flaga drużyny jest tylko jedna (na całej mapie) – stara znika
+    for (const s of map.s) for (let yy = 0; yy < map.h; yy++) for (let xx = 0; xx < map.w; xx++)
+      if (s.t[yy][xx] === ch) s.t[yy][xx] = ".";
   }
-  map.t[y][x] = ch;
+  st.t[y][x] = ch;
 }
 
 function paint(cx, cy, erase) {
@@ -235,7 +380,7 @@ function paint(cx, cy, erase) {
   const n = isFlag ? 1 : size, off = Math.floor((n - 1) / 2);
   for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
     const x = cx - off + dx, y = cy - off + dy;
-    const what = erase ? { ch: "." } : tool === "H" ? { level } : tool === "F" ? { floor: floorKind } : { ch: tool };
+    const what = erase ? { ch: cur ? EMPTY : "." } : tool === "H" ? { level } : tool === "F" ? { floor: floorKind } : { ch: tool };
     const targets = [[x, y, what]];
     const swapped = what.ch && SWAP[what.ch] ? { ch: SWAP[what.ch] } : what;
     if (sym === "h" || sym === "hv") targets.push([map.w - 1 - x, y, swapped]);
@@ -248,49 +393,69 @@ function paint(cx, cy, erase) {
 }
 
 // ---------------------------------------------------------------------------
-// Sprawdzanie mapy – te same zasady co serwer (mapa.py: problems)
+// Sprawdzanie mapy – te same zasady co serwer (mapa.py: problems, warnings)
 // ---------------------------------------------------------------------------
-function cellsOf(chars) {
+// [x, y, k, z]: kratka, piętro i wysokość podłogi
+function cellsOf(chars, m) {
+  m = m || map;
   const out = [];
-  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) if (chars.includes(map.t[y][x])) out.push([x, y]);
+  m.s.forEach((st, k) => {
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++)
+      if (chars.includes(st.t[y][x])) out.push([x, y, k, k * STORY_HEIGHT + st.l[y][x] * LEVEL_HEIGHT]);
+  });
   return out;
-}
-
-function reachable(sx, sy) {
-  const seen = new Uint8Array(map.w * map.h), q = [[sx, sy]];
-  seen[sy * map.w + sx] = 1;
-  while (q.length) {
-    const [x, y] = q.shift();
-    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-      if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h || seen[ny * map.w + nx]) continue;
-      if (WALLS.includes(map.t[ny][nx])) continue;
-      if ((map.l[ny][nx] - map.l[y][x]) * LEVEL_HEIGHT > 0.55) continue;   // za wysoki stopień
-      seen[ny * map.w + nx] = 1; q.push([nx, ny]);
-    }
-  }
-  return seen;
 }
 
 function check() {
   const out = [];
-  const B = cellsOf("B"), P = cellsOf("P"), b = cellsOf("b"), p = cellsOf("p"), S = cellsOf("S");
-  const good = (t) => out.push(["ok", t]), bad = (t) => out.push(["bad", t]);
-  B.length === 1 ? good("Flaga brunatnych postawiona") : bad(`Potrzebna dokładnie jedna flaga brunatnych (jest ${B.length})`);
-  P.length === 1 ? good("Flaga polarnych postawiona") : bad(`Potrzebna dokładnie jedna flaga polarnych (jest ${P.length})`);
-  b.length + S.length ? good(`Starty brunatnych: ${b.length + S.length}`) : bad("Brak punktu startu dla brunatnych");
-  p.length + S.length ? good(`Starty polarnych: ${p.length + S.length}`) : bad("Brak punktu startu dla polarnych");
-  if (B.length === 1 && P.length === 1) {
-    let lost = [];
-    for (const [sx, sy] of [...b, ...p, ...S]) {
-      const r = reachable(sx, sy);
-      if (!r[B[0][1] * map.w + B[0][0]] || !r[P[0][1] * map.w + P[0][0]]) lost.push(`(${sx},${sy})`);
-    }
-    lost.length ? bad(`Z punktów ${lost.slice(0, 4).join(", ")} nie da się dojść do obu flag – za wysoki stopień albo zamurowane przejście`)
-                 : good("Z każdego startu da się dojść do obu flag");
+  const W = world;
+  const B = cellsOf("B"), P = cellsOf("P"), b = cellsOf("b"), p = cellsOf("p"), Sx = cellsOf("S");
+  const good = (t) => out.push(["ok", t]), bad = (t) => out.push(["bad", t]), warn = (t) => out.push(["warn", t]);
+  const at = ([x, y, k]) => `(${x},${y}${k ? `, piętro ${k}` : ""})`;
+  if (map.ctf) {
+    B.length === 1 ? good("Flaga brunatnych postawiona") : bad(`Potrzebna dokładnie jedna flaga brunatnych (jest ${B.length})`);
+    P.length === 1 ? good("Flaga polarnych postawiona") : bad(`Potrzebna dokładnie jedna flaga polarnych (jest ${P.length})`);
+    b.length + Sx.length ? good(`Starty brunatnych: ${b.length + Sx.length}`) : bad("Brak punktu startu dla brunatnych");
+    p.length + Sx.length ? good(`Starty polarnych: ${p.length + Sx.length}`) : bad("Brak punktu startu dla polarnych");
+  } else {
+    b.length + p.length + Sx.length ? good(`Punkty startu: ${b.length + p.length + Sx.length}`) : bad("Brak punktów startu");
   }
-  const ok = out.every(([k]) => k === "ok");
-  document.getElementById("checks").innerHTML = out.map(([k, t]) => `<li class="${k}">${k === "ok" ? "✔" : "✖"} ${escapeHtml(t)}</li>`).join("")
-    + `<li class="${ok ? "ok" : "bad"}" style="list-style:none;margin-left:-18px;margin-top:6px"><b>${ok ? "Mapa gotowa do gry w CTF." : "Popraw błędy, zanim zagrasz w CTF."}</b></li>`;
+  const starts = [...b, ...p, ...Sx];
+  const cramped = [...starts, ...B, ...P].filter(([x, y, k, z]) => !W.surfs[y][x].includes(z));
+  if (cramped.length) bad(`Za nisko pod stropem albo w ścianie: ${cramped.slice(0, 4).map(at).join(", ")} – miś się tam nie zmieści`);
+  const targets = map.ctf ? (B.length === 1 && P.length === 1 ? [B[0], P[0]] : []) : starts.slice(0, 1);
+  if (targets.length && !cramped.length) {
+    const lost = [];
+    for (const s of starts) {
+      const r = reachable(W, s[0], s[1], s[3]);
+      if (targets.some(([x, y, , z]) => !r.has(`${x},${y},${z}`))) lost.push(at(s));
+    }
+    lost.length ? bad(`Z punktów ${lost.slice(0, 4).join(", ")} nie da się dojść do ${map.ctf ? "obu flag" : "pozostałych startów"} – za wysoki stopień, brak schodów albo zamurowane przejście`)
+                : good(map.ctf ? "Z każdego startu da się dojść do obu flag" : "Wszystkie starty są połączone");
+  }
+  const top = topStory(map);
+  const reach = starts.length ? reachable(W, starts[0][0], starts[0][1], starts[0][3]) : null;
+  for (let k = 1; k <= top; k++) {
+    const up = map.s[k], below = map.s[k - 1], base = k * STORY_HEIGHT;
+    let low = [], floors = [];
+    for (let y = 1; y < map.h - 1; y++) for (let x = 1; x < map.w - 1; x++) {
+      if (up.t[y][x] === EMPTY) continue;
+      if (!(WALLS + EMPTY).includes(below.t[y][x]) && !W.surfs[y][x].some(s => s >= base - STORY_HEIGHT - 0.01 && s < base - 0.5))
+        low.push([x, y, k - 1]);
+      if (!WALLS.includes(up.t[y][x])) floors.push([x, y, k, base + up.l[y][x] * LEVEL_HEIGHT]);
+    }
+    const name = STORY_NAMES[k - 1].toLowerCase();
+    if (low.length) warn(`${STORY_NAMES[k - 1]}: ${low.length} kratek jest za nisko pod stropem (miś się nie zmieści), np. ${at(low[0])} – obniż tam podłogę do poziomu 2`);
+    if (reach && floors.length) {
+      const lost = floors.filter(([x, y, , z]) => !reach.has(`${x},${y},${z}`));
+      lost.length ? warn(`${STORY_NAMES[k]}: na ${lost.length} kratek nie da się wejść – dodaj schody z niższego piętra (${name}: poziomy 1…6), np. obok ${at(lost[0])}`)
+                  : good(`${STORY_NAMES[k]}: ${floors.length} kratek, na wszystkie da się wejść`);
+    }
+  }
+  const ok = out.every(([k]) => k !== "bad");
+  const modes = map.ctf ? "każdy na każdego i przechwytywanie flagi" : "każdy na każdego";
+  document.getElementById("checks").innerHTML = out.map(([k, t]) => `<li class="${k}">${k === "ok" ? "✔" : k === "warn" ? "!" : "✖"} ${escapeHtml(t)}</li>`).join("")
+    + `<li class="${ok ? "ok" : "bad"}" style="list-style:none;margin-left:-18px;margin-top:6px"><b>${ok ? `Mapa gotowa do gry (${modes}).` : `Popraw błędy, zanim zagrasz (${modes}).`}</b></li>`;
   return ok;
 }
 
@@ -304,7 +469,7 @@ let cell = 20, hoverCell = null;
 
 function layout() {
   const area = document.getElementById("center");
-  cell = Math.max(8, Math.min(32, Math.floor(Math.min((area.clientWidth - 30) / map.w, (area.clientHeight - 30) / map.h))));
+  cell = Math.max(8, Math.min(32, Math.floor(Math.min((area.clientWidth - 30) / map.w, (area.clientHeight - 110) / map.h))));
   const dpr = window.devicePixelRatio || 1;
   grid.width = map.w * cell * dpr; grid.height = map.h * cell * dpr;
   grid.style.width = map.w * cell + "px"; grid.style.height = map.h * cell + "px";
@@ -312,27 +477,55 @@ function layout() {
   draw2d();
 }
 
+function drawMarker(ch, px, py) {
+  if ("bpS".includes(ch)) {
+    const tl = TOOLS.find(t => t.id === ch);
+    g.fillStyle = tl.color; g.strokeStyle = "#000"; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(px + cell / 2, py + cell / 2, cell * 0.32, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  if ("BP".includes(ch)) {
+    g.fillStyle = "#222"; g.fillRect(px + cell * 0.3, py + cell * 0.15, cell * 0.08, cell * 0.7);
+    g.fillStyle = ch === "B" ? "#7a461e" : "#f5f5fa"; g.strokeStyle = "#000"; g.lineWidth = 1;
+    g.fillRect(px + cell * 0.38, py + cell * 0.15, cell * 0.42, cell * 0.3); g.strokeRect(px + cell * 0.38, py + cell * 0.15, cell * 0.42, cell * 0.3);
+  }
+}
+
 function draw2d() {
   g.clearRect(0, 0, map.w * cell, map.h * cell);
   g.textAlign = "center"; g.textBaseline = "middle";
+  const st = S(), below = cur > 0 ? map.s[cur - 1] : null, above = cur + 1 < STORIES ? map.s[cur + 1] : null;
   for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
-    const ch = map.t[y][x], lv = map.l[y][x], px = x * cell, py = y * cell;
+    const ch = st.t[y][x], lv = st.l[y][x], px = x * cell, py = y * cell;
+    if (cur > 0 && ch === EMPTY) {
+      // na piętrze w miejscu „Pusto” widać tylko schody z piętra niżej (wejście na to piętro)
+      const gl = below.l[y][x], gch = below.t[y][x];
+      g.fillStyle = "#1f1c18"; g.fillRect(px, py, cell, cell);
+      g.strokeStyle = "#ffffff10"; g.lineWidth = 1; g.beginPath();
+      g.moveTo(px, py + cell); g.lineTo(px + cell, py); g.stroke();
+      if (gl > 0 && !(WALLS + EMPTY).includes(gch)) {
+        g.fillStyle = gl === MAX_LEVEL ? "#8a8574" : "#4a4740"; g.fillRect(px + 2, py + 2, cell - 4, cell - 4);
+        if (cell >= 12) {
+          g.fillStyle = gl === MAX_LEVEL ? "#fff" : "#bbb"; g.font = `${Math.floor(cell * 0.5)}px sans-serif`;
+          g.fillText(gl === MAX_LEVEL ? "↑" : gl, px + cell / 2, py + cell / 2 + 1);
+        }
+      }
+      continue;
+    }
     const wall = TOOLS.find(t => t.id === ch && WALLS.includes(ch));
-    g.fillStyle = wall ? wall.color : floorColor(map, x, y);
+    g.fillStyle = wall ? wall.color : floorColor(st, x, y);
     g.fillRect(px, py, cell, cell);
     if (!wall && lv > 0 && cell >= 14) {
       g.fillStyle = "#0008"; g.font = `${Math.floor(cell * 0.45)}px sans-serif`;
       g.fillText(lv, px + cell * 0.78, py + cell * 0.25);
     }
-    if ("bpS".includes(ch)) {
-      const tl = TOOLS.find(t => t.id === ch);
-      g.fillStyle = tl.color; g.strokeStyle = "#000"; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(px + cell / 2, py + cell / 2, cell * 0.32, 0, Math.PI * 2); g.fill(); g.stroke();
-    }
-    if ("BP".includes(ch)) {
-      g.fillStyle = "#222"; g.fillRect(px + cell * 0.3, py + cell * 0.15, cell * 0.08, cell * 0.7);
-      g.fillStyle = ch === "B" ? "#7a461e" : "#f5f5fa"; g.strokeStyle = "#000"; g.lineWidth = 1;
-      g.fillRect(px + cell * 0.38, py + cell * 0.15, cell * 0.42, cell * 0.3); g.strokeRect(px + cell * 0.38, py + cell * 0.15, cell * 0.42, cell * 0.3);
+    drawMarker(ch, px, py);
+    // kreskowanie tam, gdzie nad kratką jest strop wyższego piętra
+    if (above && above.t[y][x] !== EMPTY && inside(x, y)) {
+      g.strokeStyle = "#00000055"; g.lineWidth = 1; g.beginPath();
+      g.moveTo(px, py + cell * 0.5); g.lineTo(px + cell * 0.5, py);
+      g.moveTo(px, py + cell); g.lineTo(px + cell, py);
+      g.moveTo(px + cell * 0.5, py + cell); g.lineTo(px + cell, py + cell * 0.5);
+      g.stroke();
     }
   }
   g.strokeStyle = "#0003"; g.lineWidth = 1;
@@ -362,8 +555,16 @@ window.addEventListener("mouseup", () => { painting = 0; });
 grid.addEventListener("mousemove", e => {
   const [x, y] = cellAt(e);
   hoverCell = [x, y];
-  if (x >= 0 && y >= 0 && x < map.w && y < map.h)
-    document.getElementById("hover").textContent = `kratka (${x}, ${y}) · poziom ${map.l[y][x]} · ${map.l[y][x] > 0 || map.f[y][x] === "c" ? "beton" : "trawa"} · ${describe(map.t[y][x])}`;
+  if (x >= 0 && y >= 0 && x < map.w && y < map.h) {
+    const st = S(), ch = st.t[y][x];
+    const kind = FLOORS.find(f => f.id === st.f[y][x]).name.toLowerCase();
+    let text = `${STORY_NAMES[cur]} · kratka (${x}, ${y}) · `;
+    const bl = cur > 0 ? map.s[cur - 1].l[y][x] : 0;
+    if (ch === EMPTY) text += bl > 0 && map.s[cur - 1].t[y][x] !== EMPTY ? `pusto, pod spodem schody z: ${STORY_NAMES[cur - 1].toLowerCase()} (poziom ${bl})` : "pusto";
+    else text += `poziom ${st.l[y][x]} · ${st.l[y][x] > 0 ? "beton" : kind} · ${describe(ch)}`;
+    if (cur + 1 < STORIES && map.s[cur + 1].t[y][x] !== EMPTY && inside(x, y)) text += ` · nad głową strop (${STORY_NAMES[cur + 1].toLowerCase()})`;
+    document.getElementById("hover").textContent = text;
+  }
   if (painting) { paint(x, y, painting === 2); changed(); } else draw2d();
 });
 grid.addEventListener("mouseleave", () => { hoverCell = null; draw2d(); });
@@ -373,7 +574,7 @@ function describe(ch) { const t = TOOLS.find(t => t.id === ch); return t ? t.nam
 // Podgląd 3D (czysty WebGL, bez bibliotek – działa bez internetu)
 // ---------------------------------------------------------------------------
 const view = document.getElementById("view");
-const gl = view.getContext("webgl", { antialias: true });
+const gl = view.getContext("webgl", { antialias: true, preserveDrawingBuffer: true });
 let glProg = null, glBuf = null, glCount = 0;
 let yaw = 0.7, pitch = 0.75, dist = 1.4;
 
@@ -392,15 +593,27 @@ function initGL() {
   gl.enable(gl.DEPTH_TEST);
 }
 
+function maxLevel(st, skipEmpty) {
+  let best = 0;
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++)
+    if (!skipEmpty || st.t[y][x] !== EMPTY) best = Math.max(best, st.l[y][x]);
+  return best;
+}
+
 function buildMesh() {
   if (!gl) return;
   const data = [];
-  const wallH = Math.max(3.0, Math.max(...map.l.flat()) * LEVEL_HEIGHT + 2.5);
+  const n = topStory(map) + 1;
+  // pokazujemy piętra do edytowanego włącznie (albo wszystkie, gdy zaznaczone „pokaż wyższe piętra”)
+  const shown = document.getElementById("show3dUpper").checked ? n : Math.min(n, cur + 1);
+  const topSt = map.s[n - 1];
+  const wallTop = (n - 1) * STORY_HEIGHT + Math.max(3.0, maxLevel(topSt, n > 1) * LEVEL_HEIGHT + 2.5);
   // prostopadłościan [x0,x1]×[y0,y1]×[z0,z1] (y w górę); rysujemy też dno i boki
   function box(x0, z0, x1, z1, y0, y1, col) {
     const [r, gg, b] = col;
     const faces = [
       [[0, 1, 0], [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+      [[0, -1, 0], [[x0, y0, z0], [x0, y0, z1], [x1, y0, z1], [x1, y0, z0]]],
       [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
       [[0, 0, 1], [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]]],
       [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
@@ -408,17 +621,33 @@ function buildMesh() {
     ];
     for (const [n, q] of faces) for (const i of [0, 1, 2, 0, 2, 3]) data.push(...q[i], ...n, r, gg, b);
   }
-  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
-    const ch = map.t[y][x];
-    if (WALLS.includes(ch)) { box(x, y, x + 1, y + 1, 0, wallH, hex(TOOLS.find(t => t.id === ch).color)); continue; }
-    const top = map.l[y][x] * LEVEL_HEIGHT;
-    const shade = ((x + y) % 2) ? 0.96 : 1.0;
-    box(x, y, x + 1, y + 1, top > 0 ? 0 : -0.05, top, hex(floorColor(map, x, y)).map(v => v * shade));
+  function markers(ch, x, y, top) {
     if ("bpS".includes(ch)) box(x + 0.3, y + 0.3, x + 0.7, y + 0.7, top, top + 0.9, hex(TOOLS.find(t => t.id === ch).color));
     if ("BP".includes(ch)) {
       box(x + 0.15, y + 0.15, x + 0.85, y + 0.85, top, top + 0.12, ch === "B" ? hex("#f0b428") : hex("#6eaae6"));
       box(x + 0.47, y + 0.47, x + 0.53, y + 0.53, top, top + 1.8, [0.25, 0.22, 0.2]);
       box(x + 0.53, y + 0.48, x + 1.1, y + 0.52, top + 1.35, top + 1.75, ch === "B" ? hex("#7a461e") : hex("#f5f5fa"));
+    }
+  }
+  for (let k = 0; k < shown; k++) {
+    const st = map.s[k], base = k * STORY_HEIGHT, above = k + 1 < n ? map.s[k + 1] : null;
+    const dim = k ? 0.94 : 1.0;
+    for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
+      const ch = st.t[y][x];
+      if (ch === EMPTY) continue;
+      const y0 = k ? base - SLAB : 0;
+      if (WALLS.includes(ch)) {
+        if (k && !inside(x, y)) continue;                       // brzeg rysuje parter (do nieba)
+        let top = above && above.t[y][x] !== EMPTY ? (k + 1) * STORY_HEIGHT - SLAB
+                : world.parapets[y][x] !== null && k < n - 1 ? world.parapets[y][x] : wallTop;
+        if (k + 1 >= shown && top > base + STORY_HEIGHT && shown < n) top = Math.min(top, (k + 1) * STORY_HEIGHT - SLAB);
+        box(x, y, x + 1, y + 1, y0, top, hex(TOOLS.find(t => t.id === ch).color).map(v => v * dim));
+        continue;
+      }
+      const top = base + st.l[y][x] * LEVEL_HEIGHT;
+      const shade = (((x + y) % 2) ? 0.96 : 1.0) * dim;
+      box(x, y, x + 1, y + 1, k ? y0 : top > 0 ? 0 : -0.05, top, hex(floorColor(st, x, y)).map(v => v * shade));
+      markers(ch, x, y, top);
     }
   }
   const arr = new Float32Array(data);
@@ -471,6 +700,7 @@ view.addEventListener("wheel", e => { e.preventDefault(); dist = Math.max(0.35, 
 // ---------------------------------------------------------------------------
 let meshTimer = null;
 function changed() {
+  world = buildWorld(map);
   draw2d(); check();
   clearTimeout(meshTimer); meshTimer = setTimeout(() => { buildMesh(); render3d(); }, 60);
 }
@@ -480,6 +710,7 @@ function syncInputs() {
   document.getElementById("author").value = map.author;
   document.getElementById("w").value = map.w;
   document.getElementById("h").value = map.h;
+  document.getElementById("modeCtf").checked = map.ctf;
   layout();
 }
 
@@ -487,8 +718,8 @@ function buildToolbar() {
   const box = document.getElementById("tools");
   TOOLS.forEach((t, i) => {
     const b = document.createElement("button");
-    b.className = "tool"; b.dataset.id = t.id; b.title = `${t.name} (klawisz ${i < 9 ? i + 1 : 0})`;
-    b.innerHTML = `<span class="sw" style="background:${t.color}">${t.label || ""}</span>${t.name}`;
+    b.className = "tool"; b.dataset.id = t.id; b.title = `${t.name} (klawisz ${i < 9 ? i + 1 : i === 9 ? 0 : "–"})`;
+    b.innerHTML = `<span class="sw" style="background:${t.color};color:${t.id === "-" ? "#aaa" : "#000"}">${t.label || ""}</span>${t.name}`;
     b.onclick = () => selectTool(t.id);
     box.appendChild(b);
   });
@@ -508,16 +739,43 @@ function buildToolbar() {
     fl.appendChild(b);
   });
   const leg = document.getElementById("legend");
-  leg.innerHTML = TOOLS.filter(t => t.id !== "H").map(t => `<span><span class="sw" style="background:${t.color}">${t.label || ""}</span>${t.name}</span>`).join("")
-    + `<span><span class="sw" style="background:${FLOORS[1].color}"></span>Podłoga: beton</span>`
-    + `<span><span class="sw" style="background:${LEVEL_COLORS[3]}">3</span>Podwyższenie (beton), poziom 3</span>`;
+  leg.innerHTML = TOOLS.filter(t => t.id !== "H").map(t => `<span><span class="sw" style="background:${t.color};color:${t.id === "-" ? "#aaa" : "#000"}">${t.label || ""}</span>${t.name}</span>`).join("")
+    + FLOORS.slice(1).map(f => `<span><span class="sw" style="background:${f.color}"></span>Podłoga: ${f.name.toLowerCase()}</span>`).join("")
+    + `<span><span class="sw" style="background:${LEVEL_COLORS[3]}">3</span>Podwyższenie (beton), poziom 3</span>`
+    + `<span><span class="sw" style="background:#8a8574;color:#fff">↑</span>Na piętrze: wejście schodami z parteru</span>`
+    + `<span><span class="sw" style="background:repeating-linear-gradient(135deg,#6e965a 0 3px,#3d5532 3px 4px)"></span>Na parterze: nad kratką jest strop</span>`;
 }
 
 function selectTool(id) {
+  const t = TOOLS.find(t => t.id === id);
+  if (t && t.upperOnly && cur === 0) id = ".";
+  if (id === "F" && cur > 0 && floorKind === "t") floorKind = "d";
   tool = id;
   document.querySelectorAll(".tool").forEach(b => b.classList.toggle("active",
     b.dataset.floor ? id === "F" && b.dataset.floor === floorKind : b.dataset.id === id));
   document.querySelectorAll(".levels button").forEach(b => b.classList.toggle("active", id === "H" && +b.dataset.level === level));
+}
+
+function selectStory(k) {
+  cur = k;
+  document.getElementById("tabGround").classList.toggle("active", k === 0);
+  document.getElementById("tabUpper").classList.toggle("active", k === 1);
+  document.getElementById("tabUpper2").classList.toggle("active", k === 2);
+  document.querySelectorAll(".tool").forEach(b => {
+    const t = TOOLS.find(t => t.id === b.dataset.id), f = FLOORS.find(f => f.id === b.dataset.floor);
+    b.style.display = (t && t.upperOnly && k === 0) || (f && f.groundOnly && k > 0) ? "none" : "";
+  });
+  document.getElementById("floorHint").textContent = k === 0
+    ? "Maluje rodzaj podłogi na ziemi: trawę, beton albo deski. Podwyższenia i schody są zawsze betonowe."
+    : "Podłoga piętra: deski albo beton. Podwyższenia na piętrze są betonowe.";
+  const lower = k ? STORY_NAMES[k - 1].toLowerCase() : "";
+  document.getElementById("storyHint").innerHTML = k === 0
+    ? "Edytujesz <b>parter</b>. Kreski = nad kratką jest strop piętra (miś musi się zmieścić: podłoga najwyżej na poziomie 2)."
+    : `Edytujesz <b>${STORY_NAMES[k].toLowerCase()}</b> (wysokość poziomu 6 niżej: ${lower}). Ciemne kratki = „Pusto”; widać w nich tylko schody z niższego piętra, <b>↑</b> to ich górny stopień – obok niego połóż podłogę.`
+      + (k + 1 < STORIES ? " Kreski = nad kratką jest strop wyższego piętra." : "");
+  if (k > 0 && topStory(map) < k) toast(`${STORY_NAMES[k]} jest puste. Wybierz „Podłoga” i maluj, a schody na górę zrób niżej (${lower}: poziomy 1…6).`);
+  selectTool(tool);
+  changed();
 }
 
 function toast(text) {
@@ -550,17 +808,25 @@ async function saveMap() {
 function resizeMap(w, h) {
   w = Math.max(MIN_SIZE, Math.min(MAX_SIZE, w | 0)); h = Math.max(MIN_SIZE, Math.min(MAX_SIZE, h | 0));
   pushUndo();
-  const m = blankMap(w, h, map.name); m.author = map.author;
-  for (let y = 1; y < Math.min(h, map.h) - 1; y++) for (let x = 1; x < Math.min(w, map.w) - 1; x++) { m.t[y][x] = map.t[y][x]; m.l[y][x] = map.l[y][x]; m.f[y][x] = map.f[y][x]; }
+  const m = blankMap(w, h, map.name); m.author = map.author; m.ctf = map.ctf;
+  for (let k = 0; k < STORIES; k++)
+    for (let y = 1; y < Math.min(h, map.h) - 1; y++) for (let x = 1; x < Math.min(w, map.w) - 1; x++) {
+      m.s[k].t[y][x] = map.s[k].t[y][x]; m.s[k].l[y][x] = map.s[k].l[y][x]; m.s[k].f[y][x] = map.s[k].f[y][x];
+    }
   enforceBorder(m); map = m; syncInputs(); changed();
 }
 
 document.getElementById("name").oninput = e => { map.name = e.target.value; };
 document.getElementById("author").oninput = e => { map.author = e.target.value; };
+document.getElementById("modeCtf").onchange = e => { pushUndo(); map.ctf = e.target.checked; changed(); };
+document.getElementById("show3dUpper").onchange = () => { buildMesh(); render3d(); };
+document.getElementById("tabGround").onclick = () => selectStory(0);
+document.getElementById("tabUpper").onclick = () => selectStory(1);
+document.getElementById("tabUpper2").onclick = () => selectStory(2);
 document.getElementById("btnResize").onclick = () => resizeMap(+document.getElementById("w").value, +document.getElementById("h").value);
 document.getElementById("btnNew").onclick = () => {
   if (!confirm("Zacząć nową, pustą mapę? Niezapisane zmiany przepadną (ale można je cofnąć).")) return;
-  pushUndo(); map = blankMap(32, 21, "Nowa mapa"); syncInputs(); changed();
+  pushUndo(); map = blankMap(32, 21, "Nowa mapa"); syncInputs(); selectStory(0);
 };
 document.getElementById("btnUndo").onclick = doUndo;
 document.getElementById("btnSave").onclick = saveMap;
@@ -580,6 +846,7 @@ window.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT") return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveMap(); }
+  else if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey) selectStory((cur + 1) % STORIES);
   else if (/^[0-9]$/.test(e.key)) { const i = e.key === "0" ? 9 : +e.key - 1; if (TOOLS[i]) selectTool(TOOLS[i].id); }
 });
 
@@ -587,7 +854,7 @@ document.getElementById("version").textContent = `wersja gry ${GAME_VERSION} · 
 buildToolbar(); selectTool("#");
 initGL();
 map = EXAMPLES.length ? fromJSON(EXAMPLES[0]) : blankMap(32, 21, "Nowa mapa");
-syncInputs(); changed();
+syncInputs(); selectStory(0);
 if (!gl) document.getElementById("view").outerHTML = '<p class="hint">Ta przeglądarka nie obsługuje WebGL – podgląd 3D jest niedostępny.</p>';
 </script>
 </body>

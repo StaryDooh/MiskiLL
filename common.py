@@ -1,22 +1,38 @@
 """Wspólny kod Miśki LL: stałe, mapa, protokół i ruch z kolizjami.
 
 Układ współrzędnych: mapa to siatka (x, y) widziana z góry, a z to wysokość
-stóp misia (podłoga na danym poziomie plus ewentualny skok). Kąt "a" to obrót w poziomie w radianach
+stóp misia (podłoga na danym poziomie albo na piętrze plus ewentualny skok). Kąt "a" to obrót w poziomie w radianach
 (0 = wzdłuż +x, rośnie w stronę +y), "p" to pochylenie wzroku (dodatnie = w górę).
 
 Używany zarówno przez serwer, jak i klienta, żeby obie strony liczyły
 ruch i kolizje identycznie.
 """
+import base64
+import hashlib
 import json
 import math
+import time
+import zlib
+from collections import deque
+
+# --- Zegar gry -----------------------------------------------------------
+# Do odmierzania czasu w grze (odrodzenia, flagi, limity połączeń, strzały, animacje) używamy
+# zegara, który zawsze idzie równo do przodu. time.time() to godzina na zegarku komputera:
+# skacze, gdy Windows ją zsynchronizuje albo ktoś ją przestawi (wtedy np. misie nie wracały
+# do gry albo serwer wyrzucał wszystkich). perf_counter jest też dokładny na Windowsie
+# (time.monotonic w starszych Pythonach na Windowsie tyka co 15,6 ms – za rzadko dla 30 ticków/s).
+# Wartość tego zegara nic nie znaczy sama w sobie – liczą się tylko różnice. Godzinę do napisów
+# (dziennik serwera) bierzemy dalej z time.strftime.
+clock = time.perf_counter
+
 
 # --- Sieć ---------------------------------------------------------------
 GAME_PORT = 27960          # UDP: gra
 DISCOVERY_PORT = 27961     # UDP: rozgłaszanie serwera w LAN
 TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła stan
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
-PROTOCOL_VERSION = 4
-GAME_VERSION = "0.0.2.3"
+PROTOCOL_VERSION = 7          # 0.0.3.1: mapy z piętrem 2 (0.0.3.0 = 6: piętro 1, flagi z wysokością "z")
+GAME_VERSION = "0.0.3.8"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
@@ -46,20 +62,38 @@ CAPTURE_LIMIT = 3          # tyle przechwyceń wygrywa rundę
 ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie
 
 # --- Mapa ---------------------------------------------------------------
-# Mapa to siatka kratek. Każda kratka ma znak (rodzaj) i poziom podłogi.
+# Mapa to siatka kratek na jednym albo dwóch piętrach (parter i piętro 1).
+# Każda kratka ma znak (rodzaj), poziom podłogi i rodzaj podłogi.
 # Znaki: '#' ściana z cegły, 'W' ściana z drewna, 'M' ściana z miodem,
 # '.' podłoga, 'S' wspólny punkt odrodzenia, 'b' / 'p' odrodzenie misiów
 # brunatnych / polarnych, 'B' / 'P' baza z flagą brunatnych / polarnych.
+# Na piętrze 1 jest jeszcze '-' = pusto (nie ma tu stropu: widać parter, można spaść,
+# tędy wchodzą schody z parteru).
 # Poziom podłogi 0–6 (cyfra): każdy poziom to LEVEL_HEIGHT w górę. Kratki
-# różniące się o jeden poziom tworzą schody; ściany są zawsze wyższe niż wszystko.
+# różniące się o jeden poziom tworzą schody. Piętro 1 leży dokładnie na wysokości
+# poziomu 6 parteru, więc schody z parteru (0, 1, 2 … 6) prowadzą prosto na piętro.
 # Mapy z edytora leżą w folderze "mapy" jako pliki .json (patrz mapa.py).
 WALL_CHARS = "#WM"
+EMPTY_CHAR = "-"           # tylko na piętrze: brak stropu (dziura, otwór na schody)
 TILE_CHARS = "#WM.Sbp" + "BP"
-FLOOR_CHARS = "tc"          # rodzaje podłogi: t = trawa, c = beton
+FLOOR_CHARS = "tcd"         # rodzaje podłogi: t = trawa, c = beton, d = deski
+UPPER_FLOOR_CHARS = "cd"    # na piętrze nie ma trawy (domyślnie deski)
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
 MAX_LEVEL = 6
 STEP_UP = 0.55             # na tyle wysoki stopień miś wchodzi bez skakania
 MAX_MAP_SIZE = 64
+STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 1 nad ziemią
+SLAB = 0.2                 # grubość stropu (podłogi piętra)
+MAX_STORIES = 3            # parter, piętro 1 i piętro 2
+MAP_FORMAT = "miski-ll-mapa"
+MAP_VERSION = 2            # 2 = lista pięter ("stories") i tryby gry ("modes"); 1 = sam parter
+MAP_MODES = (MODE_DM, MODE_CTF)   # tryby, które mapa może mieć zaznaczone (każdy na każdego – zawsze)
+HEADROOM = BEAR_HEIGHT + 0.05     # tyle miejsca nad podłogą potrzebuje miś, żeby tam stanąć
+# Na mapie z piętrem ściana (parteru albo piętra 1), nad którą nie ma wyższego piętra, kończy się murkiem
+# PARAPET nad podłogą następnego piętra: z góry widać parter i można strzelać w dół, a na murek nie da się wejść ani wskoczyć.
+# None = taka ściana idzie „do nieba” (jak na mapach bez piętra).
+PARAPET = 1.0
+_INF = 1e9
 
 # Wbudowana mapa "Leśna Polana" (płaska, symetryczna): lewa połowa to baza
 # brunatnych, prawa to lustrzane odbicie dla polarnych; dół odbija górę.
@@ -85,167 +119,463 @@ def mirror_rows(left_top):
     return [row + row[::-1].translate(swap) for row in left]
 
 
-class GameMap:
-    """Aktualna mapa gry: rodzaje kratek, poziomy podłogi, punkty odrodzenia i bazy."""
+class Story:
+    """Jedno piętro mapy: znaki kratek, poziomy podłogi i rodzaje podłogi.
+    base – wysokość, na której leży podłoga tego piętra (parter 0, piętro 1 STORY_HEIGHT)."""
 
-    def __init__(self, tiles, heights=None, name="Bez nazwy", author="", floors=None):
-        self.name, self.author = name, author
+    def __init__(self, tiles, heights=None, floors=None, base=0.0, default_floor="t"):
         self.tiles = list(tiles)
-        self.height = len(self.tiles)
-        self.width = len(self.tiles[0])
-        self.levels = [[int(ch) for ch in row] for row in heights] if heights else \
-            [[0] * self.width for _ in range(self.height)]
-        # rodzaj podłogi na kratkę: "t" trawa (domyślnie), "c" beton; podwyższenia są zawsze betonowe
-        self.floors = [list(row) for row in floors] if floors else \
-            [["t"] * self.width for _ in range(self.height)]
+        self.base = base
+        h, w = len(self.tiles), len(self.tiles[0])
+        self.levels = [[int(ch) for ch in row] for row in heights] if heights else [[0] * w for _ in range(h)]
+        self.floors = [list(row) for row in floors] if floors else [[default_floor] * w for _ in range(h)]
 
     def cell(self, ix, iy):
-        if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
+        if ix < 0 or iy < 0 or iy >= len(self.tiles) or ix >= len(self.tiles[0]):
             return "#"
         return self.tiles[iy][ix]
 
     def level(self, ix, iy):
-        if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
+        if ix < 0 or iy < 0 or iy >= len(self.levels) or ix >= len(self.levels[0]):
             return 0
         return self.levels[iy][ix]
 
-    def cells(self, chars):
-        return [(x + 0.5, y + 0.5) for y, row in enumerate(self.tiles)
-                for x, ch in enumerate(row) if ch in chars]
+    def surface(self, ix, iy):
+        """Wysokość podłogi w tej kratce (w świecie)."""
+        return self.base + self.level(ix, iy) * LEVEL_HEIGHT
 
-    def floor_kind(self, ix, iy):
+
+class GameMap:
+    """Mapa gry: piętra (parter i ewentualnie piętro 1), punkty odrodzenia i bazy oraz wszystko,
+    co od mapy zależy – ruch z kolizjami, wysokość podłogi, lot pocisku i szukanie drogi.
+
+    Każdy serwer, bot i klient trzyma własny obiekt mapy i woła jego metody, więc można mieć
+    kilka map naraz (np. sprawdzać nową mapę, gdy serwer gra na innej). Obiektu nie zmieniamy
+    po utworzeniu – nowa mapa to nowy obiekt.
+
+    W środku każda kratka to „słupek” z listą pełnych odcinków w pionie (lo, hi): podłoga
+    z podwyższeniem, ściana, strop piętra. Ruch, grawitacja, strzały i szukanie drogi
+    patrzą tylko na te odcinki, więc działają tak samo na parterze, na piętrze i pod stropem.
+    """
+
+    def __init__(self, tiles, heights=None, name="Bez nazwy", author="", floors=None, upper=None, modes=None):
+        """upper – piętro 1 (słownik tiles/heights/floors) albo lista pięter nad parterem [piętro 1, piętro 2]."""
+        self.name, self.author = name, author
+        self.stories = [Story(tiles, heights, floors, 0.0, "t")]
+        uppers = [] if upper is None else [upper] if isinstance(upper, dict) else list(upper)
+        for k, up in enumerate(uppers, 1):
+            self.stories.append(Story(up["tiles"], up.get("heights"), up.get("floors"), k * STORY_HEIGHT, "d"))
+        ground = self.stories[0]
+        self.tiles, self.levels, self.floors = ground.tiles, ground.levels, ground.floors   # parter
+        self.height = len(self.tiles)
+        self.width = len(self.tiles[0])
+        self._build_columns()
+        # punkty odrodzenia: wszystkie (tryb każdy na każdego) i drużynowe (CTF); bazy z flagami.
+        # Punkt to (x, y, z): środek kratki i wysokość podłogi, na której stoi.
+        self.spawn_points = self.cells("Sbp") or self.cells(".")
+        self.team_spawns = {TEAM_BROWN: self.cells("b") or self.spawn_points,
+                            TEAM_POLAR: self.cells("p") or self.spawn_points}
+        self.flag_bases = {}
+        for team, ch in ((TEAM_BROWN, "B"), (TEAM_POLAR, "P")):
+            found = self.cells(ch)
+            if found:
+                self.flag_bases[team] = found[0]
+        if modes is None:                       # stara mapa (wersja 1): tryby wg tego, co na niej jest
+            modes = [MODE_DM] + ([MODE_CTF] if len(self.flag_bases) == 2 else [])
+        self.modes = [m for m in MAP_MODES if m == MODE_DM or m in modes]
+
+    @property
+    def has_upper(self):
+        return len(self.stories) > 1
+
+    def _build_columns(self):
+        """Dla każdej kratki: posortowane, połączone odcinki pełne (lo, hi) i podłogi, na których da się stać."""
+        self.columns, self.surfaces, self.parapets = [], [], []
+        top = len(self.stories) - 1
+        for iy in range(self.height):
+            col_row, surf_row, par_row = [], [], []
+            for ix in range(self.width):
+                raw = []
+                parapet = None
+                for k, st in enumerate(self.stories):
+                    ch = st.tiles[iy][ix]
+                    if ch == EMPTY_CHAR:
+                        continue
+                    lo = -_INF if k == 0 else st.base - SLAB
+                    above = self.stories[k + 1].tiles[iy][ix] if k < top else EMPTY_CHAR
+                    if ch in WALL_CHARS:
+                        # ściana bez niczego nad sobą idzie do nieba; pod piętrem kończy się pod stropem
+                        # (najwyższe piętro i brzeg mapy – do nieba); bez piętra nad sobą – murek
+                        if above != EMPTY_CHAR:
+                            hi = self.stories[k + 1].base - SLAB
+                        elif k == top or PARAPET is None or not (0 < ix < self.width - 1 and 0 < iy < self.height - 1):
+                            hi = _INF
+                        else:
+                            hi = parapet = self.stories[k + 1].base + PARAPET   # murek: nie da się na niego wejść
+                    else:
+                        hi = st.surface(ix, iy)
+                    raw.append((lo, hi))
+                raw.sort()
+                merged = []
+                for lo, hi in raw:
+                    if merged and lo <= merged[-1][1]:
+                        merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+                    else:
+                        merged.append((lo, hi))
+                col = tuple(merged)
+                surf = []
+                for i, (lo, hi) in enumerate(col):
+                    if hi >= _INF or hi == parapet:
+                        continue
+                    room = (col[i + 1][0] if i + 1 < len(col) else _INF) - hi
+                    if room >= HEADROOM:
+                        surf.append(hi)
+                col_row.append(col)
+                surf_row.append(tuple(surf))
+                par_row.append(parapet)
+            self.columns.append(col_row)
+            self.surfaces.append(surf_row)
+            self.parapets.append(par_row)
+
+    # --- kratki ---------------------------------------------------------
+    def cell(self, ix, iy):
+        """Znak kratki na parterze."""
+        return self.stories[0].cell(ix, iy)
+
+    def level(self, ix, iy):
+        """Poziom podłogi kratki na parterze."""
+        return self.stories[0].level(ix, iy)
+
+    def column(self, ix, iy):
         if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
-            return "t"
-        return self.floors[iy][ix]
+            return ((-_INF, _INF),)
+        return self.columns[iy][ix]
 
-    def max_level(self):
-        return max(max(row) for row in self.levels)
+    def parapet(self, ix, iy):
+        """Wysokość murka (ściana parteru bez piętra nad sobą) albo None."""
+        if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
+            return None
+        return self.parapets[iy][ix]
+
+    def cell_surfaces(self, ix, iy):
+        if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
+            return ()
+        return self.surfaces[iy][ix]
+
+    def cells(self, chars):
+        """Środki kratek o danych znakach na wszystkich piętrach: [(x, y, z)], z = wysokość podłogi."""
+        return [(x + 0.5, y + 0.5, st.surface(x, y)) for st in self.stories
+                for y, row in enumerate(st.tiles) for x, ch in enumerate(row) if ch in chars]
+
+    def floor_kind(self, ix, iy, story=0):
+        st = self.stories[story]
+        if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
+            return st.floors[0][0] if story else "t"
+        return st.floors[iy][ix]
+
+    def max_level(self, story=0):
+        st = self.stories[story]
+        return max([v for lv, row in zip(st.levels, st.tiles) for v, ch in zip(lv, row) if ch != EMPTY_CHAR] or [0])
 
     def wall_height(self):
-        """Ściany zawsze wyraźnie wyższe niż najwyższe podwyższenie na mapie."""
+        """Ściany parteru zawsze wyraźnie wyższe niż najwyższe podwyższenie na parterze."""
         return max(3.0, self.max_level() * LEVEL_HEIGHT + 2.5)
 
+    def wall_top(self):
+        """Wysokość, do której sięgają ściany „do nieba” (rysowanie w grze)."""
+        if not self.has_upper:
+            return self.wall_height()
+        top = len(self.stories) - 1
+        return self.stories[top].base + max(3.0, self.max_level(top) * LEVEL_HEIGHT + 2.5)
+
+    # --- punkty w świecie ----------------------------------------------
+    def is_wall(self, x, y):
+        """True, jeśli w punkcie (x, y) na parterze stoi ściana albo punkt leży poza mapą."""
+        return self.cell(int(math.floor(x)), int(math.floor(y))) in WALL_CHARS
+
+    def solid_at(self, x, y, z):
+        """True, jeśli punkt (x, y, z) leży w ścianie, w stropie albo poza mapą."""
+        return any(lo < z < hi for lo, hi in self.column(int(math.floor(x)), int(math.floor(y))))
+
+    def floor_at(self, x, y, z=None):
+        """Wysokość podłogi w punkcie (x, y): najwyższej, na którą da się wejść ze stóp na wysokości z
+        (bez z – najwyższej w ogóle)."""
+        ix, iy = int(math.floor(x)), int(math.floor(y))
+        limit = _INF / 2 if z is None else z + STEP_UP
+        best = None
+        wall_top = self.parapet(ix, iy)
+        for lo, hi in self.column(ix, iy):
+            if hi <= limit and (best is None or hi > best) and hi != wall_top:
+                best = hi
+        return best if best is not None else self.stories[0].surface(ix, iy)
+
+    def ground_height(self, x, y, z=None, r=PLAYER_RADIUS):
+        """Najwyższa podłoga pod misiem (bierzemy cztery rogi, żeby nie zapadał się w krawędź)."""
+        best = 0.0
+        for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
+            if not self.solid_at(cx, cy, (z if z is not None else _INF / 2) + STEP_UP):
+                best = max(best, self.floor_at(cx, cy, z))
+        return best
+
+    def ceiling_height(self, x, y, z, r=PLAYER_RADIUS):
+        """Najniższy strop nad stopami misia (na wysokości z) – albo bardzo dużo, gdy nad nim jest niebo."""
+        best = _INF
+        for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
+            for lo, hi in self.column(int(math.floor(cx)), int(math.floor(cy))):
+                if z <= lo < best:
+                    best = lo
+        return best
+
+    def surface_in_cell(self, ix, iy, z=None):
+        """Podłoga w kratce, na której stanie miś mający stopy na wysokości z (None = najwyższa)."""
+        best = None
+        limit = _INF if z is None else z + STEP_UP
+        for s in self.cell_surfaces(ix, iy):
+            if s <= limit:
+                best = s
+        return best
+
+    def _cell_blocked(self, ix, iy, z):
+        wall_top = self.parapet(ix, iy)
+        for lo, hi in self.column(ix, iy):
+            if hi > z + STEP_UP and lo < z + BEAR_HEIGHT:
+                return True
+            if hi == wall_top and lo < z + BEAR_HEIGHT:
+                return True                     # na murek nie da się wejść, wskoczyć ani spaść z góry
+        return False
+
+    # --- ruch -----------------------------------------------------------
+    def find_path(self, sx, sy, tx, ty, sz=None, tz=None):
+        """BFS po kratkach mapy z uwzględnieniem schodów i pięter: w górę można wejść
+        najwyżej o jeden poziom, w dół zeskoczyć z każdej wysokości, pod strop trzeba się zmieścić.
+        sz / tz – wysokość stóp na starcie i w celu (ważne na mapach z piętrem).
+        Zwraca listę środków kratek od startu do celu (bez startowej) albo []."""
+        scx, scy, gcx, gcy = int(sx), int(sy), int(tx), int(ty)
+        s0 = self.surface_in_cell(scx, scy, sz)
+        if s0 is None:                          # start w ścianie (np. bot przyciśnięty do rogu)
+            s0 = sz if sz is not None else self.stories[0].surface(scx, scy)
+        g0 = self.surface_in_cell(gcx, gcy, tz)
+        start = (scx, scy, s0)
+        if (scx, scy) == (gcx, gcy) and (g0 is None or abs(g0 - s0) < 0.01):
+            return [(tx, ty)]
+        prev = {start: None}
+        queue = deque([start])
+        goal = None
+        while queue:
+            cur = queue.popleft()
+            cx, cy, here = cur
+            if cx == gcx and cy == gcy and (g0 is None or abs(here - g0) < 0.01):
+                goal = cur
+                break
+            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                if self._cell_blocked(nx, ny, here):
+                    continue
+                land = self.surface_in_cell(nx, ny, here)
+                if land is None:
+                    continue
+                node = (nx, ny, land)
+                if node in prev:
+                    continue
+                prev[node] = cur
+                queue.append(node)
+        if goal is None:
+            return []
+        path, cur = [], goal
+        while cur != start:
+            path.append((cur[0] + 0.5, cur[1] + 0.5))
+            cur = prev[cur]
+        path.reverse()
+        path[-1] = (tx, ty)
+        return path
+
+    def reachable(self, start):
+        """Wszystkie miejsca (kratka_x, kratka_y, wysokość podłogi), do których da się dojść ze start=(x, y, z)."""
+        sx, sy, sz = int(start[0]), int(start[1]), start[2]
+        s0 = self.surface_in_cell(sx, sy, sz)
+        first = (sx, sy, s0 if s0 is not None else sz)
+        seen = {first}
+        queue = deque([first])
+        while queue:
+            cx, cy, here = queue.popleft()
+            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                if self._cell_blocked(nx, ny, here):
+                    continue
+                land = self.surface_in_cell(nx, ny, here)
+                if land is not None and (nx, ny, land) not in seen:
+                    seen.add((nx, ny, land))
+                    queue.append((nx, ny, land))
+        return seen
+
+    def _blocked(self, x, y, r, z):
+        for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
+            if self._cell_blocked(int(math.floor(cx)), int(math.floor(cy)), z):
+                return True
+        return False
+
+    def move_with_collision(self, x, y, dx, dy, z=None, r=PLAYER_RADIUS):
+        """Przesuwa misia osobno w osi X i Y, żeby ślizgał się po ścianach.
+        z = wysokość stóp: zbyt wysoki stopień (bez skoku) i za niski strop też blokują ruch."""
+        if z is None:
+            z = self.ground_height(x, y, None, r)
+        if not self._blocked(x + dx, y, r, z):
+            x += dx
+        if not self._blocked(x, y + dy, r, z):
+            y += dy
+        return x, y
+
+    # --- promienie i strzały ----------------------------------------------
+    def cast_ray(self, ox, oy, angle, max_dist=MAX_SHOT_RANGE):
+        """Algorytm DDA: odległość do pierwszej ściany wzdłuż promienia.
+
+        Zwraca (dystans, strona, kratka_x, kratka_y, punkt_trafienia_na_ścianie 0..1).
+        strona = 0 gdy trafiona ściana pionowa (oś X), 1 gdy pozioma (oś Y).
+        """
+        dir_x, dir_y = math.cos(angle), math.sin(angle)
+        map_x, map_y = int(ox), int(oy)
+        delta_x = abs(1.0 / dir_x) if dir_x != 0 else 1e30
+        delta_y = abs(1.0 / dir_y) if dir_y != 0 else 1e30
+        if dir_x < 0:
+            step_x, side_x = -1, (ox - map_x) * delta_x
+        else:
+            step_x, side_x = 1, (map_x + 1.0 - ox) * delta_x
+        if dir_y < 0:
+            step_y, side_y = -1, (oy - map_y) * delta_y
+        else:
+            step_y, side_y = 1, (map_y + 1.0 - oy) * delta_y
+        side = 0
+        dist = 0.0
+        while dist < max_dist:
+            if side_x < side_y:
+                dist = side_x
+                side_x += delta_x
+                map_x += step_x
+                side = 0
+            else:
+                dist = side_y
+                side_y += delta_y
+                map_y += step_y
+                side = 1
+            if self.cell(map_x, map_y) in WALL_CHARS:
+                if side == 0:
+                    hit = oy + dist * dir_y
+                else:
+                    hit = ox + dist * dir_x
+                return dist, side, map_x, map_y, hit - math.floor(hit)
+        return max_dist, 0, map_x, map_y, 0.0
+
+    def trace_shot(self, ox, oy, oz, angle, pitch, max_dist=MAX_SHOT_RANGE):
+        """Lot pocisku w 3D: zwraca odległość (w poziomie), na której pocisk trafi
+        w ścianę, w bok/wierzch podwyższenia podłogi albo w strop piętra (od dołu lub od góry)."""
+        dir_x, dir_y = math.cos(angle), math.sin(angle)
+        slope = math.tan(pitch)
+        map_x, map_y = int(math.floor(ox)), int(math.floor(oy))
+        delta_x = abs(1.0 / dir_x) if dir_x != 0 else 1e30
+        delta_y = abs(1.0 / dir_y) if dir_y != 0 else 1e30
+        if dir_x < 0:
+            step_x, side_x = -1, (ox - map_x) * delta_x
+        else:
+            step_x, side_x = 1, (map_x + 1.0 - ox) * delta_x
+        if dir_y < 0:
+            step_y, side_y = -1, (oy - map_y) * delta_y
+        else:
+            step_y, side_y = 1, (map_y + 1.0 - oy) * delta_y
+        t0 = 0.0
+        while t0 < max_dist:
+            t1 = min(side_x, side_y, max_dist)
+            h0, h1 = oz + slope * t0, oz + slope * t1
+            best = None
+            for lo, hi in self.column(map_x, map_y):
+                if lo < h0 < hi:
+                    return t0                                       # ściana albo bok podwyższenia / stropu
+                if h0 >= hi > h1:                                   # z góry na wierzch podłogi
+                    t = t0 + (h0 - hi) / (h0 - h1) * (t1 - t0)
+                elif h0 <= lo < h1:                                 # z dołu w spód stropu
+                    t = t0 + (lo - h0) / (h1 - h0) * (t1 - t0)
+                else:
+                    continue
+                if best is None or t < best:
+                    best = t
+            if best is not None:
+                return best
+            t0 = t1
+            if side_x < side_y:
+                side_x += delta_x
+                map_x += step_x
+            else:
+                side_y += delta_y
+                map_y += step_y
+        return max_dist
+
+    # --- zapis i odczyt ---------------------------------------------------
     def to_dict(self):
-        return {"format": "miski-ll-mapa", "version": 1, "name": self.name, "author": self.author,
-                "width": self.width, "height": self.height, "tiles": self.tiles,
-                "heights": ["".join(str(v) for v in row) for row in self.levels],
-                "floors": ["".join(row) for row in self.floors]}
+        """Mapa w formacie pliku (zawsze wersja 2: lista pięter i tryby gry)."""
+        stories = [{"tiles": st.tiles,
+                    "heights": ["".join(str(v) for v in row) for row in st.levels],
+                    "floors": ["".join(row) for row in st.floors]} for st in self.stories]
+        return {"format": MAP_FORMAT, "version": MAP_VERSION, "name": self.name, "author": self.author,
+                "width": self.width, "height": self.height, "modes": list(self.modes), "stories": stories}
 
     @classmethod
     def from_dict(cls, data):
-        """Tworzy mapę z danych (plik .json albo wiadomość od serwera); sprawdza poprawność."""
-        tiles = data.get("tiles")
-        if not isinstance(tiles, list) or not tiles or not all(isinstance(r, str) for r in tiles):
-            raise ValueError("brak siatki 'tiles'")
-        w, h = len(tiles[0]), len(tiles)
-        if not (4 <= w <= MAX_MAP_SIZE and 4 <= h <= MAX_MAP_SIZE) or any(len(r) != w for r in tiles):
-            raise ValueError(f"siatka musi być prostokątem od 4x4 do {MAX_MAP_SIZE}x{MAX_MAP_SIZE}")
-        bad = {ch for row in tiles for ch in row} - set(TILE_CHARS)
-        if bad:
-            raise ValueError(f"nieznane znaki na mapie: {''.join(sorted(bad))}")
-        heights = data.get("heights")
-        if heights is not None:
-            if not isinstance(heights, list) or len(heights) != h or any(
-                    not isinstance(r, str) or len(r) != w or any(c not in "0123456" for c in r) for r in heights):
-                raise ValueError("siatka 'heights' musi mieć ten sam rozmiar i cyfry 0–6")
-        floors = data.get("floors")
-        if floors is not None:
-            if not isinstance(floors, list) or len(floors) != h or any(
-                    not isinstance(r, str) or len(r) != w or any(c not in FLOOR_CHARS for c in r) for r in floors):
-                raise ValueError("siatka 'floors' musi mieć ten sam rozmiar i znaki t (trawa) lub c (beton)")
-        # obwódka mapy zawsze jest ścianą
-        tiles = [row if 0 < y < h - 1 else "#" * w for y, row in enumerate(tiles)]
-        tiles = ["#" + row[1:-1] + "#" for row in tiles]
-        return cls(tiles, heights, str(data.get("name") or "Bez nazwy")[:40], str(data.get("author") or "")[:40],
-                   floors)
+        """Tworzy mapę z danych (plik .json albo mapa pobrana z serwera); sprawdza poprawność.
 
-
-MAP = GameMap(mirror_rows(_LEFT_TOP), name="Leśna Polana")
-SPAWN_POINTS = []      # tryb każdy na każdego (wszystkie punkty odrodzenia)
-TEAM_SPAWNS = {}
-FLAG_BASES = {}
-
-
-def set_map(new_map):
-    """Podmienia aktualną mapę. Zmienia obiekty w miejscu, więc moduły, które
-    zaimportowały MAP, SPAWN_POINTS, TEAM_SPAWNS i FLAG_BASES, widzą nową mapę."""
-    MAP.__dict__.update(new_map.__dict__)
-    SPAWN_POINTS[:] = MAP.cells("Sbp") or MAP.cells(".")
-    TEAM_SPAWNS.clear()
-    TEAM_SPAWNS.update({TEAM_BROWN: MAP.cells("b") or SPAWN_POINTS,
-                        TEAM_POLAR: MAP.cells("p") or SPAWN_POINTS})
-    FLAG_BASES.clear()
-    for team, ch in ((TEAM_BROWN, "B"), (TEAM_POLAR, "P")):
-        found = MAP.cells(ch)
-        if found:
-            FLAG_BASES[team] = found[0]
-
-
-set_map(GameMap(list(MAP.tiles), name=MAP.name))
-
-
-def is_wall(x, y):
-    """True, jeśli punkt (x, y) leży w ścianie albo poza mapą."""
-    return MAP.cell(int(math.floor(x)), int(math.floor(y))) in WALL_CHARS
-
-
-def wall_char(ix, iy):
-    return MAP.cell(ix, iy)
-
-
-def floor_at(x, y):
-    """Wysokość podłogi w punkcie (x, y)."""
-    return MAP.level(int(math.floor(x)), int(math.floor(y))) * LEVEL_HEIGHT
-
-
-def ground_height(x, y, r=PLAYER_RADIUS):
-    """Najwyższa podłoga pod misiem (bierzemy cztery rogi, żeby nie zapadał się w krawędź)."""
-    best = 0.0
-    for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
-        if not is_wall(cx, cy):
-            best = max(best, floor_at(cx, cy))
-    return best
-
-
-def find_path(sx, sy, tx, ty):
-    """BFS po kratkach mapy z uwzględnieniem schodów: w górę można wejść
-    najwyżej o jeden poziom, w dół zeskoczyć z każdej wysokości.
-    Zwraca listę środków kratek od startu do celu (bez startowej) albo []."""
-    from collections import deque
-    start, goal = (int(sx), int(sy)), (int(tx), int(ty))
-    if start == goal:
-        return [(tx, ty)]
-    prev = {start: None}
-    queue = deque([start])
-    while queue:
-        cur = queue.popleft()
-        if cur == goal:
-            break
-        cx, cy = cur
-        here = MAP.level(cx, cy)
-        for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-            if (nx, ny) in prev or MAP.cell(nx, ny) in WALL_CHARS:
-                continue
-            if (MAP.level(nx, ny) - here) * LEVEL_HEIGHT > STEP_UP:
-                continue
-            prev[(nx, ny)] = cur
-            queue.append((nx, ny))
-    if goal not in prev:
-        return []
-    path, cur = [], goal
-    while cur != start:
-        path.append((cur[0] + 0.5, cur[1] + 0.5))
-        cur = prev[cur]
-    path.reverse()
-    path[-1] = (tx, ty)
-    return path
-
-
-def _blocked(x, y, r, z):
-    for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
-        if is_wall(cx, cy) or floor_at(cx, cy) > z + STEP_UP:
-            return True
-    return False
+        Wersja 1 (do 0.0.2.7): siatki "tiles"/"heights"/"floors" na wierzchu – sam parter.
+        Wersja 2 (od 0.0.3.0): "stories" – lista pięter (parter, piętro 1) i "modes" – tryby gry.
+        Mapy z wersji nowszej niż ta gra są odrzucane z czytelnym komunikatem, zamiast wczytać je po cichu źle."""
+        if not isinstance(data, dict):
+            raise ValueError("to nie jest plik mapy")
+        version = data.get("version", 1)
+        if not isinstance(version, int) or version < 1:
+            raise ValueError("zły numer wersji mapy")
+        if version > MAP_VERSION:
+            raise ValueError(f"ta mapa jest z nowszej wersji gry (format {version}) – zaktualizuj Miśki LL")
+        if version == 1:
+            stories, modes = [data], None
+        else:
+            stories, modes = data.get("stories"), data.get("modes")
+            if not isinstance(stories, list) or not stories or not all(isinstance(s, dict) for s in stories):
+                raise ValueError("brak listy pięter 'stories'")
+            if len(stories) > MAX_STORIES:
+                raise ValueError(f"mapa ma {len(stories)} poziomów – ta wersja gry obsługuje parter, piętro 1 i piętro 2")
+            if modes is not None and (not isinstance(modes, list) or not all(isinstance(m, str) for m in modes)):
+                raise ValueError("pole 'modes' musi być listą trybów gry")
+        parsed = []
+        size = None
+        for k, story in enumerate(stories):
+            where = "" if k == 0 else f" (piętro {k})"
+            tiles = story.get("tiles")
+            if not isinstance(tiles, list) or not tiles or not all(isinstance(r, str) for r in tiles):
+                raise ValueError("brak siatki 'tiles'" + where)
+            w, h = len(tiles[0]), len(tiles)
+            if size is None:
+                if not (4 <= w <= MAX_MAP_SIZE and 4 <= h <= MAX_MAP_SIZE) or any(len(r) != w for r in tiles):
+                    raise ValueError(f"siatka musi być prostokątem od 4x4 do {MAX_MAP_SIZE}x{MAX_MAP_SIZE}")
+                size = (w, h)
+            elif (w, h) != size or any(len(r) != w for r in tiles):
+                raise ValueError("piętro musi mieć ten sam rozmiar co parter")
+            allowed = TILE_CHARS + (EMPTY_CHAR if k else "")
+            bad = {ch for row in tiles for ch in row} - set(allowed)
+            if bad:
+                raise ValueError(f"nieznane znaki na mapie{where}: {''.join(sorted(bad))}")
+            heights = story.get("heights")
+            if heights is not None:
+                if not isinstance(heights, list) or len(heights) != h or any(
+                        not isinstance(r, str) or len(r) != w or any(c not in "0123456" for c in r) for r in heights):
+                    raise ValueError("siatka 'heights' musi mieć ten sam rozmiar i cyfry 0–6" + where)
+            floors = story.get("floors")
+            kinds = UPPER_FLOOR_CHARS if k else FLOOR_CHARS
+            if floors is not None:
+                if not isinstance(floors, list) or len(floors) != h or any(
+                        not isinstance(r, str) or len(r) != w or any(c not in kinds for c in r) for r in floors):
+                    raise ValueError(f"siatka 'floors' musi mieć ten sam rozmiar i znaki {', '.join(kinds)}" + where)
+            # obwódka mapy zawsze jest ścianą (także na piętrze – ściany brzegowe idą do góry)
+            tiles = [row if 0 < y < h - 1 else "#" * w for y, row in enumerate(tiles)]
+            tiles = ["#" + row[1:-1] + "#" for row in tiles]
+            parsed.append({"tiles": tiles, "heights": heights, "floors": floors})
+        ground = parsed[0]
+        return cls(ground["tiles"], ground["heights"], str(data.get("name") or "Bez nazwy")[:40],
+                   str(data.get("author") or "")[:40], ground["floors"],
+                   parsed[1:] or None, modes)
 
 
 def keep_apart(x, y, z, others, min_dist=BEAR_SPACING):
@@ -264,95 +594,6 @@ def keep_apart(x, y, z, others, min_dist=BEAR_SPACING):
     return x, y
 
 
-def move_with_collision(x, y, dx, dy, z=None, r=PLAYER_RADIUS):
-    """Przesuwa misia osobno w osi X i Y, żeby ślizgał się po ścianach.
-    z = wysokość stóp: zbyt wysoki stopień (bez skoku) też blokuje ruch."""
-    if z is None:
-        z = ground_height(x, y, r)
-    if not _blocked(x + dx, y, r, z):
-        x += dx
-    if not _blocked(x, y + dy, r, z):
-        y += dy
-    return x, y
-
-
-def cast_ray(ox, oy, angle, max_dist=MAX_SHOT_RANGE):
-    """Algorytm DDA: odległość do pierwszej ściany wzdłuż promienia.
-
-    Zwraca (dystans, strona, kratka_x, kratka_y, punkt_trafienia_na_ścianie 0..1).
-    strona = 0 gdy trafiona ściana pionowa (oś X), 1 gdy pozioma (oś Y).
-    """
-    dir_x, dir_y = math.cos(angle), math.sin(angle)
-    map_x, map_y = int(ox), int(oy)
-    delta_x = abs(1.0 / dir_x) if dir_x != 0 else 1e30
-    delta_y = abs(1.0 / dir_y) if dir_y != 0 else 1e30
-    if dir_x < 0:
-        step_x, side_x = -1, (ox - map_x) * delta_x
-    else:
-        step_x, side_x = 1, (map_x + 1.0 - ox) * delta_x
-    if dir_y < 0:
-        step_y, side_y = -1, (oy - map_y) * delta_y
-    else:
-        step_y, side_y = 1, (map_y + 1.0 - oy) * delta_y
-    side = 0
-    dist = 0.0
-    while dist < max_dist:
-        if side_x < side_y:
-            dist = side_x
-            side_x += delta_x
-            map_x += step_x
-            side = 0
-        else:
-            dist = side_y
-            side_y += delta_y
-            map_y += step_y
-            side = 1
-        if wall_char(map_x, map_y) in WALL_CHARS:
-            if side == 0:
-                hit = oy + dist * dir_y
-            else:
-                hit = ox + dist * dir_x
-            return dist, side, map_x, map_y, hit - math.floor(hit)
-    return max_dist, 0, map_x, map_y, 0.0
-
-
-def trace_shot(ox, oy, oz, angle, pitch, max_dist=MAX_SHOT_RANGE):
-    """Lot pocisku w 3D: zwraca odległość (w poziomie), na której pocisk trafi
-    w ścianę albo w bok/wierzch podwyższenia podłogi."""
-    dir_x, dir_y = math.cos(angle), math.sin(angle)
-    slope = math.tan(pitch)
-    map_x, map_y = int(math.floor(ox)), int(math.floor(oy))
-    delta_x = abs(1.0 / dir_x) if dir_x != 0 else 1e30
-    delta_y = abs(1.0 / dir_y) if dir_y != 0 else 1e30
-    if dir_x < 0:
-        step_x, side_x = -1, (ox - map_x) * delta_x
-    else:
-        step_x, side_x = 1, (map_x + 1.0 - ox) * delta_x
-    if dir_y < 0:
-        step_y, side_y = -1, (oy - map_y) * delta_y
-    else:
-        step_y, side_y = 1, (map_y + 1.0 - oy) * delta_y
-    t0 = 0.0
-    while t0 < max_dist:
-        t1 = min(side_x, side_y, max_dist)
-        floor = MAP.level(map_x, map_y) * LEVEL_HEIGHT
-        h0, h1 = oz + slope * t0, oz + slope * t1
-        if MAP.cell(map_x, map_y) in WALL_CHARS:
-            return t0
-        if h0 < floor:
-            return t0                                  # bok podwyższenia
-        if h1 < floor:
-            return t0 + (h0 - floor) / (h0 - h1) * (t1 - t0)   # wierzch podłogi
-        t0 = t1
-        if side_x < side_y:
-            side_x += delta_x
-            map_x += step_x
-        else:
-            side_y += delta_y
-            map_y += step_y
-    return max_dist
-
-
 def ray_circle_distance(ox, oy, angle, cx, cy, radius):
     """Odległość wzdłuż promienia do okręgu (gracza) albo None, gdy pudło."""
     dx, dy = math.cos(angle), math.sin(angle)
@@ -364,6 +605,99 @@ def ray_circle_distance(ox, oy, angle, cx, cy, radius):
     if closest_sq > radius * radius:
         return None
     return t - math.sqrt(radius * radius - closest_sq)
+
+
+# --- Mapa przez sieć: skrót, kawałki, pobieranie ------------------------
+# Serwer nie wysyła już całej mapy w powitaniu (13 KB i więcej w jednym pakiecie UDP).
+# Zamiast tego podaje jej nazwę i skrót SHA-256 ("map"), a klient, który takiej mapy
+# jeszcze nie ma u siebie, prosi o brakujące kawałki ("mapget") i dostaje je ("mapcz").
+# Kawałki to mapa spakowana zlib, pocięta po MAP_CHUNK bajtów i zapisana base64,
+# więc każdy pakiet mieści się w jednej ramce sieci (bez fragmentów IP).
+MAP_CHUNK = 900            # bajtów spakowanej mapy w jednym pakiecie (base64 ~1200 B)
+MAP_REQUEST_PARTS = 8      # o ile kawałków naraz klient prosi serwer
+MAP_REQUEST_EVERY = 0.25   # co tyle sekund klient ponawia prośbę o brakujące kawałki
+MAX_MAP_BYTES = 512 * 1024  # górna granica rozmiaru mapy (zabezpieczenie przed złym pakietem)
+
+
+def map_bytes(game_map):
+    """Mapa jako bajty JSON w stałej postaci – od nich liczony jest skrót mapy."""
+    return json.dumps(game_map.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def map_hash(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class MapPackage:
+    """Mapa przygotowana przez serwer do wysłania: skrót, rozmiar i spakowane kawałki."""
+
+    def __init__(self, game_map):
+        raw = map_bytes(game_map)
+        self.name = game_map.name
+        self.sha = map_hash(raw)
+        self.size = len(raw)
+        packed = zlib.compress(raw, 9)
+        self.parts = [base64.b64encode(packed[i:i + MAP_CHUNK]).decode("ascii")
+                      for i in range(0, len(packed), MAP_CHUNK)] or [""]
+
+    def info(self):
+        """Krótka wiadomość "map": wystarczy, żeby klient sprawdził, czy ma już tę mapę."""
+        return {"t": "map", "name": self.name, "sha": self.sha, "size": self.size, "n": len(self.parts)}
+
+    def chunk(self, i):
+        return {"t": "mapcz", "sha": self.sha, "i": i, "n": len(self.parts), "d": self.parts[i]}
+
+
+class MapDownload:
+    """Pobieranie mapy po stronie klienta (gra i bot.py): pamięta, które kawałki już są,
+    mówi, o które poprosić, a na końcu skleja je i sprawdza skrót."""
+
+    def __init__(self, info):
+        self.name = str(info.get("name") or "")[:40]
+        self.sha = str(info.get("sha") or "")
+        self.size = int(info.get("size") or 0)
+        self.count = int(info.get("n") or 0)
+        if len(self.sha) != 64 or not 0 < self.size <= MAX_MAP_BYTES or not 0 < self.count <= MAX_MAP_BYTES // 100:
+            raise ValueError("zły opis mapy")
+        self.parts = {}
+        self.next_request = 0.0
+
+    @property
+    def progress(self):
+        return len(self.parts) / self.count
+
+    def missing(self, limit=MAP_REQUEST_PARTS):
+        return [i for i in range(self.count) if i not in self.parts][:limit]
+
+    def request(self, now):
+        """Wiadomość z prośbą o kolejne brakujące kawałki albo None, jeśli jeszcze za wcześnie."""
+        if now < self.next_request:
+            return None
+        self.next_request = now + MAP_REQUEST_EVERY
+        return {"t": "mapget", "sha": self.sha, "i": self.missing()}
+
+    def add(self, msg):
+        """Przyjmuje kawałek; zwraca True, gdy mapa jest już kompletna."""
+        i = msg.get("i")
+        if msg.get("sha") != self.sha or not isinstance(i, int) or not 0 <= i < self.count:
+            return False
+        try:
+            self.parts[i] = base64.b64decode(str(msg.get("d", "")), validate=True)
+        except ValueError:
+            return False
+        return len(self.parts) == self.count
+
+    def result(self):
+        """Sklejona mapa jako bajty JSON (sprawdzone skrótem) albo None, gdy coś się nie zgadza."""
+        try:
+            d = zlib.decompressobj()
+            raw = d.decompress(b"".join(self.parts[i] for i in range(self.count)), MAX_MAP_BYTES + 1)
+        except (zlib.error, KeyError):
+            raw = None
+        if raw is None or len(raw) != self.size or map_hash(raw) != self.sha:
+            self.parts = {}                  # coś przyszło uszkodzone – pobieramy od nowa
+            return None
+        return raw
 
 
 # --- Protokół: JSON w datagramach UDP -----------------------------------

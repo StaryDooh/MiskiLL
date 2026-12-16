@@ -1,6 +1,6 @@
 """Okno serwera Miśki LL (CustomTkinter).
 
-Serwer startuje od razu z ostatnimi ustawieniami (pierwsze uruchomienie: mapa nr 1, 6 botów,
+Serwer startuje od razu z ostatnimi ustawieniami (pierwsze uruchomienie: Leśna Polana, 6 botów,
 poziom 30). W oknie można zmienić mapę, tryb gry, limit flag, liczbę botów i ich poziom,
 a przycisk [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach. Gracze
 dostają ostrzeżenie w grze, a po restarcie same łączą się ponownie i wczytują nową mapę.
@@ -11,7 +11,8 @@ odblokować albo dopisać ręcznie.
 
 Sam serwer (GameServer z server.py) działa w osobnym wątku; okno co chwilę odczytuje
 listę graczy i dziennik. Blokada (lock) wstrzymuje serwer na ułamek sekundy, gdy okno
-czyta jego stan albo sprawdza nową mapę.
+czyta jego stan albo blokuje nick. Nowa mapa jest sprawdzana bez blokady – serwer gra na
+własnym obiekcie mapy (GameMap), więc sprawdzanie innej mapy mu nie przeszkadza.
 """
 import os
 import queue
@@ -23,9 +24,11 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import GAME_VERSION, MODE_CTF, MODE_DM, TEAM_NAMES, set_map
+from common import GAME_VERSION, MODE_CTF, MODE_DM, TEAM_NAMES
+import mapa
 import server
 
+WINDOW_TITLE = "Miśki LL – serwer"   # początek tytułu okna (po nim szuka go druga kopia)
 RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowymi ustawieniami
 HONEY, HONEY_HOVER = "#e0a020", "#c08410"
 MODES = {"Flagi (CTF)": MODE_CTF, "Każdy na każdego": MODE_DM}
@@ -48,7 +51,7 @@ class ServerWindow(ctk.CTk):
         self.hover_line = None
         self.ban_window = None
 
-        self.title(f"Miśki LL – serwer {GAME_VERSION}")
+        self.title(f"{WINDOW_TITLE} {GAME_VERSION}")
         self.geometry("1000x640")
         self.minsize(860, 520)
         icon = os.path.join(base_dir(), "miski.ico")
@@ -153,12 +156,12 @@ class ServerWindow(ctk.CTk):
         self.map_files = {}
         labels = []
         for path, name in choices:
-            file_name = os.path.basename(path)
+            file_name = mapa.map_key(path)
             label = f"{len(labels) + 1}. {name}"
             self.map_files[label] = file_name
             labels.append(label)
         self.map_menu.configure(values=labels)
-        current = self.cfg.get("mapa")
+        current = mapa.canonical_key(self.cfg.get("mapa") or "")
         self.map_menu.set(next((lb for lb, fn in self.map_files.items() if fn == current), labels[0]))
 
     def show_cfg(self, cfg):
@@ -203,15 +206,14 @@ class ServerWindow(ctk.CTk):
         self.launch(self.cfg, game_map)
 
     def launch(self, cfg, game_map):
-        set_map(game_map)
         try:
-            game = server.GameServer(self.args.port, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
+            game = server.GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                                      log_fn=self.lines.put, banned=self.banned)
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
-            self.say(f"Port {self.args.port} jest zajęty ({exc}). Czy inny serwer już działa? "
-                     f"Zamknij go i kliknij [Restart].", error=True)
+            self.say(f"Port {self.args.port} jest zajęty ({exc}). Używa go inny program – może serwer "
+                     f"uruchomiony z wiersza poleceń? Zamknij go i kliknij [Restart].", error=True)
             return
         self.cfg = dict(cfg)
         server.save_config(self.cfg)
@@ -238,9 +240,9 @@ class ServerWindow(ctk.CTk):
         if self.countdown:
             return
         cfg = self.chosen_cfg()
-        with self.lock:                             # problems() na chwilę podmienia mapę – serwer czeka
-            game_map, error = server.read_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)
-            if game_map is not None and self.game is not None:
+        game_map, error = server.read_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)   # serwer gra dalej
+        if game_map is not None and self.game is not None:
+            with self.lock:                         # dziennik zdarzeń serwera – krótko, pod blokadą
                 self.game.add_event(f"Serwer uruchomi się ponownie za {RESTART_DELAY} s (mapa: {game_map.name})")
         if game_map is None:
             self.say(error, error=True)
@@ -420,7 +422,59 @@ def base_dir():
         os.path.abspath(__file__))
 
 
+def show_existing_window():
+    """Windows: przywraca i wysuwa na wierzch okno serwera, który już działa (True, gdy się udało)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32")
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def check(hwnd, _lparam):
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            if buf.value.startswith(WINDOW_TITLE) and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(check, 0)
+        if not found:
+            return False
+        if user32.IsIconic(found[0]):
+            user32.ShowWindow(found[0], 9)       # SW_RESTORE
+        user32.SetForegroundWindow(found[0])
+        return True
+    except Exception:  # noqa: BLE001 – to tylko wygoda, komunikat i tak się pokazał
+        return False
+
+
+def tell_already_running(port):
+    """Komunikat „Serwer już działa” dla drugiej kopii programu."""
+    text = server.already_running_text(port)
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text + "\n\nPokażę jego okno.", "Serwer już działa",
+                                         0x40 | 0x10000)   # MB_ICONINFORMATION | MB_SETFOREGROUND
+        show_existing_window()
+        return
+    try:
+        import tkinter
+        root = tkinter.Tk()
+        root.withdraw()
+        messagebox.showinfo("Serwer już działa", text, parent=root)
+        root.destroy()
+    except Exception:  # noqa: BLE001 – bez ekranu zostaje napis w konsoli
+        print(text)
+
+
 def run(args):
+    if not server.acquire_single_instance(args.port):
+        tell_already_running(args.port)
+        return
     ctk.set_appearance_mode("dark")
     cfg, _had_saved = server.initial_config(args)
     window = ServerWindow(args, cfg)

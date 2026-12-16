@@ -1,18 +1,27 @@
 """Pliki map Miśki LL: wczytywanie, zapis, lista i sprawdzanie poprawności.
 
 Mapy to pliki .json w folderze "mapy" obok gry (w wersji .exe – obok plików .exe)
-albo we własnym folderze gracza Dokumenty/MiskiLL/mapy.
+albo we własnym folderze gracza Dokumenty/MiskiLL/mapy. Mapy pobrane z cudzych serwerów gra
+odkłada do Dokumenty/MiskiLL/mapy/pobrane – można potem postawić z nimi własny serwer (od 0.0.3.6).
 Tworzy się je w edytorze edytor_map.html (otwierany w przeglądarce, bez internetu).
 
-Format pliku:
+Format pliku (wersja 2, od 0.0.3.0):
 {
-  "format": "miski-ll-mapa", "version": 1,
+  "format": "miski-ll-mapa", "version": 2,
   "name": "Leśna Polana", "author": "Krzysztof Markowski",
   "width": 32, "height": 21,
-  "tiles":   ["#####...", ...],   # znak na kratkę, opis znaków w common.py
-  "heights": ["00000...", ...],   # poziom podłogi 0–6 na kratkę (opcjonalnie)
-  "floors":  ["ttttc...", ...]    # rodzaj podłogi: t = trawa, c = beton (opcjonalnie, domyślnie trawa)
+  "modes": ["dm", "ctf"],          # do jakich trybów gry nadaje się mapa (dm – zawsze)
+  "stories": [                     # piętra: najpierw parter, potem (opcjonalnie) piętro 1
+    {"tiles":   ["#####...", ...],   # znak na kratkę, opis znaków w common.py
+     "heights": ["00000...", ...],   # poziom podłogi 0–6 na kratkę
+     "floors":  ["ttttc...", ...]},  # rodzaj podłogi: t = trawa, c = beton, d = deski
+    {"tiles":   ["#####...", ...],   # piętro 1: '-' = pusto (brak stropu, otwór na schody)
+     "heights": [...], "floors": [...]},  # na piętrze podłoga: d = deski (domyślnie), c = beton
+    {...}                            # piętro 2 (opcjonalnie, od 0.0.3.1) – jak piętro 1, 3 m wyżej
+  ]
 }
+Wersja 1 (do 0.0.2.7) miała "tiles"/"heights"/"floors" na wierzchu – to sam parter; gra dalej ją wczytuje.
+Mapę w wersji nowszej niż gra odrzucamy z komunikatem „ta mapa jest z nowszej wersji gry”.
 """
 import glob
 import json
@@ -20,7 +29,7 @@ import os
 import sys
 import unicodedata
 
-from common import MAP, GameMap, find_path, mirror_rows, set_map
+from common import EMPTY_CHAR, MODE_CTF, WALL_CHARS, GameMap, map_bytes, map_hash, mirror_rows
 
 BUILTIN_NAME = "Leśna Polana"
 
@@ -55,6 +64,59 @@ def maps_dirs():
     return [maps_dir(), user_maps_dir()]
 
 
+DOWNLOADS = "pobrane"      # podfolder „Moich map” na mapy pobrane z serwerów
+
+
+def downloads_dir():
+    """Dokumenty/MiskiLL/mapy/pobrane – mapy, które gra dostała od cudzych serwerów."""
+    return os.path.join(user_maps_dir(), DOWNLOADS)
+
+
+MINE = "moje"              # przedrostek kluczy map z „Moich map” (Dokumenty/MiskiLL/mapy)
+
+
+def _same_dir(path, folder):
+    return os.path.normcase(os.path.dirname(os.path.abspath(path))) == os.path.normcase(os.path.abspath(folder))
+
+
+def is_downloaded(path):
+    return bool(path) and _same_dir(path, downloads_dir())
+
+
+def is_mine(path):
+    return bool(path) and _same_dir(path, user_maps_dir())
+
+
+def map_key(path):
+    """Jak zapamiętać mapę w ustawieniach serwera, razem z folderem – bo w różnych folderach
+    mogą być pliki o tej samej nazwie (np. przerobiona lesna_polana_32_21.json):
+    mapa dołączona do gry: „plik.json”, „Moje mapy”: „moje/plik.json”, pobrana: „pobrane/plik.json”."""
+    if not path:
+        return ""
+    name = os.path.basename(path)
+    if is_downloaded(path):
+        return f"{DOWNLOADS}/{name}"
+    if is_mine(path):
+        return f"{MINE}/{name}"
+    if _same_dir(path, maps_dir()):
+        return name
+    return os.path.abspath(path)                 # plik spoza folderów map (np. --mapa C:\\mapy\\x.json)
+
+
+def map_tag(path):
+    """Dopisek na liście map w serwerze."""
+    return " (pobrana)" if is_downloaded(path) else " (moja)" if is_mine(path) else ""
+
+
+def canonical_key(name):
+    """Klucz mapy z dowolnego zapisu (stary serwer.json z samą nazwą pliku, --mapa, nazwa mapy)
+    albo "" (mapa wbudowana) / None (nie ma takiej mapy)."""
+    if not name:
+        return ""
+    path = find_map(name)
+    return map_key(path) if path else None
+
+
 def slug(text):
     """'Miodowe Wzgórza' -> 'miodowe_wzgorza' (nazwa pliku bez polskich znaków)."""
     text = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
@@ -75,9 +137,9 @@ def save_file(game_map, path):
 
 
 def list_maps():
-    """[(ścieżka, nazwa mapy)] z obu folderów map, posortowane po nazwie pliku."""
+    """[(ścieżka, nazwa mapy)] z obu folderów map (posortowane po nazwie pliku), a na końcu mapy pobrane."""
     found = []
-    for folder in maps_dirs():
+    for folder in maps_dirs() + [downloads_dir()]:
         if not os.path.isdir(folder):
             continue
         for fn in sorted(os.listdir(folder)):
@@ -92,8 +154,18 @@ def list_maps():
 
 def find_map(name):
     """Szuka mapy po ścieżce, nazwie pliku (z .json lub bez) albo nazwie z pliku."""
+    name = name.replace("\\", "/")
+    for prefix, folder in ((MINE + "/", user_maps_dir()), (DOWNLOADS + "/", downloads_dir())):
+        if name.startswith(prefix):      # klucz z folderem: szukamy TYLKO w tym folderze
+            rest = name[len(prefix):]
+            for candidate in (rest, rest + ".json", slug(rest) + ".json"):
+                path = os.path.join(folder, candidate)
+                if os.path.isfile(path):
+                    return path
+            return None
     if os.path.isfile(name):
         return name
+    # sama nazwa pliku (tak zapisywał serwer do 0.0.3.6): najpierw folder gry, potem „Moje mapy”
     for folder in maps_dirs():
         for candidate in (name, name + ".json", slug(name) + ".json"):
             path = os.path.join(folder, candidate)
@@ -114,8 +186,10 @@ def problems(game_map, ctf=True):
     """Lista błędów, przez które na mapie nie da się grać (pusta = w porządku)."""
     errors = []
     m = game_map
-    count = {ch: sum(row.count(ch) for row in m.tiles) for ch in "BPbpS"}
+    count = {ch: sum(row.count(ch) for st in m.stories for row in st.tiles) for ch in "BPbpS"}
     if ctf:
+        if MODE_CTF not in m.modes:
+            errors.append("mapa nie jest oznaczona do trybu „przechwytywanie flagi” (zaznacz to w edytorze map)")
         for ch, team in (("B", "brunatnych"), ("P", "polarnych")):
             if count[ch] != 1:
                 errors.append(f"mapa musi mieć dokładnie jedną bazę z flagą misiów {team} (jest {count[ch]})")
@@ -127,21 +201,59 @@ def problems(game_map, ctf=True):
         errors.append("brak punktów odrodzenia")
     if errors:
         return errors
+    # punkty odrodzenia i bazy muszą stać tam, gdzie miś się mieści (nie w ścianie, nie pod za niskim stropem)
+    for x, y, z in m.cells("SbpBP"):
+        if z not in m.cell_surfaces(int(x), int(y)):
+            errors.append(f"punkt ({int(x)},{int(y)}, {story_name(m, z)}): miś się tu nie zmieści – za nisko pod stropem")
+    if errors:
+        return errors[:5]
     # osiągalność: z każdego punktu odrodzenia da się dojść do obu baz
-    old = GameMap(MAP.tiles, ["".join(map(str, r)) for r in MAP.levels], MAP.name, MAP.author,
-                  ["".join(r) for r in MAP.floors])
-    set_map(m)
-    try:
-        targets = m.cells("BP") if ctf else m.cells("Sbp")[:1]
-        for sx, sy in m.cells("Sbp"):
-            for tx, ty in targets:
-                if (int(sx), int(sy)) != (int(tx), int(ty)) and not find_path(sx, sy, tx, ty):
-                    errors.append(f"z punktu odrodzenia ({int(sx)},{int(sy)}) nie da się dojść do "
-                                  f"({int(tx)},{int(ty)}) – za wysoki stopień albo zamurowane przejście")
-                    break
-    finally:
-        set_map(old)
+    # (liczone na samym obiekcie mapy – nic nie podmieniamy, serwer może w tym czasie grać)
+    targets = m.cells("BP") if ctf else m.cells("Sbp")[:1]
+    for sx, sy, sz in m.cells("Sbp"):
+        for tx, ty, tz in targets:
+            if ((int(sx), int(sy)) != (int(tx), int(ty)) or sz != tz) and not m.find_path(sx, sy, tx, ty, sz, tz):
+                errors.append(f"z punktu odrodzenia ({int(sx)},{int(sy)}) nie da się dojść do "
+                              f"({int(tx)},{int(ty)}) – za wysoki stopień, brak schodów albo zamurowane przejście")
+                break
     return errors[:5]
+
+
+STORY_NAMES = ["parter", "piętro 1", "piętro 2"]
+
+
+def story_name(game_map, z):
+    """Nazwa piętra, na którym leży podłoga na wysokości z."""
+    k = max(i for i, st in enumerate(game_map.stories) if st.base <= z + 0.01)
+    return STORY_NAMES[k]
+
+
+def warnings(game_map):
+    """Uwagi, które nie przeszkadzają w grze, ale pewnie są pomyłką (pokazuje je edytor i okno serwera)."""
+    m = game_map
+    out = []
+    if not m.has_upper:
+        return out
+    for k in range(1, len(m.stories)):
+        below, upper = m.stories[k - 1], m.stories[k]
+        low = [(x, y) for y in range(m.height) for x in range(m.width)
+               if upper.cell(x, y) != EMPTY_CHAR and below.cell(x, y) not in WALL_CHARS + EMPTY_CHAR
+               and not any(below.base - 0.01 <= s < upper.base - 0.5 for s in m.cell_surfaces(x, y))]
+        if low:
+            out.append(f"{STORY_NAMES[k - 1]}: {len(low)} kratek jest za nisko pod stropem (miś się nie zmieści), "
+                       f"np. ({low[0][0]},{low[0][1]}) – obniż tam podłogę do poziomu 2 albo usuń strop nad nią")
+    starts = m.cells("Sbp")
+    reach = m.reachable(starts[0]) if starts else set()
+    for k in range(1, len(m.stories)):
+        upper = m.stories[k]
+        floors = [(x, y) for y in range(m.height) for x in range(m.width)
+                  if upper.cell(x, y) not in WALL_CHARS + EMPTY_CHAR]
+        if floors and starts:
+            lost = [(x, y) for x, y in floors if (x, y, upper.surface(x, y)) not in reach]
+            if lost:
+                out.append(f"{STORY_NAMES[k]}: na {len(lost)} kratek nie da się wejść (brak schodów z niższego "
+                           f"piętra), np. ({lost[0][0]},{lost[0][1]})")
+    return out
 
 
 def build_editor(examples):
@@ -156,6 +268,122 @@ def build_editor(examples):
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
     return out
+
+
+# --- Schowek map pobranych z serwerów ------------------------------------
+# Klient trzyma tu mapy, które przysłał mu serwer: %APPDATA%\MiskiLL\mapy_pobrane\<skrót>.json
+# (na Linuksie ~/.config/miskill/mapy_pobrane). Nazwa pliku to skrót SHA-256 zawartości,
+# więc poprawiona w edytorze mapa o tej samej nazwie jest dla gry inną mapą i zostanie pobrana.
+CACHE_KEEP = 100           # tyle ostatnio używanych map zostaje w schowku
+
+
+def cache_dir():
+    import settings
+    return os.path.join(settings.settings_dir(), "mapy_pobrane")
+
+
+def _cache_path(sha):
+    return os.path.join(cache_dir(), sha + ".json")
+
+
+def cached_map(sha):
+    """Mapa o danym skrócie, jeśli gra już ją ma: ze schowka albo z folderów map
+    (mapy dołączone do gry, „Moje mapy”, mapa wbudowana). Zwraca GameMap albo None."""
+    if len(sha) != 64 or not all(c in "0123456789abcdef" for c in sha):
+        return None
+    try:
+        with open(_cache_path(sha), "rb") as f:
+            data = f.read()
+        if map_hash(data) == sha:
+            os.utime(_cache_path(sha))       # świeżo używana – nie wypadnie przy sprzątaniu
+            return GameMap.from_dict(json.loads(data.decode("utf-8")))
+    except (OSError, ValueError):
+        pass
+    candidates = [builtin_map()]
+    for path, _name in list_maps():
+        try:
+            candidates.append(load_file(path))
+        except (OSError, ValueError):
+            pass
+    for gm in candidates:
+        if map_hash(map_bytes(gm)) == sha:
+            return gm
+    return None
+
+
+def save_cached(sha, data):
+    """Zapisuje pobraną mapę (bajty JSON sprawdzone skrótem) i sprząta najstarsze."""
+    folder = cache_dir()
+    try:
+        os.makedirs(folder, exist_ok=True)
+        tmp = _cache_path(sha) + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, _cache_path(sha))
+        files = sorted((os.path.getmtime(os.path.join(folder, fn)), fn)
+                       for fn in os.listdir(folder) if fn.endswith(".json"))
+        for _mtime, fn in files[:-CACHE_KEEP]:
+            os.remove(os.path.join(folder, fn))
+    except OSError as exc:
+        print(f"Nie udało się zapisać mapy w schowku: {exc}", flush=True)
+
+
+# --- Rozpowszechnianie map pobranych z serwerów --------------------------
+def share_download(game_map):
+    """Kopia pobranej mapy w „Moich mapach\\pobrane”, żeby dało się z nią postawić własny serwer.
+
+    Plik nazywa się jak mapa (slug), więc nowsza wersja tej samej mapy (autor ją poprawił)
+    zastępuje starszą. Mapy, które już są w folderach gry albo „Moich mapach”, nie są kopiowane.
+    Zwraca ścieżkę zapisanego pliku albo None."""
+    sha = map_hash(map_bytes(game_map))
+    for folder in maps_dirs():
+        if not os.path.isdir(folder):
+            continue
+        for fn in os.listdir(folder):
+            if fn.lower().endswith(".json"):
+                try:
+                    if map_hash(map_bytes(load_file(os.path.join(folder, fn)))) == sha:
+                        return None              # tę mapę gracz już ma
+                except (OSError, ValueError):
+                    pass
+    if map_hash(map_bytes(builtin_map())) == sha:
+        return None
+    path = os.path.join(downloads_dir(), slug(game_map.name) + ".json")
+    try:
+        if os.path.isfile(path) and map_hash(map_bytes(load_file(path))) == sha:
+            return path                          # ta wersja już tam jest
+    except (OSError, ValueError):
+        pass                                     # zepsuty plik – nadpiszemy go
+    try:
+        tmp = path + ".tmp"
+        save_file(game_map, tmp)
+        os.replace(tmp, path)
+    except OSError as exc:
+        print(f"Nie udało się zapisać pobranej mapy w {downloads_dir()}: {exc}", flush=True)
+        return None
+    print(f"Pobrana mapa „{game_map.name}” zapisana w: {path}", flush=True)
+    return path
+
+
+def share_old_downloads():
+    """Jednorazowo (0.0.3.6): mapy pobrane wcześniej – leżące tylko w schowku – trafiają do
+    „Moich map\\pobrane”. Znacznik w schowku pilnuje, żeby usunięte przez gracza nie wracały."""
+    folder = cache_dir()
+    marker = os.path.join(folder, ".udostepnione")
+    if not os.path.isdir(folder) or os.path.exists(marker):
+        return
+    files = sorted((os.path.getmtime(os.path.join(folder, fn)), fn)
+                   for fn in os.listdir(folder) if fn.endswith(".json"))
+    for _mtime, fn in files:                     # od najstarszej: najnowsza wersja mapy wygrywa
+        try:
+            share_download(load_file(os.path.join(folder, fn)))
+        except (OSError, ValueError):
+            pass
+    try:
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write("Mapy z tego schowka skopiowano do Dokumenty/MiskiLL/mapy/pobrane (0.0.3.6).\n")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

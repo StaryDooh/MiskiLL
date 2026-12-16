@@ -8,16 +8,14 @@ jego drużyny. W trybie każdy na każdego łazi po mapie. Zawsze strzela do
 widocznych przeciwników (z lekkim rozrzutem, żeby dało się z nim wygrać).
 """
 import argparse
+import json
 import math
 import random
 import socket
 import threading
 import time
 
-from common import (
-    FLAG_BASES, GAME_PORT, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION,
-    GameMap, cast_ray, decode, encode, find_path, ground_height, move_with_collision, set_map,
-)
+from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, GameMap, MapDownload, clock, decode, encode
 
 BOT_NAMES = ["Bot-Gumiś", "Bot-Kudłacz", "Bot-Pluszak", "Bot-Mruczek", "Bot-Łapa", "Bot-Futrzak",
              "Bot-Miodek", "Bot-Pazur"]
@@ -31,10 +29,13 @@ class Bot:
         self.name = name
         self.aggressive = aggressive
         self.my_id, self.spawn_id, self.alive, self.team = None, -1, False, 0
-        self.x = self.y = self.a = 0.0
+        self.x = self.y = self.a = self.z = 0.0
         self.shot_seq, self.next_shot, self.wander_until = 0, 0.0, 0.0
         self.players, self.flags, self.mode = [], [], ""
         self.path, self.path_goal, self.next_plan = [], None, 0.0
+        self.map = None            # GameMap serwera (pobrana w kawałkach przed wejściem do gry)
+        self.map_sha = ""
+        self.download = None
 
     def receive(self):
         try:
@@ -42,9 +43,17 @@ class Bot:
                 data, _ = self.sock.recvfrom(65536)
                 msg = decode(data) or {}
                 if msg.get("t") == "welcome":
-                    self.my_id = msg["id"]
-                    if msg.get("map"):
-                        set_map(GameMap.from_dict(msg["map"]))   # wspólna mapa dla wszystkich wątków-botów
+                    if self.map is not None and msg.get("map") == self.map_sha:
+                        self.my_id = msg["id"]
+                elif msg.get("t") == "map":
+                    if self.download is None or self.download.sha != msg.get("sha"):
+                        self.download = MapDownload(msg)
+                elif msg.get("t") == "mapcz" and self.download is not None:
+                    if self.download.add(msg):
+                        raw = self.download.result()
+                        if raw is not None:                     # każdy bot ma własny obiekt mapy
+                            self.map = GameMap.from_dict(json.loads(raw.decode("utf-8")))
+                            self.map_sha, self.download = self.download.sha, None
                 elif msg.get("t") == "state":
                     self.players = msg.get("p", [])
                     self.flags = msg.get("fl", [])
@@ -54,6 +63,7 @@ class Bot:
                             self.alive, self.team = pl["al"], pl.get("tm", 0)
                             if pl["sp"] != self.spawn_id:
                                 self.spawn_id, self.x, self.y, self.a = pl["sp"], pl["x"], pl["y"], pl["a"]
+                                self.z = pl.get("z", 0.0)
                                 self.path = []
         except (socket.timeout, BlockingIOError, ConnectionResetError):
             pass
@@ -68,10 +78,10 @@ class Bot:
             return None
         own, enemy = flags[self.team], flags[1 - self.team]
         if enemy["c"] == self.my_id:
-            return FLAG_BASES[self.team]                 # niosę flagę – do domu
+            return self.map.flag_bases[self.team]                 # niosę flagę – do domu
         if own["st"] != "base":
-            return own["x"], own["y"]                    # ratuj własną flagę
-        return enemy["x"], enemy["y"]                    # leć po flagę wroga
+            return own["x"], own["y"], own.get("z", 0.0)        # ratuj własną flagę
+        return enemy["x"], enemy["y"], enemy.get("z", 0.0)      # leć po flagę wroga
 
     def step(self, dt, now):
         target = None
@@ -80,12 +90,15 @@ class Bot:
                 continue
             d = math.hypot(pl["x"] - self.x, pl["y"] - self.y)
             ang = math.atan2(pl["y"] - self.y, pl["x"] - self.x)
-            if d < 14 and cast_ray(self.x, self.y, ang)[0] > d and (target is None or d < target[0]):
+            eye = self.z + EYE_HEIGHT
+            pitch = math.atan2(pl.get("z", 0.0) + 0.8 - eye, max(d, 0.01))
+            if d < 14 and self.map.trace_shot(self.x, self.y, eye, ang, pitch, d + 1) > d - 0.35 \
+                    and (target is None or d < target[0]):
                 target = (d, ang)
         goal = self.ctf_goal() if self.mode == MODE_CTF else None
         if goal:
             if now >= self.next_plan or not self.path:
-                self.path = find_path(self.x, self.y, *goal)
+                self.path = self.map.find_path(self.x, self.y, goal[0], goal[1], self.z, goal[2])
                 self.next_plan = now + 0.5
             while self.path and math.hypot(self.path[0][0] - self.x, self.path[0][1] - self.y) < 0.15:
                 self.path.pop(0)
@@ -106,26 +119,32 @@ class Bot:
             self.a = move_ang
         if move_ang is not None:
             step = MOVE_SPEED * (0.8 if goal else 0.6) * dt
-            nx, ny = move_with_collision(self.x, self.y, math.cos(move_ang) * step, math.sin(move_ang) * step,
-                                         ground_height(self.x, self.y))
+            nx, ny = self.map.move_with_collision(self.x, self.y, math.cos(move_ang) * step,
+                                                  math.sin(move_ang) * step, self.z)
             if not goal and abs(nx - self.x) + abs(ny - self.y) < step * 0.3:
                 self.a += random.uniform(1.0, 2.5)        # ściana – skręć
             self.x, self.y = nx, ny
+            self.z = self.map.ground_height(self.x, self.y, self.z)
 
     def run(self, stop):
-        last = time.time()
+        last = clock()
         while not stop.is_set():
-            now = time.time()
+            now = clock()
             dt, last = min(now - last, 0.1), now
-            if self.my_id is None:
-                self.sock.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name}), self.srv)
+            if self.download is not None:
+                request = self.download.request(now)
+                if request:
+                    self.sock.sendto(encode(request), self.srv)
+            elif self.my_id is None:
+                self.sock.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
+                                         "map": self.map_sha}), self.srv)
             self.receive()
             if self.my_id is None:
-                time.sleep(0.3)
+                time.sleep(0.05 if self.download is not None else 0.3)
                 continue
             if self.alive:
                 self.step(dt, now)
-            self.sock.sendto(encode({"t": "input", "x": round(self.x, 3), "y": round(self.y, 3), "z": round(ground_height(self.x, self.y), 3),
+            self.sock.sendto(encode({"t": "input", "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                                      "a": round(self.a, 3), "p": 0.0, "sp": self.spawn_id,
                                      "shot": self.shot_seq}), self.srv)
             time.sleep(1 / 30)

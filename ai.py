@@ -18,10 +18,7 @@ misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 traf
 import math
 import random
 
-from common import (
-    BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, HIT_RADIUS, MAP, MOVE_SPEED, WALL_CHARS, find_path,
-    ground_height, keep_apart, move_with_collision, trace_shot,
-)
+from common import BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, HIT_RADIUS, MOVE_SPEED, STORY_HEIGHT, keep_apart
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
              "Gawron", "Bury", "Śnieżek", "Kłapouch"]
@@ -53,8 +50,9 @@ def clamp_level(value):
 
 
 class BotBrain:
-    def __init__(self, player):
+    def __init__(self, player, game_map):
         self.p = player
+        self.map = game_map        # mapa serwera, na którym gra bot
         self.path = []
         self.next_plan = 0.0
         self.next_shot = 0.0
@@ -65,7 +63,8 @@ class BotBrain:
         self.strafe_dir = random.choice((-1, 1))
         self.strafe_until = 0.0
         self.radial = 0.0          # w walce: + podchodzi, - cofa się
-        self.hunt = None           # (x, y, do_kiedy) – ostatnie miejsce, gdzie widział cel
+        self.hunt = None           # (x, y, z, do_kiedy) – ostatnie miejsce, gdzie widział cel
+        self.cells = None          # podłogi, po których bot może wędrować (x, y, z)
 
     def reset(self):
         """Po odrodzeniu: zapomnij drogę i cel."""
@@ -87,7 +86,7 @@ class BotBrain:
             ang = math.atan2(other.y - me.y, other.x - me.x)
             eye = me.z + EYE_HEIGHT
             pitch = math.atan2(other.z + BEAR_HEIGHT * 0.55 - eye, max(d, 0.01))   # celuj w brzuszek
-            if trace_shot(me.x, me.y, eye, ang, pitch, d + 1) > d - 0.35 and (best is None or d < best[0]):
+            if self.map.trace_shot(me.x, me.y, eye, ang, pitch, d + 1) > d - 0.35 and (best is None or d < best[0]):
                 best = (d, ang, other, pitch)
         return best
 
@@ -95,26 +94,38 @@ class BotBrain:
         me = self.p
         own, enemy = server.flags[me.team], server.flags[1 - me.team]
         if enemy.carrier is me:
-            home = FLAG_BASES[me.team]
+            home = self.map.flag_bases[me.team]
             if own.state != "base" and math.hypot(home[0] - me.x, home[1] - me.y) < 3.0:
-                return own.x, own.y              # w domu, ale naszej flagi nie ma – idź ją odbić
+                return own.x, own.y, own.z       # w domu, ale naszej flagi nie ma – idź ją odbić
             return home                          # niosę flagę – do domu
         if own.state != "base":
-            return own.x, own.y                  # ratuj własną flagę
-        return enemy.x, enemy.y                  # leć po flagę wroga
+            return own.x, own.y, own.z           # ratuj własną flagę
+        return enemy.x, enemy.y, enemy.z         # leć po flagę wroga
 
     def pick_roam_goal(self):
         """Losowe wolne miejsce na mapie, do którego da się dojść."""
         me = self.p
-        cells = [(x + 0.5, y + 0.5) for y in range(MAP.height) for x in range(MAP.width)
-                 if MAP.cell(x, y) not in WALL_CHARS]
+        m = self.map
+        if self.cells is None:               # wszystkie podłogi (parter i piętra) – liczone raz
+            self.cells = [(x + 0.5, y + 0.5, s) for y in range(m.height) for x in range(m.width)
+                          for s in m.cell_surfaces(x, y)]
+            # na mapie z piętrami: najpierw losujemy piętro (małe piętra też są odwiedzane), potem kratkę
+            by_story = {}
+            for c in self.cells:
+                by_story.setdefault(min(len(m.stories) - 1, int((c[2] + 0.01) // STORY_HEIGHT)), []).append(c)
+            self.story_cells = list(by_story.values())
+            self.story_weights = [math.sqrt(len(c)) for c in self.story_cells]
         for _ in range(6):
-            gx, gy = random.choice(cells)
-            if math.hypot(gx - me.x, gy - me.y) < 5:
+            if m.has_upper:
+                cells = random.choices(self.story_cells, self.story_weights)[0]
+                gx, gy, gz = random.choice(cells)
+            else:
+                gx, gy, gz = random.choice(self.cells)
+            if math.hypot(gx - me.x, gy - me.y) < 5 and (not m.has_upper or abs(gz - me.z) < 1.0):
                 continue
-            path = find_path(me.x, me.y, gx, gy)
+            path = m.find_path(me.x, me.y, gx, gy, me.z, gz)
             if path:
-                self.roam_goal, self.path = (gx, gy), path
+                self.roam_goal, self.path = (gx, gy, gz), path
                 return
         self.roam_goal, self.path = None, []
 
@@ -122,7 +133,7 @@ class BotBrain:
         """Kierunek ruchu po drodze do celu (przeliczanej co REPLAN_EVERY) albo None."""
         me = self.p
         if now >= self.next_plan or not self.path:
-            self.path = find_path(me.x, me.y, *goal)
+            self.path = self.map.find_path(me.x, me.y, goal[0], goal[1], me.z, goal[2])
             self.next_plan = now + REPLAN_EVERY
         while self.path and math.hypot(self.path[0][0] - me.x, self.path[0][1] - me.y) < 0.15:
             self.path.pop(0)
@@ -151,17 +162,18 @@ class BotBrain:
         me = self.p
         if seen:
             dist, ang, target, _ = seen
-            self.hunt = (target.x, target.y, now + HUNT_TIME)
+            self.hunt = (target.x, target.y, target.z, now + HUNT_TIME)
             self.roam_goal = None
             return self.combat_move(dist, ang, now)
-        if self.hunt and now < self.hunt[2]:
-            hx, hy = self.hunt[0], self.hunt[1]
-            if math.hypot(hx - me.x, hy - me.y) > 0.6:
-                move = self.follow_path((hx, hy), now)
+        if self.hunt and now < self.hunt[3]:
+            hx, hy, hz = self.hunt[:3]
+            if math.hypot(hx - me.x, hy - me.y) > 0.6 or self.map.has_upper and abs(hz - me.z) > 1.0:
+                move = self.follow_path((hx, hy, hz), now)
                 if move is not None:
                     return move
             self.hunt = None
-        if self.roam_goal is None or math.hypot(self.roam_goal[0] - me.x, self.roam_goal[1] - me.y) < 0.6:
+        if self.roam_goal is None or (math.hypot(self.roam_goal[0] - me.x, self.roam_goal[1] - me.y) < 0.6
+                                      and (not self.map.has_upper or abs(self.roam_goal[2] - me.z) < 1.0)):
             self.pick_roam_goal()
         if self.roam_goal is None:
             if now >= self.wander_until:
@@ -185,7 +197,7 @@ class BotBrain:
             move_ang = self.dm_move(seen, now)
         if move_ang is not None:
             step = MOVE_SPEED * (0.8 if goal or not seen else 0.75) * dt
-            nx, ny = move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
+            nx, ny = self.map.move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
             if not goal and abs(nx - me.x) + abs(ny - me.y) < step * 0.3:
                 if seen:                          # w walce ściana z boku – biegnij w drugą stronę
                     self.strafe_dir = -self.strafe_dir
@@ -198,9 +210,9 @@ class BotBrain:
             humans = [(o.x, o.y, o.z) for o in server.players.values() if o is not me and o.alive and not o.is_bot]
             px, py = keep_apart(nx, ny, me.z, humans)
             if (px, py) != (nx, ny):
-                nx, ny = move_with_collision(nx, ny, px - nx, py - ny, me.z)
+                nx, ny = self.map.move_with_collision(nx, ny, px - nx, py - ny, me.z)
             me.x, me.y = nx, ny
-        me.z = ground_height(me.x, me.y)          # boty nie skaczą; ze stopni schodzą od razu
+        me.z = self.map.ground_height(me.x, me.y, me.z)    # boty nie skaczą; ze stopni i z piętra schodzą od razu
 
         # celowanie i strzał
         if seen:

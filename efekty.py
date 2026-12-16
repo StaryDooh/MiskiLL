@@ -209,7 +209,7 @@ class ShotEffects:
         self.pieces = []
         # on_burst(pozycja, tag) – wołane, gdy kulka doleci i się rozpada (np. dźwięk „plask”)
         self.on_burst = on_burst
-        # floor_height(x_mapy, y_mapy) -> wysokość podłogi; kawałki odbijają się od niej
+        # floor_height(x_mapy, y_mapy, wysokość) -> podłoga pod tym punktem; kawałki odbijają się od niej
         self.floor_height = floor_height
 
     def shoot(self, start, end, burst=True, rgb=None, tag=None):
@@ -248,7 +248,7 @@ class ShotEffects:
             piece.velocity.y -= PIECE_GRAVITY * dt
             pos = piece.entity.position + piece.velocity * dt
             if self.floor_height is not None:
-                floor = self.floor_height(pos.x, pos.z) + piece.size * 0.5
+                floor = self.floor_height(pos.x, pos.z, pos.y) + piece.size * 0.5
                 if pos.y < floor and piece.velocity.y < 0:
                     pos.y = floor
                     piece.velocity = Vec3(piece.velocity.x * 0.6, -piece.velocity.y * 0.35, piece.velocity.z * 0.6)
@@ -326,13 +326,15 @@ class Bees:
     """Małe pszczółki, które od czasu do czasu wylatują z plastra miodu, krążą chwilę przed nim
     i wracają. Tylko grafika (nie wpływają na grę). Wywołuj update(dt, pozycja_gracza) w każdej klatce.
 
-    homes – lista (x, y, nx, ny): środek ściany z plastrem miodu i kierunek na zewnątrz (współrzędne mapy).
-    is_open(x, y) – czy w tym punkcie mapy jest wolne miejsce (nie ściana).
-    floor_height(x, y) – wysokość podłogi; top – najwyższa wysokość lotu.
+    homes – lista (x, y, nx, ny, z, sufit): środek ściany z plastrem miodu, kierunek na zewnątrz
+    (współrzędne mapy), wysokość podłogi przed plastrem i najwyższa wysokość lotu (strop piętra albo niebo).
+    is_open(x, y, z) – czy w tym punkcie jest wolne miejsce (nie ściana, nie strop).
+    floor_height(x, y, z) – podłoga pod punktem; top – najwyższa wysokość lotu w ogóle.
     """
 
     def __init__(self, homes, is_open, floor_height, top):
-        self.homes = [dict(x=h[0], y=h[1], nx=h[2], ny=h[3], next=random.uniform(1.0, 12.0)) for h in homes]
+        self.homes = [dict(x=h[0], y=h[1], nx=h[2], ny=h[3], z=h[4], top=min(h[5], top),
+                           next=random.uniform(1.0, 12.0)) for h in homes]
         self.is_open = is_open
         self.floor_height = floor_height
         self.top = top
@@ -364,20 +366,20 @@ class Bees:
         for _ in range(6):
             out, side = random.uniform(0.3, 1.6), random.uniform(-1.0, 1.0)
             x, y = h["x"] + h["nx"] * out + tx * side, h["y"] + h["ny"] * out + ty * side
-            if self.is_open(x, y):
+            if self.is_open(x, y, h["z"] + 1.0):
                 break
         else:
             x, y = h["x"] + h["nx"] * 0.4, h["y"] + h["ny"] * 0.4
-        floor = self.floor_height(x, y)
-        z = min(self.top - 0.3, floor + random.uniform(0.5, 2.4))
+        floor = self.floor_height(x, y, h["z"] + 0.5)
+        z = min(h["top"] - 0.3, floor + random.uniform(0.5, 2.4))
         bee.target = Vec3(x, z, y)
         bee.retarget = random.uniform(0.6, 1.4)
 
     def _spawn(self, home):
         bee = self.pool.pop() if self.pool else self._make()
         bee.home = home
-        floor = self.floor_height(home["x"] + home["nx"] * 0.3, home["y"] + home["ny"] * 0.3)
-        bee.pos = Vec3(home["x"], min(self.top - 0.3, floor + random.uniform(0.6, 2.2)), home["y"])
+        floor = self.floor_height(home["x"] + home["nx"] * 0.3, home["y"] + home["ny"] * 0.3, home["z"] + 0.5)
+        bee.pos = Vec3(home["x"], min(home["top"] - 0.3, floor + random.uniform(0.6, 2.2)), home["y"])
         bee.age, bee.life, bee.phase = 0.0, random.uniform(5.0, 10.0), random.uniform(0, 6.3)
         bee.entity.position = bee.pos
         bee.entity.enabled = True

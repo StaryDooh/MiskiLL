@@ -3,7 +3,7 @@
 ;  Autor: Krzysztof Markowski
 ;
 ;  Budowanie: Buduj_Instalator.bat (buduje .exe w trybie katalogu, potem ten plik).
-;  Ręcznie:   ISCC.exe /DAppVersion=0.0.2.2 MiskiLL.iss
+;  Ręcznie:   ISCC.exe /DAppVersion=0.0.3.8 MiskiLL.iss
 ;
 ;  AKTUALIZACJE: AppId poniżej NIGDY się nie zmienia. Dzięki temu nowszy
 ;  instalator rozpozna zainstalowaną grę, zainstaluje się w tym samym
@@ -12,7 +12,7 @@
 ; =====================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.0.2.2"
+  #define AppVersion "0.0.3.8"
 #endif
 #define AppName      "Miśki LL"
 #define AppPublisher "Krzysztof Markowski"

@@ -17,6 +17,7 @@ DEFAULTS = {
     "sens_scale": 2,         # skala czułości: 1 = do 0.0.0.7 (0,1°/px), 2 = od 0.0.0.8 (0,03°/px)
     "fov": 100,              # pole widzenia w stopniach (w poziomie); do 0.0.1.2 na sztywno 90
     "resolution": "",        # "" = natywna rozdzielczość monitora, albo np. "1920x1080"
+    "last_server": "",       # ostatnio wybrany serwer z listy w menu: "nazwa-komputera:port" (od 0.0.3.4)
 }
 FOV_MIN, FOV_MAX = 70, 120
 NAME_LIMIT = 16
@@ -69,6 +70,7 @@ def normalize(data):
         out["fov"] = DEFAULTS["fov"]
     if parse_resolution(out["resolution"]) is None:
         out["resolution"] = ""
+    out["last_server"] = str(out["last_server"] or "")[:64]
     return out
 
 

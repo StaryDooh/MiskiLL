@@ -58,12 +58,17 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    serwera i potwierdź "Tak". Ten gracz od razu wyleci z gry
    i zobaczy napis: "Widzę Cię!!! Zmień nazwę użytkownika!".
    Wróci dopiero pod inną nazwą (wpisze ją w menu Esc).
-   Wielkie/małe litery i spacje nie pomogą go obejść.
+   Nie pomogą go obejść: wielkie/małe litery, spacje, kropki,
+   cyfry ani podobne litery z innych alfabetów.
+   Dwa misie nie mogą mieć tej samej nazwy - drugi dostanie numer
+   (np. "Miś 2"). Nazwy "Bot-..." mają tylko boty.
    Przycisk "Zablokowane nicki" pokazuje listę - tam możesz
    nick ODBLOKOWAĆ albo dopisać nowy ręcznie.
    Lista zostaje zapamiętana na następny raz.
 6. NIE ZAMYKAJ okna serwera! Zamknięcie okna = koniec gry dla
    wszystkich. Możesz je zminimalizować.
+   Kliknąłeś "Serwer gry" drugi raz? Nic się nie stanie - pokaże się
+   napis "Serwer już działa" i wróci okno serwera, który już działa.
 
 Jeśli Windows zapyta o zgodę w zaporze - kliknij "Zezwól"
 (zaznacz "Sieci prywatne").
@@ -75,6 +80,9 @@ KROK 2. WŁĄCZ GRĘ (na każdym komputerze)
 1. Menu Start -> Miśki LL -> "Miśki LL" (albo ikona na pulpicie).
 2. Gra przez ok. 3 sekundy SAMA SZUKA serwera w sieci.
    Nic nie musisz wpisywać.
+   Jest kilka serwerów? Naciśnij Esc - na dole menu jest lista
+   "Serwery w sieci". Kliknij serwer, na którym chcesz grać.
+   Gra zapamięta wybór. Serwer na czerwono ma inną wersję gry.
 3. Za pierwszym razem otworzy się menu: wpisz imię swojego misia
    i zamknij menu klawiszem Esc. Imię zostanie zapamiętane.
 4. Kliknij myszką w okno gry - od teraz myszka obraca misia.
@@ -92,7 +100,7 @@ STEROWANIE
   Tab ............... tabela wyników
   Esc ............... menu: imię, czułość myszy, pole widzenia,
                       rozdzielczość, odwrócenie osi,
-                      pełny ekran, wyjście z gry
+                      pełny ekran, serwery w sieci, wyjście z gry
   F11 ............... pełny ekran / okno
 
 Za szybko albo za wolno się obracasz? Esc -> "czułość myszy".
@@ -118,6 +126,24 @@ ZASADY (tryb "Zdobądź flagę")
 
 
 ---------------------------------------------------------------------
+MAPY Z PIĘTREM
+---------------------------------------------------------------------
+- Na niektórych mapach (np. "Miodowy Most") jest PIĘTRO.
+  Wchodzisz na nie po betonowych schodach.
+- Z piętra widać cały parter - strzelaj w dół! Z parteru możesz
+  strzelać w górę, ale podłoga piętra zatrzymuje kulki.
+- Z krawędzi piętra i przez dziury można zeskoczyć na dół.
+- Pod piętrem też da się chodzić - uważaj, kto stoi nad Tobą.
+- Na mapach "Miodowa Wieża" i "Podniesienie" jest jeszcze PIĘTRO 2 -
+  wejdziesz na nie
+  po schodach z piętra 1.
+- Własne mapy z piętrami zrobisz w Edytorze map: zakładki "Piętro 1"
+  i "Piętro 2" (albo klawisz P). Schody na górę maluj piętro niżej
+  narzędziem "Wysokość": 1, 2, 3, 4, 5, 6 - poziom 6 to wysokość
+  następnego piętra.
+
+
+---------------------------------------------------------------------
 GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
 ---------------------------------------------------------------------
 1. Czy okno serwera jest włączone na drugim komputerze?
@@ -139,6 +165,9 @@ GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
       "C:\Program Files\Miśki LL\MiskiLL.exe" --host 192.168.1.15
    c) Kliknij OK i uruchom grę tą ikoną.
    Gdy adres serwera się zmieni, popraw go albo usuń dopisek.
+   Zamiast numeru można wpisać nazwę komputera z serwerem,
+   np. --host pokoj-tata. Gdy gra napisze "Nie mogę znaleźć
+   komputera", sprawdź tę nazwę albo wpisz numer z okna serwera.
 
 
 ---------------------------------------------------------------------
@@ -150,8 +179,18 @@ WŁASNE MAPY
 3. Kliknij "Zapisz mapę" i zapisz plik w folderze "Moje mapy"
    (Menu Start -> Miśki LL -> "Moje mapy").
 4. W oknie serwera wybierz swoją mapę z listy i kliknij [Restart].
+   Twoje mapy mają na liście dopisek "(moja)".
 Mapa jest potrzebna TYLKO na komputerze z serwerem - gracze dostaną
-ją automatycznie.
+ją automatycznie. Gra pobiera mapę tylko za pierwszym razem (na dole
+ekranu widać wtedy zielony pasek "Trwa pobieranie nowej mapy..."),
+a potem pamięta ją w folderze:
+   %APPDATA%\MiskiLL\mapy_pobrane
+Gdy poprawisz mapę w edytorze, gracze sami pobiorą nową wersję.
+
+Mapa od kolegi? Gdy zagrasz na cudzym serwerze na nowej mapie,
+gra zapisze ją też w "Moich mapach", w folderze "pobrane".
+Wtedy możesz postawić z nią WŁASNY serwer: w oknie serwera wybierz
+mapę z dopiskiem "(pobrana)" i kliknij [Restart].
 
 
 ---------------------------------------------------------------------

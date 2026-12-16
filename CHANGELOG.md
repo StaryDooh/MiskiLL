@@ -10,6 +10,258 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.3.8] - 2026-12-16
+
+### Dodano
+- **Trzy nowe mapy** od autora gry: „Biegajnik 64-64”, „Miodowe pola 50-40” (obie w formacie 1 – sam parter)
+  i „Podniesienie 32-21” (parter, piętro 1 i piętro 2). Sprawdzone w obu trybach: wczytują się, boty grają,
+  zdobywają flagi i chodzą po wszystkich piętrach. Są też przykładami w edytorze map.
+- **Nicki bez powtórzeń.** Gdy ktoś już gra pod tym nickiem (albo prawie takim samym), serwer dopisuje numer:
+  „Miś”, „Miś 2”, „Miś 3”. Zdarzenie w grze mówi, pod jakim nickiem gracz wszedł.
+- **„Bot-” tylko dla botów.** Człowiek, który nazwie się „Bot-Panda”, gra jako „Panda”.
+- **Komendy w konsoli serwera** (`--konsola`): `lista`, `zablokuj <nr albo nick>`, `odblokuj <nick>`,
+  `zablokowane`, `pomoc`.
+
+### Zmieniono
+- **Blokada nicków trudniejsza do obejścia** (problem 13). Nie pomagają już: kropki i inne znaki, liczba na końcu,
+  pominięte ogonki, powtórzone litery („Złyyy”), cyfry udające litery („Z1y M1ś”) ani litery z cyrylicy i greki
+  wyglądające jak łacińskie. Zablokowanie nicku wyrzuca tylko gracza z dokładnie tym nickiem;
+  podobne nicki nie wejdą już do gry.
+- Pierwsze uruchomienie serwera startuje na „Leśnej Polanie 32-21” (lista map jest alfabetyczna,
+  więc „mapą nr 1” zostałby teraz duży „Biegajnik”).
+- Protokół bez zmian (**wersja 7**).
+
+## [0.0.3.7] - 2026-12-16
+
+### Zmieniono
+- **Mapy o tej samej nazwie pliku już się nie mylą** (problem 14). Serwer zapamiętuje mapę razem
+  z folderem: `plik.json` (mapy dołączone do gry), `moje/plik.json` („Moje mapy”), `pobrane/plik.json`
+  (mapy pobrane z innych serwerów). Wcześniej przerobiona `lesna_polana_32_21.json` w „Moich mapach”
+  była na liście, ale serwer i tak wczytywał tę z folderu gry.
+- Na liście map w oknie serwera (i w trybie konsoli) mapy z „Moich map” mają dopisek **„(moja)”**,
+  a pobrane – **„(pobrana)”**.
+- `--mapa` rozumie te przedrostki (`--mapa moje/lesna_polana_32_21`). Stare ustawienia serwera
+  (sama nazwa pliku) działają jak dawniej i są przy następnym zapisie zamieniane na nowy zapis.
+- Naprawiono (z 0.0.3.6): po ponownym uruchomieniu serwera wybrana mapa „(pobrana)” zamieniała się na mapę nr 1.
+- Protokół bez zmian (**wersja 7**).
+
+## [0.0.3.6] - 2026-12-16
+
+### Dodano
+- **Rozpowszechnianie map.** Mapa pobrana z cudzego serwera jest zapisywana także w
+  `Dokumenty\MiskiLL\mapy\pobrane` (folder „Moje mapy”, podfolder „pobrane”). Okno serwera pokazuje ją
+  na liście map z dopiskiem **„(pobrana)”** – można od razu postawić z nią własny serwer, a gracze
+  pobiorą ją od niego. Tak fajna mapa „rozchodzi się” po wszystkich komputerach w domu.
+- Gdy autor poprawi mapę (ta sama nazwa), nowa wersja zastępuje starszą w folderze „pobrane”.
+  Mapy, które są już w folderze gry albo w „Moich mapach”, nie są kopiowane drugi raz.
+- Mapy pobrane wcześniej (do 0.0.3.5 leżały tylko w schowku `%APPDATA%\MiskiLL\mapy_pobrane`)
+  są kopiowane do „pobrane” raz, przy pierwszym otwarciu listy map w oknie serwera.
+  Mapę usuniętą z folderu „pobrane” gra skopiuje ponownie dopiero, gdy znowu pobierze ją z serwera.
+
+### Zmieniono
+- Ustawienia serwera zapamiętują pobraną mapę jako `pobrane/plik.json` – nie myli się z mapą
+  dołączoną do gry o tej samej nazwie pliku. Działa też `--mapa pobrane/plik.json`.
+- Protokół bez zmian (**wersja 7**).
+
+## [0.0.3.5] - 2026-12-16
+
+### Zmieniono
+- **Gra nie psuje się, gdy zmieni się godzina na komputerze** (problem 12). Serwer, boty i gra odmierzają
+  czas zegarem, który zawsze idzie równo do przodu (`common.clock` = `time.perf_counter`), a nie godziną
+  systemową (`time.time()`). Wcześniej, gdy Windows zsynchronizował zegar albo ktoś go przestawił,
+  misie mogły nie wracać do gry (zegar cofnięty), flagi i odrodzenia działały naraz (zegar do przodu),
+  a gra mogła uznać, że serwer milczy. Godzina w dzienniku serwera zostaje prawdziwa.
+- Naprawiono (z 0.0.3.4): serwer na tym samym komputerze był liczony jako „inny serwer w sieci”,
+  gdy gra łączyła się przez 127.0.0.1. Podpowiedź „Esc – inne serwery w sieci” jest teraz w drugiej
+  linijce, żeby nie zasłaniała wyniku drużyn.
+- Protokół bez zmian (**wersja 7**).
+
+## [0.0.3.4] - 2026-12-16
+
+### Dodano
+- **Lista serwerów w menu Esc** (problem 10). Gra słucha serwerów w sieci przez cały czas i pokazuje je
+  w menu: nazwa komputera, mapa, tryb i liczba misiów. Obecny serwer jest na zielono („Teraz:”).
+  Kliknięcie innego serwera przełącza grę na niego; wybór jest zapamiętywany (`last_server` w ustawieniach)
+  i przy następnym starcie gra łączy się z nim, jeśli jest w sieci.
+- Serwer w innej wersji gry jest na liście oznaczony na czerwono („wersja … – inna niż Twoja gra”) –
+  gra nie łączy się z nim sama i po kliknięciu wyjaśnia, że trzeba mieć tę samą wersję.
+- Gdy przy starcie nie ma żadnego serwera, gra szuka dalej i sama połączy się z pierwszym zgodnym,
+  który się pojawi (wcześniej trzeba było włączyć grę jeszcze raz).
+- Nowy plik `siec.py` (wyszukiwanie serwerów).
+
+### Zmieniono
+- Serwer rozgłasza się na **255.255.255.255 i na adres rozgłoszeniowy każdej karty sieciowej**
+  (np. 192.168.1.255). Na Windowsie z kilkoma kartami (VirtualBox, VPN, Hyper-V) gra „nie widziała” serwera,
+  bo 255.255.255.255 wychodził tylko jedną kartą. Lista kart odświeża się co 15 s.
+- Beacon serwera ma nowe pola: `pv` (wersja protokołu), `h` (nazwa komputera) i `id` (ten sam serwer
+  usłyszany przez dwie karty to jedna pozycja na liście). Starsze serwery (bez `pv`) gra rozpoznaje po numerze wersji.
+- Gra nie bierze już pierwszego usłyszanego serwera: zbiera wszystkie i wybiera ostatnio używany
+  albo pierwszy zgodny z jej wersją.
+- Protokół gry bez zmian (**wersja 7**) – gra 0.0.3.4 gra na serwerach 0.0.3.1–0.0.3.3 (widzi je na liście),
+  a starsze gry znajdują serwer 0.0.3.4 jak dawniej.
+
+## [0.0.3.3] - 2026-12-16
+
+### Zmieniono
+- **Zły pakiet od serwera nie wysypuje już gry** (problem 8). Gdy w wiadomości brakuje pola albo jest
+  w nim coś dziwnego (tekst zamiast liczby, „NaN”, nieznana drużyna, zły stan flagi…), gra pomija tylko
+  ten jeden pakiet i gra dalej – następny stan przychodzi za 1/30 sekundy. Wcześniej gra się zamykała.
+- Stan gry jest najpierw sprawdzany w całości, a dopiero potem używany, więc zły pakiet nie zostawia
+  „połowy” zmian (np. misia bez pozycji, który psułby każdą następną klatkę).
+- Gra wypisuje w konsoli kilka pierwszych pominiętych pakietów (potem co setny), żeby łatwo znaleźć przyczynę.
+- Uszkodzona mapa od serwera (dowolny błąd w pliku) daje komunikat „Serwer przysłał błędną mapę” zamiast błędu gry.
+- Protokół bez zmian (**wersja 7**) – gra 0.0.3.3 działa z serwerem 0.0.3.1 i 0.0.3.2.
+
+## [0.0.3.2] - 2026-12-16
+
+### Zmieniono
+- **Gra przyjmuje pakiety tylko od swojego serwera** (problem 7). Wcześniej dowolny komputer w sieci
+  mógł wysłać graczowi fałszywy stan gry, „restart” albo blokadę nicku („Widzę Cię!!!”). Teraz adres
+  serwera jest zamieniany na numer IP raz, przy starcie, a pakiety z innych adresów są pomijane.
+- Gdy w `--host` podano nazwę komputera (np. `--host pokoj-tata`), gra też ją zamienia na IP raz.
+  Jeśli takiego komputera nie ma w sieci, gra pisze „Nie mogę znaleźć komputera … – próbuję dalej...”
+  i próbuje ponownie co 3 sekundy.
+- Protokół bez zmian (**wersja 7**) – gra 0.0.3.2 działa z serwerem 0.0.3.1 i odwrotnie.
+
+## [0.0.3.1] - 2026-12-16
+
+### Dodano
+- **Piętro 2.** Mapa może mieć parter, piętro 1 i piętro 2 (każde 3 m wyżej). Na piętro 2 wchodzi się
+  schodami z piętra 1 (poziomy 1…6 na piętrze 1 – tak samo jak z parteru na piętro 1). Ruch, skoki pod
+  stropem, strzały przez dziury, boty i flagi działają na wszystkich trzech poziomach.
+- Edytor map: trzecia zakładka **„Piętro 2”** (klawisz `P` przełącza po kolei parter → piętro 1 → piętro 2).
+  Na piętrze 2 w pustych kratkach widać schody z piętra 1. Kreski na niższym piętrze pokazują strop wyższego.
+  Sprawdzanie mapy liczy osobno każde piętro (czy da się wejść, czy pod stropem miś się mieści).
+  Podgląd 3D pokazuje piętra do edytowanego włącznie albo wszystkie („pokaż wyższe piętra”).
+- Nowa mapa **„Miodowa Wieża 32-21”**: jak „Miodowy Most”, ale most jest schodami na piętro 2,
+  a po bokach szczytu są cztery „gniazda” na miodowych filarach – z nich widać bazy flag.
+- Boty na mapach z piętrami losują cel wędrówki najpierw po piętrach (mniejsze piętra też odwiedzają).
+
+### Zmieniono
+- Murek (ściana bez wyższego piętra nad sobą) działa też na piętrze 1: kończy się 1 m nad podłogą piętra 2.
+- Naprawiono: miś (albo bot) mógł przeskoczyć nad murkiem z wyższego poziomu i spaść do środka ściany.
+  Teraz murek blokuje ruch także z góry.
+- Format mapy dalej **2** (lista pięter może mieć 3 elementy). Gra 0.0.3.0 odrzuci mapę z piętrem 2
+  komunikatem „mapa ma 3 poziomy…”; mapy z 0.0.3.0 działają w 0.0.3.1 bez zmian.
+- Protokół: **wersja 7** – gra i serwer muszą być w wersji 0.0.3.1.
+- Na starych mapach (bez pięter) rozgrywka dalej identyczna co do bitu jak w 0.0.2.7.
+- `edytor_map.html` przebudowany dla tej wersji, wersja zapasowa w `MiskiLL.iss` = 0.0.3.1.
+
+## [0.0.3.0] - 2026-12-16
+
+### Dodano
+- **Mapy z parterem i piętrem 1.** Piętro leży na wysokości poziomu 6 parteru (3 m), więc schody z parteru
+  (poziomy 1, 2, … 6) prowadzą prosto na nie. Pod piętrem jest prawdziwa przestrzeń: pod mostem i pod balkonem
+  da się przejść, a dwa misie mogą stać jeden nad drugim.
+- Ruch, grawitacja i skoki na piętrach: podłoga pod misiem to najbliższa podłoga pod stopami (parter albo
+  piętro), z krawędzi piętra i przez dziury można spaść, a głowa zatrzymuje się na stropie (skok pod stropem).
+- Strzały w 3D z piętrami: kulka zatrzymuje się na stropie od dołu i od góry, a przelatuje przez otwory
+  (dziury, schody) i ponad murkami – z piętra można strzelać w dół, z parteru w górę.
+- Boty na piętrach: szukanie drogi po kratkach **i piętrach** (wchodzenie po schodach, zeskakiwanie),
+  wędrówka po parterze i po piętrze, pościg za celem na inne piętro, flagi na piętrze.
+- Ściana parteru, nad którą nie ma piętra, kończy się **murkiem 1 m nad podłogą piętra**: z góry widać cały
+  parter, a na murek nie da się wejść ani wskoczyć. Ściany postawione na piętrze idą do góry. Ściana parteru
+  pod piętrem kończy się pod stropem (wygląda jak filar).
+- **Edytor map: zakładki „Parter” i „Piętro 1”** (klawisz `P`). Każde piętro maluje się osobno; na piętrze
+  jest narzędzie „Pusto (dziura)”, a w pustych kratkach widać tylko schody z parteru (`↑` = górny stopień –
+  wejście na piętro). Na parterze kreski pokazują, gdzie nad głową jest strop. Podgląd 3D pokazuje piętro
+  (można je ukryć).
+- Edytor i serwer sprawdzają mapę z piętrem: czy z każdego startu da się dojść do flag także po schodach,
+  czy starty i flagi nie są pod za niskim stropem, czy na całe piętro da się wejść i czy pod stropem
+  miś się mieści (podłoga parteru najwyżej na poziomie 2).
+- **Tryby gry w pliku mapy** (`"modes"`): w edytorze zaznacza się, do jakich trybów nadaje się mapa
+  („każdy na każdego” zawsze, „przechwytywanie flagi” do wyboru). Serwer nie uruchomi trybu flagi na mapie,
+  która nie jest do niego oznaczona. Stare mapy dostają tryby same (z flagami B i P → także flaga).
+- Nowy rodzaj podłogi **deski** (na parterze i na piętrze; na piętrze domyślny).
+- Nowa mapa **„Miodowy Most 32-21”** – pierwsza z piętrem: schody przy obu bazach, platformy nad środkiem
+  mapy, most między nimi z podwyższeniem i filary z plastrów miodu.
+
+### Zmieniono
+- **Format mapy w wersji 2** (problem 4 z listy): `"version": 2`, lista pięter `"stories"` (parter, piętro 1)
+  i tryby `"modes"`. Gra, serwer i edytor **sprawdzają wersję**: mapa z formatu nowszego niż gra jest
+  odrzucana komunikatem „ta mapa jest z nowszej wersji gry – zaktualizuj Miśki LL”, zamiast wczytać ją po
+  cichu bez pięter. Mapy w formacie 1 (do 0.0.2.7) dalej się wczytują – jako sam parter. Edytor zapisuje
+  zawsze format 2. Starsze wersje gry nie wczytają mapy w formacie 2 (zgłoszą błąd zamiast ją spłaszczyć).
+- Punkty odrodzenia i bazy flag mają wysokość (`x, y, z`), flaga w stanie gry też (`"z"`); flagę podnosi
+  tylko miś z tego samego piętra.
+- Pszczółki latają też przy plastrach miodu na piętrze i nie wlatują w strop.
+- Rozgrywka na starych mapach się nie zmieniła: symulacja (serwer + 8 botów, 3 mapy, CTF i każdy na każdego,
+  120 s gry każda) daje co do bitu ten sam przebieg co w 0.0.2.7; ruch, podłoga, strzały i drogi sprawdzone
+  na 60 000 losowych próbach – identyczne.
+- Protokół: **wersja 6** (mapy w formacie 2, flagi z wysokością) – gra i serwer muszą być w wersji 0.0.3.0.
+- `edytor_map.html` przebudowany dla tej wersji, wersja zapasowa w `MiskiLL.iss` = 0.0.3.0.
+
+## [0.0.2.7] - 2026-12-16
+
+### Dodano
+- **Pasek postępu pobierania mapy** na dole ekranu z napisem „Trwa pobieranie nowej mapy... „nazwa” 42%”.
+  Widać go, gdy gra pobiera od serwera mapę, której jeszcze nie ma (pierwsze wejście albo [Restart]
+  z nową mapą); po pobraniu pełny pasek zostaje jeszcze na 0,8 s, żeby było widać, że się udało.
+
+### Zmieniono
+- Po ponownym połączeniu (np. [Restart] serwera) znikają zdarzenia z poprzedniej gry w prawym górnym rogu.
+- Protokół bez zmian (5) – gra 0.0.2.7 łączy się z serwerem 0.0.2.6 i odwrotnie.
+- `edytor_map.html` przebudowany dla tej wersji, wersja zapasowa w `MiskiLL.iss` = 0.0.2.7.
+
+## [0.0.2.6] - 2026-12-16
+
+### Zmieniono
+- **Mapa pobierana od serwera tylko wtedy, gdy jest nowa.** Serwer nie wysyła już całej mapy w powitaniu
+  (dla mapy 64×64 to było 13 KB w jednym pakiecie UDP, czyli ok. 9 fragmentów IP). Zamiast tego podaje
+  nazwę mapy i **skrót SHA-256** jej zawartości. Gra szuka mapy z tym skrótem w schowku
+  `%APPDATA%\MiskiLL\mapy_pobrane` (Linux: `~/.config/miskill/mapy_pobrane`), w folderach map i wśród mapy
+  wbudowanej. Jeśli ją ma – od razu wchodzi do gry. Jeśli nie – pobiera ją w kawałkach (mapa spakowana zlib,
+  po 900 bajtów, każdy kawałek w jednym pakiecie), co 0,25 s prosi o brakujące, sprawdza skrót i zapisuje mapę
+  w schowku. Podczas pobierania gra pokazuje „Pobieram mapę … %”.
+- Identyfikatorem mapy jest skrót zawartości, a nie nazwa: mapa poprawiona w edytorze pod tą samą nazwą jest
+  dla gry nową mapą i zostanie pobrana, więc gracz i serwer zawsze grają na tej samej wersji.
+- Miś wchodzi do gry (i pojawia się na liście graczy) dopiero, gdy ma mapę – nikt nie strzela do pobierającego.
+- Po [Restart] z inną mapą gra pobiera nową mapę (albo bierze ją ze schowka); z tą samą mapą wchodzi od razu.
+- W schowku zostaje 100 ostatnio używanych map; starsze są kasowane.
+- Serwer wypisuje w dzienniku początek skrótu mapy. `bot.py` też pobiera mapę w kawałkach.
+- Protokół: **wersja 5** (nowe wiadomości `map`, `mapget`, `mapcz`; `hello` niesie skrót mapy) – gra 0.0.2.6
+  i serwer 0.0.2.6 muszą być w tej samej wersji.
+- `edytor_map.html` przebudowany dla tej wersji, wersja zapasowa w `MiskiLL.iss` = 0.0.2.6.
+
+## [0.0.2.5] - 2026-12-16
+
+### Zmieniono
+- **Mapa jako obiekt zamiast wspólnej, podmienianej zmiennej** (przygotowanie pod mapy z piętrem).
+  W `common.py` nie ma już globalnych `MAP`, `SPAWN_POINTS`, `TEAM_SPAWNS`, `FLAG_BASES` ani `set_map()`.
+  Ruch z kolizjami, wysokość podłogi, raycast, lot pocisku i szukanie drogi (BFS) są metodami klasy
+  `GameMap`, a punkty odrodzenia i bazy flag – jej polami (`spawn_points`, `team_spawns`, `flag_bases`).
+  Serwer (`GameServer(port, mapa, …)`), boty w serwerze, boty testowe (`bot.py`) i gra korzystają
+  z własnego obiektu mapy.
+- `mapa.problems()` sprawdza mapę bezpośrednio na jej obiekcie – niczego już nie podmienia.
+- Okno serwera sprawdza wybraną mapę przy [Restart] **bez blokady**: serwer gra w tym czasie dalej
+  i nie może trafić na „cudzą” mapę. Blokada została tylko przy odczycie listy graczy i blokowaniu nicków.
+- Rozgrywka się nie zmieniła: symulacja (serwer + boty + „gracz”, wszystkie mapy, CTF i każdy na każdego,
+  100 s gry każda) daje co do bitu ten sam przebieg co w 0.0.2.4. Protokół bez zmian (4).
+- `edytor_map.html` przebudowany dla tej wersji, wersja zapasowa w `MiskiLL.iss` = 0.0.2.5.
+
+### Naprawiono
+- Serwer nie wysypie się przy starcie w trybie każdy na każdego na mapie bez baz z flagami
+  (wcześniej szukał baz flag zawsze, także gdy tryb ich nie używa).
+
+## [0.0.2.4] - 2026-12-16
+
+### Naprawiono
+- **Dwa serwery na tym samym porcie (Windows).** Gniazdo gry używało `SO_REUSEADDR`, przez co na Windows
+  drugi serwer (np. „Serwer gry” kliknięty dwa razy w menu Start) startował bez błędu na tym samym
+  porcie, a pakiety graczy rozjeżdżały się losowo między oba serwery. Teraz gniazdo jest zajmowane
+  na wyłączność (Windows: `SO_EXCLUSIVEADDRUSE`; `SO_REUSEADDR` usunięte – dla UDP niepotrzebne,
+  a na Linuksie też pozwalało na dwa serwery). Gdy port trzyma inny program, okno serwera naprawdę
+  pokazuje „Port … jest zajęty”.
+
+### Dodano
+- **Tylko jedna kopia serwera.** Drugie uruchomienie serwera na tym samym komputerze i porcie pokazuje
+  okienko „Serwer już działa” i (na Windows) wysuwa na wierzch okno serwera, który już działa.
+  W trybie `--konsola` zamiast okienka jest napis. Działa na Windows (nazwany mutex) i na Linuksie
+  (blokada pliku). Serwery na różnych portach (`--port`) mogą działać obok siebie.
+
+### Zmieniono
+- `edytor_map.html` przebudowany dla tej wersji, wersja zapasowa w `MiskiLL.iss` = 0.0.2.4.
+
 ## [0.0.2.3] - 2026-12-16
 
 ### Dodano

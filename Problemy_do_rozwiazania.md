@@ -12,6 +12,8 @@ spraw do załatwienia w kolejnych wersjach.
 
 Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z uwagami technicznymi.
 
+**Rozwiązane:** 1 (w 0.0.2.4), 3 (w 0.0.2.5), 4 (w 0.0.3.0), 5 (w 0.0.2.6), 7 (w 0.0.3.2), 8 (w 0.0.3.3), 10 (w 0.0.3.4), 12 (w 0.0.3.5), 13 (w 0.0.3.8), 14 (w 0.0.3.7). **Zrobione z planów:** plan 1 – parter i piętro 1 (w 0.0.3.0).
+
 **Aktualizacja priorytetów (16.12.2026, decyzja autora):** najważniejsza jest gra z **parterem i piętrem 1**.
 Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sam koniec planów.
 
@@ -21,20 +23,20 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 
 | # | Problem | Priorytet |
 |---|---------|-----------|
-| 1 | Na Windows dwa serwery mogą działać na tym samym porcie (SO_REUSEADDR) | 🔴 |
+| 1 | ~~Na Windows dwa serwery mogą działać na tym samym porcie (SO_REUSEADDR)~~ – **rozwiązane w 0.0.2.4** | ✅ |
 | 2 | Okno serwera na Linuksie bez ekranu kończy się błędem zamiast przejść do konsoli | ⏸ |
-| 3 | Mapa jest globalną, podmienianą zmienną (`common.MAP`) – przeszkoda dla pięter i trybów | 🔴 |
-| 4 | Plik mapy nie ma sprawdzanej wersji formatu – stara gra „spłaszczy” nową mapę | 🔴 |
-| 5 | Mapa w powitaniu to jeden duży pakiet UDP (13 KB, z piętrem 1 ok. 26 KB) | 🟠 |
+| 3 | ~~Mapa jest globalną, podmienianą zmienną (`common.MAP`) – przeszkoda dla pięter i trybów~~ – **rozwiązane w 0.0.2.5** | ✅ |
+| 4 | ~~Plik mapy nie ma sprawdzanej wersji formatu – stara gra „spłaszczy” nową mapę~~ – **rozwiązane w 0.0.3.0** | ✅ |
+| 5 | ~~Mapa w powitaniu to jeden duży pakiet UDP (13 KB, z piętrem 1 ok. 26 KB)~~ – **rozwiązane w 0.0.2.6** | ✅ |
 | 6 | Brak limitu graczy i ochrony przed zalewem pakietów „hello” | ⏸ |
-| 7 | Klient przyjmuje pakiety od każdego nadawcy, nie tylko od serwera | 🟠 |
-| 8 | Zły pakiet od serwera (brak pola) może wysypać grę | 🟠 |
+| 7 | ~~Klient przyjmuje pakiety od każdego nadawcy, nie tylko od serwera~~ – **rozwiązane w 0.0.3.2** | ✅ |
+| 8 | ~~Zły pakiet od serwera (brak pola) może wysypać grę~~ – **rozwiązane w 0.0.3.3** | ✅ |
 | 9 | Serwer po 1 s przyjmuje dowolną pozycję klienta (teleport) | ⏸ |
-| 10 | Wyszukiwanie serwera: pierwszy znaleziony wygrywa, broadcast tylko na jedną kartę sieciową | 🟠 |
+| 10 | ~~Wyszukiwanie serwera: pierwszy znaleziony wygrywa, broadcast tylko na jedną kartę sieciową~~ – **rozwiązane w 0.0.3.4** | ✅ |
 | 11 | Stan gry przy 16 misiach to ok. 3,2 KB × 30/s – kilka fragmentów IP na pakiet | ⏸ |
-| 12 | `time.time()` zamiast `time.monotonic()` w logice gry | 🟠 |
-| 13 | Blokada nicków łatwa do obejścia, brak blokady duplikatów i podszywania pod boty | 🟠 |
-| 14 | Mapy o tej samej nazwie pliku w obu folderach – mapy gracza nie da się wybrać | 🟠 |
+| 12 | ~~`time.time()` zamiast `time.monotonic()` w logice gry~~ – **rozwiązane w 0.0.3.5** | ✅ |
+| 13 | ~~Blokada nicków łatwa do obejścia, brak blokady duplikatów i podszywania pod boty~~ – **rozwiązane w 0.0.3.8** | ✅ |
+| 14 | ~~Mapy o tej samej nazwie pliku w obu folderach – mapy gracza nie da się wybrać~~ – **rozwiązane w 0.0.3.7** | ✅ |
 | 15 | Instalator „dla wszystkich”: folder „Moje mapy” powstaje w Dokumentach administratora | 🟠 |
 | 16 | Reguła zapory tylko dla sieci prywatnej | 🟢 |
 | 17 | Wydajność botów (BFS co chwilę, wiele botów naraz) | 🟢 |
@@ -48,7 +50,16 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 
 ## 🔴 Wysoki priorytet
 
-### 1. Dwa serwery na tym samym porcie (Windows)
+### 1. Dwa serwery na tym samym porcie (Windows) – ✅ ROZWIĄZANE w 0.0.2.4
+> **Rozwiązanie (0.0.2.4):** zrobione oba zabezpieczenia. (1) Gniazdo gry bez `SO_REUSEADDR`,
+> na Windows z `SO_EXCLUSIVEADDRUSE` (`server.open_game_socket`) – drugi program na tym porcie
+> dostaje błąd, więc „Port … jest zajęty” w oknie serwera naprawdę się pokazuje. Uwaga: na Linuksie
+> `SO_REUSEADDR` dla UDP też nie był bezpieczny (dwa gniazda z tą opcją mogą zająć ten sam port),
+> dlatego usunięty wszędzie. (2) Tylko jedna kopia serwera na porcie (`server.acquire_single_instance`):
+> Windows – nazwany mutex `Local\MiskiLL-Serwer-<port>`, Linux – `flock` na `serwer-<port>.lock`
+> w folderze ustawień. Druga kopia pokazuje okienko „Serwer już działa” i wysuwa okno pierwszej
+> (w `--konsola` – napis). Opis problemu poniżej zostaje dla historii.
+
 - **Gdzie:** `server.py` – `GameServer.__init__` (`SO_REUSEADDR` na gnieździe gry).
 - **Problem:** na Windows `SO_REUSEADDR` dla UDP pozwala **drugiemu programowi** zająć ten sam port
   bez błędu. Gdy ktoś przypadkiem uruchomi drugi serwer (np. „Serwer gry” z menu Start dwa razy),
@@ -58,7 +69,15 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
   gdzie dla UDP działa bezpiecznie), albo nie ustawiać go wcale. Ewentualnie w oknie serwera
   pilnować, żeby działała tylko jedna kopia programu.
 
-### 3. Mapa jako globalna, podmieniana zmienna
+### 3. Mapa jako globalna, podmieniana zmienna – ✅ ROZWIĄZANE w 0.0.2.5
+> **Rozwiązanie (0.0.2.5):** funkcje ruchu, kolizji, podłogi, raycastu, lotu pocisku i BFS są metodami
+> `GameMap`; punkty odrodzenia i bazy to pola mapy (`spawn_points`, `team_spawns`, `flag_bases`).
+> Globalne `MAP`, `SPAWN_POINTS`, `TEAM_SPAWNS`, `FLAG_BASES` i `set_map()` usunięte. Serwer dostaje
+> mapę w `GameServer(port, mapa, …)`, boty biorą ją od serwera, klient trzyma ją w `game.map`.
+> `problems()` nic nie podmienia, a okno serwera sprawdza mapę bez blokady. Symulacja na wszystkich
+> mapach (CTF i każdy na każdego) daje identyczny przebieg jak w 0.0.2.4; sprawdzone też dwa serwery
+> w jednym procesie na różnych mapach. Opis problemu poniżej zostaje dla historii.
+
 - **Gdzie:** `common.py` – `MAP`, `SPAWN_POINTS`, `TEAM_SPAWNS`, `FLAG_BASES`, `set_map()`;
   `mapa.problems()` na chwilę podmienia mapę i potem ją przywraca.
 - **Problem:** wszystkie funkcje ruchu, kolizji, strzałów i BFS czytają jedną wspólną mapę.
@@ -68,7 +87,15 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 - **Propozycja:** przed planem nr 1 przerobić funkcje z `common.py` tak, żeby dostawały mapę jako
   argument (albo były metodami `GameMap`). `problems()` nie będzie wtedy niczego podmieniać.
 
-### 4. Brak sprawdzania wersji formatu mapy
+### 4. Brak sprawdzania wersji formatu mapy – ✅ ROZWIĄZANE w 0.0.3.0
+> **Rozwiązanie (0.0.3.0):** format mapy ma teraz `"version": 2` i jest naprawdę sprawdzany – w grze, serwerze
+> (`GameMap.from_dict`) i edytorze (`fromJSON`). Mapa z wersji wyższej niż gra jest odrzucana komunikatem
+> „ta mapa jest z nowszej wersji gry – zaktualizuj Miśki LL”. Mapy w wersji 1 dalej się wczytują (jako sam parter).
+> W formacie 2 piętra są listą `"stories"` (a nie polami na wierzchu), więc gra do 0.0.2.7 nie wczyta takiej mapy
+> po cichu bez pięter, tylko zgłosi brak `tiles`. Od razu doszło pole `"modes"` (tryby gry, do których nadaje się mapa,
+> zaznaczane w edytorze) – przyda się w planie 2. Sam znacznik trybów nie wystarczyłby jako znak nowego formatu
+> (stara gra pominęłaby nieznane pole), dlatego właściwym znacznikiem jest numer wersji. Opis problemu poniżej zostaje dla historii.
+
 - **Gdzie:** `common.GameMap.from_dict`, `edytor_map_zrodlo.html` → `fromJSON`.
 - **Problem:** plik ma pole `"version": 1`, ale nikt go nie sprawdza, a nieznane pola są pomijane.
   Gdy pojawią się mapy z piętrami (plan 1) czy z oznaczeniem trybów (plan 2), starsza gra lub
@@ -80,7 +107,14 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 
 ## 🟠 Średni priorytet
 
-### 5. Mapa w jednym dużym pakiecie UDP
+### 5. Mapa w jednym dużym pakiecie UDP – ✅ ROZWIĄZANE w 0.0.2.6
+> **Rozwiązanie (0.0.2.6):** zrobione oba sposoby i jeszcze schowek. Serwer w powitaniu podaje tylko nazwę
+> i skrót SHA-256 mapy (`map`). Gra bierze mapę o tym skrócie ze schowka `%APPDATA%\MiskiLL\mapy_pobrane`
+> (albo z folderów map), a jeśli jej nie ma – prosi o kawałki (`mapget`, do 8 naraz, ponawiane co 0,25 s)
+> i dostaje je (`mapcz`): mapa spakowana zlib, po 900 bajtów + base64, każdy w jednym pakiecie bez fragmentów IP.
+> Mapa 64×64 (13 KB) mieści się teraz w jednym kawałku ok. 1,2 KB. Skrót jest sprawdzany po sklejeniu,
+> a do gry miś wchodzi dopiero z mapą. Protokół 5. Opis problemu poniżej zostaje dla historii.
+
 - **Gdzie:** `server.handle` – odpowiedź `welcome` zawiera całą mapę.
 - **Problem:** dla mapy 64×64 to **13 054 bajty** w jednym datagramie (zmierzone), czyli ok. 9 fragmentów IP.
   Zgubienie jednego fragmentu (Wi-Fi) gubi całe powitanie – klient ponawia co 0,5 s, więc w LAN
@@ -89,21 +123,37 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 - **Propozycja:** wysyłać mapę w kawałkach (np. po 1000 bajtów, z numerem części i sumą kontrolną,
   klient prosi o brakujące) albo skompresować (`zlib` + base64 zmniejszy ją kilkukrotnie). Najlepiej oba. Przy pracy nad piętrem wystarczy sama kompresja.
 
-### 7. Klient przyjmuje pakiety od każdego
+### 7. Klient przyjmuje pakiety od każdego – ✅ ROZWIĄZANE w 0.0.3.2
+> **Jak:** `client.resolve_server` zamienia adres (także nazwę komputera) na IP raz przy starcie;
+> `poll_network` pomija pakiety, których nadawca (IP i port) nie jest serwerem. Gdy nazwy nie da się
+> znaleźć, gra ponawia próbę co 3 s i pisze o tym na ekranie. `0.0.0.0` jest traktowane jak `127.0.0.1`.
+
 - **Gdzie:** `client.py` → `poll_network` (`data, _ = sock.recvfrom(...)` – nadawca jest pomijany).
 - **Problem:** dowolny komputer w sieci może wysłać do gracza fałszywy `state`, `restart` albo
   `reject` z blokadą (wtedy gracz zobaczy „Widzę Cię!!!”). Wymaga znajomości portu, więc to raczej psota niż zagrożenie.
 - **Propozycja:** przyjmować pakiety tylko z adresu serwera (adres rozwiązany raz przy starcie –
   uwaga, gdy użytkownik poda nazwę komputera zamiast IP).
 
-### 8. Zły pakiet może wysypać grę
+### 8. Zły pakiet może wysypać grę – ✅ ROZWIĄZANE w 0.0.3.3
+> **Jak:** `poll_network` przetwarza każdą wiadomość w `try/except BAD_PACKET_ERRORS` (KeyError, TypeError,
+> ValueError, AttributeError, IndexError, OverflowError) i pomija tylko złą. Dodatkowo `clean_state` sprawdza
+> i przepisuje cały stan (liczby skończone i w zakresie, drużyna 0/1, stan flagi, listy) **zanim** cokolwiek
+> się zmieni – inaczej zły gracz zostałby w `targets` i psuł każdą klatkę. Test: pośrednik psujący 30–50%
+> pakietów `state`/`welcome` – 0.0.3.2 padała po 2 pakietach, 0.0.3.3 gra dalej.
+
 - **Gdzie:** `client.apply_state`, `apply_own`, `draw_tracer` – odwołania typu `pl["id"]`, `sh["o"]`.
 - **Problem:** brak pola albo zły typ (np. z innej wersji serwera lub z punktu 7) daje wyjątek w pętli
   klatki Ursiny – gra może się zamknąć albo zawiesić.
 - **Propozycja:** obsłużyć błąd dla pojedynczej wiadomości (`try/except (KeyError, TypeError, ValueError)`
   wokół przetwarzania jednego pakietu) i pominąć tylko ten pakiet.
 
-### 10. Wyszukiwanie serwera w LAN
+### 10. Wyszukiwanie serwera w LAN – ✅ ROZWIĄZANE w 0.0.3.4
+> **Jak:** nowy `siec.py`. Serwer wysyła beacon (z `pv`, `h` – nazwa komputera, `id`) na 255.255.255.255 i na adres
+> rozgłoszeniowy każdej karty (Windows: `GetIpAddrTable`, Linux: ioctl, zapasowo /24). Gra słucha cały czas
+> (`ServerFinder`), w menu Esc lista do 3 serwerów z przełączaniem; niezgodna wersja oznaczona i nie do wybrania.
+> Start: ostatnio wybrany (`last_server`) albo pierwszy zgodny; bez serwera – łączy się z pierwszym, który się pojawi.
+> Uwaga: kod Windows (`GetIpAddrTable`) nie był uruchomiony w kontenerze – gdy zawiedzie, zostaje 255.255.255.255 + /24.
+
 - **Gdzie:** `server.send_beacon` (wysyłka na `255.255.255.255`), `client.discover_server`.
 - **Problem:**
   - klient bierze **pierwszy** usłyszany serwer – przy dwóch serwerach w domu nie da się wybrać;
@@ -113,14 +163,26 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 - **Propozycja:** lista znalezionych serwerów w menu gry (nazwa mapy, tryb, liczba graczy, wersja),
   broadcast na adres rozgłoszeniowy każdej karty (np. `192.168.1.255`), w beaconie także `PROTOCOL_VERSION`.
 
-### 12. Czas ścienny w logice gry
+### 12. Czas ścienny w logice gry – ✅ ROZWIĄZANE w 0.0.3.5
+> **Jak:** `common.clock = time.perf_counter` (monotoniczny i dokładny także na Windowsie, gdzie `time.monotonic`
+> w Pythonie < 3.13 tyka co 15,6 ms) zamiast `time.time()` w `server.py`, `client.py`, `siec.py`, `bot.py`
+> (`ai.py` dostaje czas od serwera). `time.strftime` zostaje do godziny w dzienniku. Test: symulacja serwera,
+> w której zegar systemowy skacze o ±1 h – 0.0.3.4 po cofnięciu zegara: 0 walk (nikt się nie odradza),
+> 0.0.3.5: wynik identyczny jak bez skoku.
+
 - **Gdzie:** `server.py`, `ai.py`, `client.py` – `time.time()`.
 - **Problem:** gdy Windows zsynchronizuje zegar (albo ktoś go zmieni), czas skacze. Skutki: odrodzenia,
   powrót flag, limity czasu połączenia i cooldown strzałów mogą się „zawiesić” albo zadziałać naraz,
   a gracze mogą zostać wyrzuceni.
 - **Propozycja:** do odmierzania czasu w grze używać `time.monotonic()`; `time.time()` zostawić do napisów z godziną.
 
-### 13. Nicki: blokada, duplikaty, podszywanie
+### 13. Nicki: blokada, duplikaty, podszywanie – ✅ ROZWIĄZANE w 0.0.3.8
+> **Jak:** `server.name_key` (blokada): NFKC, bez wielkości liter i ogonków, podobne litery cyrylicy/greki → łacińskie,
+> liczba na końcu pomijana, cyfry „leet” → litery, tylko litery, powtórzenia raz. `same_name_key` (duplikaty) – to samo,
+> ale cyfry zostają. `GameServer.free_name`: bez przedrostka „Bot-” (`strip_bot_prefix`), zajęty nick → „ Nr”.
+> `ban()` wyrzuca tylko dokładnie ten nick. Konsola: `console_command` (lista, zablokuj, odblokuj, zablokowane).
+> Nie zrobione: blokada po adresie IP (w domowej sieci adresy się zmieniają – zostaje na później).
+
 - **Gdzie:** `server.BanList`, `settings.clean_name`, `server.handle` (`name`).
 - **Problem:**
   - blokada działa na nick, więc wystarczy dopisać kropkę albo użyć podobnej litery z innego alfabetu (np. cyrylicy „а”);
@@ -130,7 +192,13 @@ Piętro 2 na razie odpada. Serwer konsolowy i gra przez internet trafiają na sa
 - **Propozycja:** nie pozwalać na zajęty nick (serwer dopisze numer), zastrzec przedrostek „Bot-” dla botów,
   opcjonalnie blokada po adresie IP (w oknie serwera), komendy w konsoli (`kick`, `ban`, `lista`).
 
-### 14. Mapy o tej samej nazwie pliku
+### 14. Mapy o tej samej nazwie pliku – ✅ ROZWIĄZANE w 0.0.3.7
+> **Jak:** klucz mapy z folderem (`mapa.map_key`): `plik.json` – folder gry, `moje/plik.json` – „Moje mapy”,
+> `pobrane/plik.json` – mapy pobrane (0.0.3.6), plik spoza folderów – pełna ścieżka. `find_map` z przedrostkiem
+> szuka tylko w tym folderze; `canonical_key` zamienia stare zapisy (sama nazwa pliku) i `--mapa`.
+> Na liście dopiski „(moja)” i „(pobrana)”. Sprawdzone: ta sama nazwa pliku w trzech folderach, okno serwera
+> (wybór po restarcie), tryb konsoli, `--mapa`.
+
 - **Gdzie:** `mapa.list_maps`, `mapa.find_map`, `serwer.json` (zapisuje samą nazwę pliku).
 - **Problem:** gdy gracz zapisze w „Moje mapy” plik o tej samej nazwie co mapa dołączona do gry
   (np. przerobioną `lesna_polana_32_21.json`), lista pokaże dwie pozycje, ale serwer zawsze wczyta tę z folderu gry.
@@ -177,6 +245,8 @@ więc nick z `<` i `>` może zmienić wygląd napisu nad misiem, tabeli wyników
 - `edytor_map.html` (w folderze i w `miski-ll-0.0.2.3-zrodla.zip`) ma w sobie `GAME_VERSION = "0.0.2.2"`
   – nie został przebudowany (`python mapa.py`) dla 0.0.2.3. Instalator jest poprawny, bo `Buduj_Instalator.bat`
   przebudowuje edytor, ale ktoś, kto otworzy edytor z folderu źródeł, zobaczy starą wersję.
+- *(0.0.2.4: edytor przebudowany i wersja w `MiskiLL.iss` poprawiona przy tym wydaniu; sprawdzanie
+  zgodności wersji nadal do zrobienia.)*
 - `MiskiLL.iss` ma wersję zapasową `0.0.2.2` (w komentarzu i w `#define AppVersion`). Skrypt `.bat`
   podaje właściwą, więc to tylko kosmetyka – można ją aktualizować przy wydaniu albo zostawić bez numeru.
 - Propozycja: krótki test (np. w `.bat` lub osobny skrypt), który sprawdza zgodność wersji we wszystkich plikach.
@@ -268,6 +338,17 @@ Pierwotny punkt od autora (zapisany wiernie):
 **Zmiana z 16.12.2026 (decyzja autora):** to jest teraz najważniejsze zadanie. Robimy grę z **parterem
 i piętrem 1**; piętra 2 na razie nie planujemy.
 
+> **Zrobione w 0.0.3.0:** format mapy 2 z listą pięter, kratka jako „słupek” odcinków (podłoga, ściana, strop)
+> w `GameMap` – ruch, grawitacja, strop nad głową, strzały, BFS botów (kratka + wysokość podłogi) i flagi działają
+> na obu piętrach; piętro 1 na wysokości poziomu 6 parteru (schody 1…6 prowadzą na nie); ściany parteru bez piętra
+> nad sobą kończą się murkiem 1 m nad podłogą piętra; edytor z zakładkami „Parter / Piętro 1”, narzędziem
+> „Pusto”, podglądem schodów z parteru na piętrze i sprawdzaniem (dojście po schodach, za niski strop, piętro
+> bez wejścia); nowa mapa „Miodowy Most 32-21”. Piętro 2: format już na nie pozwala (lista pięter), gra i edytor
+> obsługują na razie dwa poziomy.
+>
+> **0.0.3.1 (decyzja autora 16.12):** dodane **piętro 2** – trzy poziomy w grze i edytorze (zakładka „Piętro 2”),
+> schody z piętra 1 na 2, nowa mapa „Miodowa Wieża 32-21”. Wersja 0.0.3.0 (tylko piętro 1) zostaje jako zip do powrotu.
+
 **Uwagi techniczne:**
 - Dziś „poziomy” 0–6 to tylko wysokość podłogi w kratce – pod podwyższeniem nie ma przestrzeni.
   Prawdziwe piętro to osobna siatka (parter + piętro 1), więc w jednej kratce mogą stać dwa misie
@@ -277,7 +358,7 @@ i piętrem 1**; piętra 2 na razie nie planujemy.
   w kliencie (strop, otwory na schody) i edytor.
 - Format warto od razu zrobić jako listę pięter (a nie „parter + jedno pole na piętro”), żeby piętro 2
   dało się kiedyś dodać bez kolejnej zmiany formatu – ale edytor i gra obsłużą na razie tylko 2 poziomy.
-- Zanim zaczniemy: problem 3 (mapa jako argument zamiast globalnej), problem 4 (wersja formatu)
+- Zanim zaczniemy: ~~problem 3 (mapa jako argument zamiast globalnej)~~ (zrobione w 0.0.2.5), problem 4 (wersja formatu)
   i kompresja mapy z problemu 5 (mapa z piętrem to ok. 26 KB w jednym pakiecie).
 - Edytor: zakładki „Parter / Piętro 1”; na piętrze 1 wyszarzone schody prowadzące z parteru
   (tylko do podglądu), sprawdzanie, czy schody mają wyjście na górze.

@@ -11,20 +11,24 @@ Ustawienia zapisują się same (patrz settings.py).
 """
 import argparse
 import atexit
+import functools
+import json
 import math
 import socket
-import time as pytime
 
 import settings
 
 from common import (
-    DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, GAME_PORT, GAME_VERSION, GRAVITY,
-    JUMP_SPEED, LEVEL_HEIGHT, MAP, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
-    STEP_UP,
-    TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, decode, encode, floor_at, ground_height,
-    keep_apart, move_with_collision, set_map,
+    EYE_HEIGHT, FIRE_COOLDOWN, GAME_PORT, GAME_VERSION, GRAVITY,
+    JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
+    EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
+    TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, MapDownload, decode, encode,
+    clock, keep_apart,
 )
+from mapa import builtin_map, cached_map, save_cached, share_download
+from siec import ServerFinder, choose_server, local_addresses, same_server, server_label, server_pref
 
+SERVER_ROWS = 3             # ile serwerów z sieci mieści się w menu Esc
 SEND_RATE = 30              # wysyłki pozycji na sekundę
 MUZZLE_OFFSET = (0.32, -0.3, 0.98)   # wylot lufy względem oczu: w prawo, w górę, do przodu (broń + błysk)
 
@@ -35,27 +39,112 @@ BEAR_COLORS = [
 
 
 # ---------------------------------------------------------------------------
+# Sprawdzanie wiadomości od serwera
+# ---------------------------------------------------------------------------
+# Serwer z innej wersji gry albo uszkodzony pakiet może przysłać brakujące pole, tekst zamiast
+# liczby, NaN itp. Zanim gra cokolwiek z tego użyje, przepisujemy stan do czystej postaci; gdy coś
+# się nie zgadza, cały pakiet jest pomijany (ValueError) – następny przyjdzie za 1/30 s.
+BAD_PACKET_ERRORS = (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError)
+MAX_COORD = 100000.0        # żadna mapa nie jest tak duża
+FLAG_STATES = ("base", "dropped", "carried")
+
+
+def _num(value, lo=-MAX_COORD, hi=MAX_COORD):
+    """Liczba skończona z zakresu (bool i tekst nie są liczbą)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"to nie liczba: {value!r}")
+    value = float(value)
+    if not math.isfinite(value) or not lo <= value <= hi:
+        raise ValueError(f"liczba spoza zakresu: {value!r}")
+    return value
+
+
+def _int(value, lo=-10 ** 9, hi=10 ** 9):
+    if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+        raise ValueError(f"to nie liczba całkowita: {value!r}")
+    return value
+
+
+def _team(value):
+    """Drużyna 0/1 albo None (każdy na każdego)."""
+    return None if value is None else _int(value, 0, len(TEAM_NAMES) - 1)
+
+
+def _list(value):
+    if not isinstance(value, list):
+        raise ValueError("to nie lista")
+    return value
+
+
+def clean_id(value):
+    """Numer gracza (np. z "welcome"): liczba całkowita."""
+    return _int(value)
+
+
+def clean_player(pl):
+    return {
+        "id": _int(pl["id"]), "n": str(pl["n"])[:40], "tm": _team(pl.get("tm")),
+        "x": _num(pl["x"]), "y": _num(pl["y"]), "z": _num(pl.get("z", 0.0)),
+        "a": _num(pl["a"]), "p": _num(pl.get("p", 0.0), -2.0, 2.0),
+        "hp": int(_num(pl["hp"], -10 ** 6, 10 ** 6)), "al": bool(pl["al"]),
+        "sp": _int(pl["sp"]), "s": _int(pl.get("s", 0)), "d": _int(pl.get("d", 0)), "c": _int(pl.get("c", 0)),
+        "rs": _num(pl.get("rs", 0.0), 0.0, 3600.0),
+    }
+
+
+def clean_flag(f):
+    if f["st"] not in FLAG_STATES:
+        raise ValueError(f"nieznany stan flagi: {f['st']!r}")
+    return {"t": _team(f["t"]), "st": f["st"], "x": _num(f["x"]), "y": _num(f["y"]),
+            "z": _num(f.get("z", 0.0)), "c": _int(f.get("c", 0))}
+
+
+def clean_shot(sh):
+    return {"o": _int(sh["o"]), "x": _num(sh["x"]), "y": _num(sh["y"]), "z": _num(sh["z"]),
+            "a": _num(sh["a"]), "p": _num(sh["p"], -2.0, 2.0), "d": _num(sh["d"], 0.0, MAX_COORD),
+            "h": _int(sh.get("h", 0))}
+
+
+def clean_state(msg):
+    """Wiadomość "state" sprawdzona i przepisana; ValueError (albo KeyError/TypeError), gdy jest zła."""
+    mode = msg.get("m", "")
+    if not isinstance(mode, str):
+        raise ValueError("zły tryb gry")
+    state = {
+        "m": mode,
+        "p": [clean_player(pl) for pl in _list(msg.get("p", []))],
+        "ev": [str(e)[:200] for e in _list(msg.get("ev", []))][:20],
+        "sh": [clean_shot(sh) for sh in _list(msg.get("sh", []))],
+        "ctf": {},
+    }
+    if mode == MODE_CTF:
+        ts = _list(msg.get("ts", [0, 0]))
+        if len(ts) != 2:
+            raise ValueError("zły wynik drużyn")
+        win = _int(msg.get("win", -1), -1, len(TEAM_NAMES) - 1)
+        state["ctf"] = {"fl": [clean_flag(f) for f in _list(msg.get("fl", []))],
+                        "ts": [_int(ts[0]), _int(ts[1])], "lim": _int(msg.get("lim", 0)), "win": win}
+    return state
+
+
+# ---------------------------------------------------------------------------
 # Wyszukanie serwera w sieci lokalnej (przed otwarciem okna)
 # ---------------------------------------------------------------------------
-def discover_server(timeout=3.0):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+def resolve_server(host, port):
+    """Adres serwera jako (IP, port) albo None, gdy nazwy komputera nie da się znaleźć.
+
+    Odpowiedzi serwera przychodzą z jego numeru IP, więc nazwę (np. „pokoj-tata”) zamieniamy
+    na IP tylko raz – potem po tym numerze poznajemy, że pakiet jest od naszego serwera.
+    """
     try:
-        s.bind(("", DISCOVERY_PORT))
-    except OSError:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)
+    except (OSError, UnicodeError):
         return None
-    s.settimeout(0.3)
-    end = pytime.time() + timeout
-    while pytime.time() < end:
-        try:
-            data, addr = s.recvfrom(1024)
-        except socket.timeout:
-            continue
-        msg = decode(data)
-        if msg and msg.get("t") == "miski-ll":
-            s.close()
-            return addr[0], int(msg.get("port", GAME_PORT))
-    s.close()
+    for info in infos:
+        ip = info[4][0]
+        if ip == "0.0.0.0":                    # „ten komputer” – serwer odpowie wtedy z 127.0.0.1
+            ip = "127.0.0.1"
+        return ip, int(info[4][1])
     return None
 
 
@@ -69,26 +158,35 @@ def main():
     ap.add_argument("--screenshot", default="", help="(test) zapisz zrzut ekranu po kilku sekundach i wyjdź")
     args = ap.parse_args()
 
+    cfg = settings.load()
     host, port = args.host, args.port
+    auto_pick = False
+    # Serwerów w LAN słuchamy zawsze – menu Esc pokazuje ich listę (także gdy adres podano ręcznie).
+    finder = ServerFinder()
     if host == "auto":
-        print("Szukam serwera Miśki LL w sieci lokalnej...")
-        found = discover_server()
-        if found:
-            host, port = found
-            print(f"Znaleziono serwer: {host}:{port}")
+        print("Szukam serwerów Miśki LL w sieci lokalnej...")
+        servers = finder.wait(1.6)             # serwer rozgłasza się co sekundę
+        if not any(s["ok"] for s in servers):
+            servers = finder.wait(1.4)
+        for s in servers:
+            print(f"  znaleziono: {server_label(s)}  ({s['ip']}:{s['port']})")
+        chosen = choose_server(servers, cfg["last_server"])
+        if chosen:
+            host, port = chosen["ip"], chosen["port"]
+            print(f"Łączę z serwerem: {host}:{port}")
         else:
-            host = "127.0.0.1"
-            print("Nie znaleziono serwera w LAN, próbuję 127.0.0.1")
+            # Nic zgodnego: próbujemy ten komputer, a gra dalej słucha i sama przejdzie na serwer, który się pojawi.
+            host, auto_pick = "127.0.0.1", True
+            print("Nie znaleziono serwera w mojej wersji, próbuję 127.0.0.1 i szukam dalej")
 
     # Ursinę importujemy dopiero tutaj, żeby wyszukiwanie serwera działało bez okna.
-    cfg = settings.load()
     first_run = not settings.exists()
     if args.okno:
         cfg["fullscreen"] = False
     elif args.fullscreen:
         cfg["fullscreen"] = True
     name = settings.clean_name(args.name) if args.name is not None else cfg["name"]
-    run_game(host, port, cfg, name, first_run, args.screenshot)
+    run_game(host, port, cfg, name, first_run, args.screenshot, finder, auto_pick)
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +229,7 @@ RESOLUTIONS = [(3840, 2160), (2560, 1440), (2560, 1080), (1920, 1200), (1920, 10
                (1600, 900), (1440, 900), (1366, 768), (1280, 800), (1280, 720), (1024, 768)]
 
 
-def run_game(host, port, cfg, name, first_run, screenshot_path):
+def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, auto_pick=False):
     dpi_scale = enable_dpi_awareness()      # przed Ursiną: ona pyta system o rozmiar monitora
     configure_frozen_panda()
     from panda3d.core import WindowProperties
@@ -177,7 +275,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     # --- Świat ---------------------------------------------------------
     Sky(texture="sky_sunset")
 
-    # Świat budujemy dopiero, gdy serwer przyśle mapę (razem z powitaniem).
+    # Świat budujemy dopiero, gdy mamy mapę serwera (ze schowka albo pobraną w kawałkach).
     LEVEL_COLORS = [(110, 150, 90), (150, 140, 105), (165, 150, 115), (178, 162, 125),
                     (190, 174, 136), (200, 186, 148), (210, 198, 160)]
     WALL_STYLES = {
@@ -206,6 +304,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         print("Brak tekstury muru:", brick_path)
 
     planks_path = os.path.join(here, "tekstury", "deski.png")
+    planks_tex = None                       # deski: ściana W, podłoga „deski” na parterze i na piętrze
     if os.path.isfile(planks_path):         # stare deski z tekstury.py (ten sam shader co mur)
         planks_tex = Texture(Path(planks_path), filtering="mipmap")
         planks_tex._texture.setAnisotropicDegree(8)
@@ -230,23 +329,26 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     else:
         print("Brak tekstury miodu:", honey_path)
 
-    def build_world():
+    def build_world(m):
+        """Buduje bryły świata (łąka, beton, ściany) z mapy m."""
         root = Entity()
         if grass_tex is not None:
             Entity(parent=root, model="plane", texture=grass_tex, color=color.white, shader=TRAWA_SHADER,
-                   scale=(MAP.width, 1, MAP.height), position=(MAP.width / 2, 0, MAP.height / 2),
-                   texture_scale=(MAP.width / GRASS_TILE, MAP.height / GRASS_TILE))
+                   scale=(m.width, 1, m.height), position=(m.width / 2, 0, m.height / 2),
+                   texture_scale=(m.width / GRASS_TILE, m.height / GRASS_TILE))
         else:
             Entity(parent=root, model="plane", texture="white_cube", color=rgb(LEVEL_COLORS[0]),
-                   scale=(MAP.width, 1, MAP.height), position=(MAP.width / 2, 0, MAP.height / 2),
-                   texture_scale=(MAP.width, MAP.height))
+                   scale=(m.width, 1, m.height), position=(m.width / 2, 0, m.height / 2),
+                   texture_scale=(m.width, m.height))
 
-        def block_group(cells, height, texture, col, shader=None, inputs=None):
+        def block_group(cells, y0, y1, texture, col, shader=None, inputs=None):
+            """Jedna bryła z wielu kratek: prostopadłościany od wysokości y0 do y1."""
             if not cells:
                 return
+            height = y1 - y0
             group = Entity(parent=root)
             for ix, iy in cells:
-                Entity(parent=group, model="cube", position=(ix + 0.5, height / 2, iy + 0.5),
+                Entity(parent=group, model="cube", position=(ix + 0.5, y0 + height / 2, iy + 0.5),
                        scale=(1, height, 1))
             group.combine(include_normals=True)
             group.texture = texture
@@ -257,23 +359,59 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 for key, value in (inputs or {}).items():
                     group.set_shader_input(key, value)
 
-        # betonowa podłoga na ziemi (płyta 2 cm nad łąką, żeby nie migotała)
-        if concrete_tex is not None:
-            cells = [(ix, iy) for iy in range(MAP.height) for ix in range(MAP.width)
-                     if MAP.floor_kind(ix, iy) == "c" and MAP.level(ix, iy) == 0 and MAP.cell(ix, iy) not in WALL_CHARS]
-            block_group(cells, 0.02, concrete_tex, color.white, MUR_SHADER, {"aging": 0.0})
-        # podwyższenia podłogi (piętra i schody): betonowy słupek od ziemi do poziomu
-        for lvl in range(1, MAP.max_level() + 1):
-            cells = [(ix, iy) for iy in range(MAP.height) for ix in range(MAP.width)
-                     if MAP.level(ix, iy) == lvl and MAP.cell(ix, iy) not in WALL_CHARS]
+        def floor_style(kind):
+            """Tekstura płyty podłogi: c = beton, d = deski (na parterze i na piętrze)."""
+            if kind == "d" and planks_tex is not None:
+                return planks_tex, color.white, MUR_SHADER, {"aging": 0.0}
             if concrete_tex is not None:
-                block_group(cells, lvl * LEVEL_HEIGHT, concrete_tex, color.white, MUR_SHADER, {"moss_at": 0.535})
+                return concrete_tex, color.white, MUR_SHADER, {"aging": 0.0}
+            return "white_cube", rgb(LEVEL_COLORS[1]), None, None
+
+        def raised(cells, y0, y1, lvl):
+            """Podwyższenia i schody: betonowy słupek."""
+            if concrete_tex is not None:
+                block_group(cells, y0, y1, concrete_tex, color.white, MUR_SHADER, {"moss_at": 0.535})
             else:
-                block_group(cells, lvl * LEVEL_HEIGHT, "white_cube", rgb(LEVEL_COLORS[min(lvl, 6)]))
-        wall_h = MAP.wall_height()
+                block_group(cells, y0, y1, "white_cube", rgb(LEVEL_COLORS[min(lvl, 6)]))
+
+        stories = m.stories
+        all_cells = [(ix, iy) for iy in range(m.height) for ix in range(m.width)]
+        # płyty podłogi na ziemi: beton albo deski (2 cm nad łąką, żeby nie migotały)
+        for kind in "cd":
+            cells = [(ix, iy) for ix, iy in all_cells
+                     if m.floor_kind(ix, iy) == kind and m.level(ix, iy) == 0 and m.cell(ix, iy) not in WALL_CHARS]
+            block_group(cells, 0.0, 0.02, *floor_style(kind))
+        # podwyższenia podłogi i schody na parterze: betonowy słupek od ziemi do poziomu
+        for lvl in range(1, m.max_level() + 1):
+            cells = [(ix, iy) for ix, iy in all_cells if m.level(ix, iy) == lvl and m.cell(ix, iy) not in WALL_CHARS]
+            raised(cells, 0.0, lvl * LEVEL_HEIGHT, lvl)
+        top = m.wall_top()
         for ch, style in WALL_STYLES.items():
-            cells = [(ix, iy) for iy in range(MAP.height) for ix in range(MAP.width) if MAP.cell(ix, iy) == ch]
-            block_group(cells, wall_h, style["texture"], style["color"], style.get("shader"), style.get("inputs"))
+            args = (style["texture"], style["color"], style.get("shader"), style.get("inputs"))
+            for k, st in enumerate(stories):
+                # ściana: pod wyższym piętrem kończy się pod jego stropem, bez piętra nad sobą – murkiem,
+                # na najwyższym piętrze i na brzegu mapy – do nieba
+                y0 = 0.0 if k == 0 else st.base - SLAB
+                above = stories[k + 1] if k + 1 < len(stories) else None
+                walls = [(ix, iy) for ix, iy in all_cells if st.cell(ix, iy) == ch]
+                covered = [c for c in walls if above is not None and above.cell(*c) != EMPTY_CHAR]
+                low = [c for c in walls if c not in set(covered) and m.parapet(*c) is not None]
+                high = [c for c in walls if c not in set(covered) and m.parapet(*c) is None]
+                if covered:
+                    block_group(covered, y0, above.base - SLAB, *args)
+                if low:
+                    block_group(low, y0, m.parapet(*low[0]), *args)
+                block_group(high, y0, top, *args)
+        for k, st in enumerate(stories[1:], 1):
+            # strop = podłoga piętra (deski albo beton), a na nim podwyższenia piętra
+            for kind in UPPER_FLOOR_CHARS:
+                cells = [(ix, iy) for ix, iy in all_cells if st.cell(ix, iy) not in WALL_CHARS + EMPTY_CHAR
+                         and m.floor_kind(ix, iy, k) == kind]
+                block_group(cells, st.base - SLAB, st.base, *floor_style(kind))
+            for lvl in range(1, m.max_level(k) + 1):
+                cells = [(ix, iy) for ix, iy in all_cells if st.level(ix, iy) == lvl
+                         and st.cell(ix, iy) not in WALL_CHARS + EMPTY_CHAR]
+                raised(cells, st.base, st.base + lvl * LEVEL_HEIGHT, lvl)
         return root
 
     # --- Model misia (placeholder z prostych brył) ----------------------
@@ -388,7 +526,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         bear.body.y = abs(math.cos(bear.walk)) * 0.06 * amount
         bear.body.rotation_x = 8 * amount                    # w biegu miś pochyla się do przodu
         # na postoju: spokojny oddech i lekko kiwająca się głowa
-        breath = math.sin(pytime.time() * 2.2 + id(bear) % 7)
+        breath = math.sin(clock() * 2.2 + id(bear) % 7)
         bear.neck.rotation_x = breath * 3 * (1 - amount)
         bear.neck.rotation_z = breath * 2 * (1 - amount)
 
@@ -405,9 +543,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         root.cloth = cloth
         return root
 
-    def make_base(team):
-        x, y = FLAG_BASES[team]
-        h = floor_at(x, y)
+    def make_base(team, m):
+        x, y, h = m.flag_bases[team]
         base = Entity(enabled=False)
         Entity(parent=base, model="cube", color=rgb(FLAG_STRIPE[team]), scale=(1.0, 0.06, 1.0),
                position=map_to_world(x, y, h + 0.03))
@@ -436,6 +573,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                             scale=(0.62, 0.045), position=(0, -0.07), enabled=False)
     respawn_bar = Entity(parent=camera.ui, model="quad", color=color.rgb32(255, 215, 70), shader=KOLOR_SHADER,
                          origin=(-0.5, 0), scale=(0.6, 0.03), position=(-0.3, -0.07, -0.01), enabled=False)
+    # Pasek pobierania mapy: na dole ekranu, gdy gra pobiera od serwera mapę, której jeszcze nie ma.
+    MAP_BAR_W = 0.9
+    map_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.6), shader=KOLOR_SHADER,
+                        scale=(MAP_BAR_W + 0.02, 0.05), position=(0, -0.4), enabled=False)
+    map_bar = Entity(parent=camera.ui, model="quad", color=color.rgb32(110, 200, 90), shader=KOLOR_SHADER,
+                     origin=(-0.5, 0), scale=(0.0, 0.034), position=(-MAP_BAR_W / 2, -0.4, -0.01), enabled=False)
+    map_bar_text = Text("", position=(0, -0.345), origin=(0, 0), scale=1.4, color=color.white, enabled=False)
     damage_flash = Entity(parent=camera.ui, model="quad", scale=(3, 2), color=color.rgba(1, 0, 0, 0.0))
 
     # Broń w łapie (widok z pierwszej osoby): "Miodomiot"
@@ -452,20 +596,56 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         if own_hit:
             sounds.play("trafienie", 0.9)        # TWOJA kulka trafiła przeciwnika
 
-    effects = ShotEffects(floor_height=lambda wx, wz: floor_at(wx, wz), on_burst=ball_burst)
+    effects = ShotEffects(floor_height=lambda wx, wz, wy: game.map.floor_at(wx, wz, wy), on_burst=ball_burst)
     flash = Entity(parent=gun, model="quad", color=color.rgb32(255, 230, 120), scale=0.22, z=0.33,
                    shader=KOLOR_SHADER, enabled=False)
 
     # --- Sieć -----------------------------------------------------------
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setblocking(False)
-    server = (host, port)
+    # Adres serwera zamieniamy na IP raz (także gdy gracz podał nazwę komputera). Pakiety
+    # przyjmujemy potem tylko z tego adresu – inny komputer w sieci nie podrzuci nam fałszywego stanu.
+    server = resolve_server(host, port)
+    next_resolve = [0.0]
 
     def send(msg):
+        nonlocal server
+        if server is None:                     # nazwy komputera nie udało się znaleźć – próbujemy co 3 s
+            now = clock()
+            if now < next_resolve[0]:
+                return
+            server = resolve_server(host, port)
+            next_resolve[0] = now + 3.0
+            if server is None:
+                status_text.text = f"Nie mogę znaleźć komputera „{host}” w sieci – próbuję dalej..."
+                return
         try:
             sock.sendto(encode(msg), server)
         except OSError:
             pass
+
+    def from_server(addr):
+        return server is not None and addr[0] == server[0] and addr[1] == server[1]
+
+    def switch_server(info):
+        """Przejście na inny serwer z listy w menu: od teraz wysyłamy i słuchamy tylko jego."""
+        nonlocal host, port, server
+        send({"t": "bye"})
+        host, port = info["ip"], info["port"]
+        server = resolve_server(host, port)
+        next_resolve[0] = 0.0
+
+    my_addresses = local_addresses()
+
+    def is_current(info):
+        return same_server(info, server, my_addresses)
+
+    def server_name():
+        """Nazwa obecnego serwera do napisu u góry: nazwa komputera z listy, a gdy jej brak – adres."""
+        for info in (finder.list() if finder else []):
+            if is_current(info) and info["host"]:
+                return f"{info['host']} ({host}:{port})"
+        return f"{host}:{port}"
 
     @atexit.register
     def _bye():
@@ -561,7 +741,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             super().__init__()
             self.my_id = None
             self.name = ""
-            self.x, self.y, self.z, self.vz = MAP.width / 2, MAP.height / 2, 0.0, 0.0
+            self.map = builtin_map()   # GameMap; do czasu powitania serwera – mapa wbudowana
+            self.x, self.y, self.z, self.vz = self.map.width / 2, self.map.height / 2, 0.0, 0.0
             self.grounded_z = 0.0      # wysokość podłogi, na której stoimy (-1 = w powietrzu)
             self.a, self.p = 0.0, 0.0
             self.alive = False
@@ -588,42 +769,151 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             self.bees = None           # pszczółki przy plastrach miodu (po wczytaniu mapy)
             self.menu = None
             self.banned = False        # serwer nie wpuszcza nas z tym nickiem
+            self.ready_map = None      # mapa serwera, którą już mamy (ze schowka albo pobraną)
+            self.map_sha = ""          # jej skrót – wysyłany w "hello"; serwer wpuści nas tylko z właściwą mapą
+            self.download = None       # MapDownload, gdy właśnie pobieramy mapę od serwera
+            self.download_seen = 0.0   # kiedy serwer ostatnio przysłał kawałek mapy
+            self.download_done = None  # (nazwa mapy, czas) – pełny pasek widać jeszcze chwilę po pobraniu
+            self.bad_packets = 0       # ile złych pakietów od serwera pominęliśmy
+            self.auto_pick = auto_pick # nie znaleźliśmy serwera przy starcie: weź pierwszy, który się pojawi
+            self.next_finder = 0.0     # kiedy znowu przeczytać beacony serwerów
+            self.not_connected_since = clock()
 
         # --- odbiór stanu ---
         def poll_network(self):
             while True:
                 try:
-                    data, _ = sock.recvfrom(65536)
+                    data, addr = sock.recvfrom(65536)
                 except (BlockingIOError, ConnectionResetError):
                     break
                 except OSError:
                     break
+                if not from_server(addr):
+                    continue                           # pakiet nie od naszego serwera – pomijamy
                 msg = decode(data)
                 if not msg:
                     continue
-                t = msg.get("t")
-                if t == "welcome":
-                    if self.world is None and not self.load_map(msg.get("map")):
-                        continue
-                    self.my_id = msg["id"]
-                    self.last_state = pytime.time()
-                    self.banned = False
-                elif t == "reject" and msg.get("ban"):
-                    # zablokowany nick: wylatujemy z gry, dopóki miś nie dostanie innej nazwy
-                    if self.world is not None:
-                        self.reset_world("")
-                    ban_text.text = str(msg.get("why") or "Zmień nazwę użytkownika!")
-                    if not self.banned:
-                        self.banned = True
-                        self.open_menu()               # od razu pole „Nazwa misia” z napisem
-                    status_text.text = "Naciśnij Esc i wpisz inną nazwę misia."
-                elif t == "reject":
-                    status_text.text = "Serwer odrzucił połączenie: " + str(msg.get("why"))
-                elif t == "restart":
-                    if self.world is not None:
-                        self.reset_world("Serwer uruchamia się ponownie z nowymi ustawieniami...")
-                elif t == "state":
-                    self.apply_state(msg)
+                try:
+                    self.handle_message(msg)
+                except BAD_PACKET_ERRORS as exc:
+                    # zły pakiet (np. serwer z innej wersji): pomijamy tylko jego, gra działa dalej
+                    self.bad_packets += 1
+                    if self.bad_packets <= 5 or self.bad_packets % 100 == 0:
+                        print(f"Pominięto zły pakiet od serwera ({msg.get('t')!r}, razem {self.bad_packets}): "
+                              f"{type(exc).__name__}: {exc}", flush=True)
+
+        def handle_message(self, msg):
+            """Jedna wiadomość od serwera. Zła wiadomość rzuca wyjątek z BAD_PACKET_ERRORS."""
+            t = msg.get("t")
+            if t == "welcome":
+                if msg.get("map") != self.map_sha or self.ready_map is None:
+                    return                         # powitanie do innej mapy (serwer właśnie się zmienił)
+                my_id = clean_id(msg["id"])
+                if self.world is None:
+                    self.load_map(self.ready_map)
+                self.my_id = my_id
+                self.last_state = clock()
+                self.banned = False
+            elif t == "reject" and msg.get("ban"):
+                # zablokowany nick: wylatujemy z gry, dopóki miś nie dostanie innej nazwy
+                if self.world is not None:
+                    self.reset_world("")
+                ban_text.text = str(msg.get("why") or "Zmień nazwę użytkownika!")
+                if not self.banned:
+                    self.banned = True
+                    self.open_menu()               # od razu pole „Nazwa misia” z napisem
+                status_text.text = "Naciśnij Esc i wpisz inną nazwę misia."
+            elif t == "reject":
+                status_text.text = "Serwer odrzucił połączenie: " + str(msg.get("why"))
+            elif t == "restart":
+                if self.world is not None:
+                    self.reset_world("Serwer uruchamia się ponownie z nowymi ustawieniami...")
+            elif t == "map":
+                self.map_offered(msg)
+            elif t == "mapcz":
+                self.map_chunk(msg)
+            elif t == "state":
+                self.apply_state(msg)
+
+        # --- lista serwerów w sieci ---
+        def poll_servers(self, now):
+            if finder is None or now < self.next_finder:
+                return
+            self.next_finder = now + 0.25
+            finder.poll(now)
+            if self.my_id is not None:
+                self.not_connected_since = now
+            elif self.auto_pick and now - self.not_connected_since > 2.0:
+                chosen = choose_server(finder.list(), cfg["last_server"])
+                if chosen is not None and not is_current(chosen):
+                    print(f"Pojawił się serwer: {server_label(chosen)} – łączę", flush=True)
+                    self.connect_to(chosen, remember=False)
+            if self.menu_open():
+                self.menu.refresh_servers()
+
+        def other_servers(self):
+            return [s for s in (finder.list() if finder else []) if not is_current(s)]
+
+        def connect_to(self, info, remember=True):
+            """Gracz wybrał serwer w menu (albo pierwszy, który się pojawił): łączymy się od nowa."""
+            self.auto_pick = False
+            if is_current(info) and self.my_id is not None:
+                return
+            switch_server(info)
+            self.reset_world(f"Łączę z {server_label(info)}...")
+            self.banned = False
+            self.next_hello = 0.0
+            self.not_connected_since = clock()
+            if remember:
+                cfg["last_server"] = server_pref(info)
+                settings.save(cfg)
+
+        # --- mapa od serwera ---
+        def map_offered(self, info):
+            """Serwer podał nazwę i skrót swojej mapy: bierzemy ją ze schowka albo zaczynamy pobierać."""
+            sha = str(info.get("sha") or "")
+            if self.download is not None and self.download.sha == sha:
+                return                                 # już pobieramy właśnie tę mapę
+            if sha == self.map_sha and self.ready_map is not None:
+                self.next_hello = 0.0
+                return
+            found = cached_map(sha)
+            if found is not None:
+                print(f"Mapa jest już na tym komputerze: {found.name} ({sha[:8]})", flush=True)
+                self.ready_map, self.map_sha, self.download = found, sha, None
+                self.next_hello = 0.0                  # od razu wchodzimy do gry
+                return
+            try:
+                self.download = MapDownload(info)
+            except (TypeError, ValueError) as exc:
+                status_text.text = f"Serwer przysłał zły opis mapy: {exc}"
+                return
+            self.download_seen = clock()
+            print(f"Pobieram mapę: {self.download.name} ({sha[:8]}, {self.download.size} B)", flush=True)
+
+        def map_chunk(self, msg):
+            dl = self.download
+            if dl is None or msg.get("sha") != dl.sha:
+                return
+            self.download_seen = clock()
+            if not dl.add(msg):
+                return
+            raw = dl.result()
+            if raw is None:
+                print("Pobrana mapa nie zgadza się ze skrótem – pobieram jeszcze raz", flush=True)
+                return
+            try:
+                m = GameMap.from_dict(json.loads(raw.decode("utf-8")))
+            except BAD_PACKET_ERRORS as exc:
+                status_text.text = f"Serwer przysłał błędną mapę: {exc}"
+                self.download = None
+                self.next_hello = clock() + 3.0
+                return
+            save_cached(dl.sha, raw)
+            share_download(m)                          # kopia w „Moich mapach\pobrane” – na własny serwer
+            self.download_done = (dl.name, clock())
+            self.ready_map, self.map_sha, self.download = m, dl.sha, None
+            self.next_hello = 0.0
 
         def reset_world(self, text):
             """Serwer wystartował od nowa (np. [Restart] w oknie serwera): usuwamy świat
@@ -642,44 +932,45 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             self.world = self.bees = None
             self.players, self.ctf, self.mode, self.team = [], {}, "", None
             self.my_id, self.alive, self.spawn_id = None, False, -1
-            self.next_hello = pytime.time() + 1.0
+            self.download = None       # mapa zostaje w pamięci: jeśli serwer ma tę samą, wejdziemy od razu
+            feed_text.text = ""        # zdarzenia poprzedniej gry
+            self.next_hello = clock() + 1.0
             self.last_state = 0.0
             status_text.text = text
 
-        def load_map(self, data):
-            """Buduje świat z mapy przysłanej przez serwer."""
-            try:
-                set_map(GameMap.from_dict(data or {}))
-            except ValueError as exc:
-                status_text.text = f"Serwer przysłał błędną mapę: {exc}"
-                return False
-            self.world = build_world()
+        def load_map(self, m):
+            """Buduje świat z mapy serwera (GameMap ze schowka albo świeżo pobranej)."""
+            self.map = m
+            self.world = build_world(m)
             # pszczółki: domki na każdej ścianie z plastrem miodu, która wychodzi na wolne pole
+            # (x, y, kierunek, wysokość podłogi przed plastrem, sufit lotu) – na parterze i na piętrze
             homes = []
-            for iy in range(MAP.height):
-                for ix in range(MAP.width):
-                    if MAP.cell(ix, iy) != "M":
-                        continue
+            for iy in range(m.height):
+                for ix in range(m.width):
                     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                        if MAP.cell(ix + dx, iy + dy) not in WALL_CHARS:
-                            homes.append((ix + 0.5 + dx * 0.52, iy + 0.5 + dy * 0.52, dx, dy))
-            self.bees = Bees(homes, lambda x, y: MAP.cell(int(math.floor(x)), int(math.floor(y))) not in WALL_CHARS,
-                             floor_at, MAP.wall_height()) if homes else None
-            if len(FLAG_BASES) == 2:
+                        for z in m.cell_surfaces(ix + dx, iy + dy):
+                            story = m.stories[min(len(m.stories) - 1, int((z + 0.01) // STORY_HEIGHT))]
+                            if story.cell(ix, iy) != "M" or not m.solid_at(ix + 0.5, iy + 0.5, z + 1.0):
+                                continue
+                            roof = m.ceiling_height(ix + 0.5 + dx, iy + 0.5 + dy, z, 0.0)
+                            homes.append((ix + 0.5 + dx * 0.52, iy + 0.5 + dy * 0.52, dx, dy, z,
+                                          min(roof, z + 3.0)))
+            self.bees = Bees(homes, lambda x, y, z: not m.solid_at(x, y, z), m.floor_at, m.wall_top()) \
+                if homes else None
+            if len(m.flag_bases) == 2:
                 self.flags = {0: make_flag(0), 1: make_flag(1)}
-                self.bases = [make_base(0), make_base(1)]
-            print(f"Mapa: {MAP.name} ({MAP.width}x{MAP.height})", flush=True)
-            return True
+                self.bases = [make_base(0, m), make_base(1, m)]
+            print(f"Mapa: {m.name} ({m.width}x{m.height})", flush=True)
 
         def apply_state(self, msg):
             if self.world is None:
                 return
-            self.last_state = pytime.time()
-            self.players = msg.get("p", [])
-            self.mode = msg.get("m", "")
+            msg = clean_state(msg)                     # zły pakiet: wyjątek, nic jeszcze nie zmienione
+            self.last_state = clock()
+            self.players = msg["p"]
+            self.mode = msg["m"]
             is_ctf = self.mode == MODE_CTF
-            self.ctf = {"fl": msg.get("fl", []), "ts": msg.get("ts", [0, 0]),
-                        "lim": msg.get("lim", 0), "win": msg.get("win", -1)} if is_ctf else {}
+            self.ctf = msg["ctf"]
             for b in self.bases:
                 b.enabled = is_ctf
             present = set()
@@ -701,19 +992,19 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 if pid not in present:
                     destroy(self.bears.pop(pid))
                     self.targets.pop(pid, None)
-            feed_text.text = "\n".join(msg.get("ev", []))
-            for sh in msg.get("sh", []):
+            feed_text.text = "\n".join(msg["ev"])
+            for sh in msg["sh"]:
                 key = (sh["o"], sh["x"], sh["y"], sh["a"], sh["p"])
                 if key in self.seen_shots:
                     continue
-                self.seen_shots[key] = pytime.time()
+                self.seen_shots[key] = clock()
                 self.draw_tracer(sh)
 
         def apply_own(self, pl):
             if pl["sp"] != self.spawn_id:   # odrodzenie: serwer ustawia pozycję
                 self.spawn_id = pl["sp"]
                 self.x, self.y, self.a = pl["x"], pl["y"], pl["a"]
-                self.z, self.vz, self.p = ground_height(self.x, self.y), 0.0, 0.0
+                self.z, self.vz, self.p = self.map.ground_height(self.x, self.y, pl.get("z", 0.0)), 0.0, 0.0
             if pl["hp"] < self.hp:
                 damage_flash.color = color.rgba(1, 0, 0, 0.35)
             self.hp = pl["hp"]
@@ -758,26 +1049,52 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 hit_marker.enabled = True
                 invoke(setattr, hit_marker, "enabled", False, delay=0.15)
 
+        def update_map_bar(self, now):
+            """Pasek postępu pobierania mapy na dole ekranu (po pobraniu pełny jeszcze przez 0,8 s)."""
+            if self.download is not None:
+                name, progress = self.download.name, self.download.progress
+            elif self.download_done is not None and now - self.download_done[1] < 0.8:
+                name, progress = self.download_done[0], 1.0
+            else:
+                map_bar_bg.enabled = map_bar.enabled = map_bar_text.enabled = False
+                return
+            map_bar_bg.enabled = map_bar.enabled = map_bar_text.enabled = True
+            map_bar.scale_x = MAP_BAR_W * max(0.0, min(1.0, progress))
+            map_bar_text.text = f"Trwa pobieranie nowej mapy... „{name}”  {int(progress * 100)}%"
+
         # --- pętla klatki ---
         def update(self):
-            now = pytime.time()
+            now = clock()
             dt = min(utime.dt, 0.1)
             self.poll_network()
-            if self.my_id is None and now >= self.next_hello:
-                send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name})
+            self.poll_servers(now)
+            if self.download is not None and now - self.download_seen > 8.0:
+                self.download = None                   # serwer zamilkł w trakcie pobierania – zaczniemy od nowa
+                status_text.text = "Brak odpowiedzi serwera – próbuję połączyć się ponownie..."
+            if self.download is not None:
+                request = self.download.request(now)   # prośba o brakujące kawałki (ponawiana)
+                if request:
+                    send(request)
+                status_text.text = (f"Pobieram mapę „{self.download.name}” z serwera... "
+                                    f"{int(self.download.progress * 100)}%")
+            elif self.my_id is None and now >= self.next_hello:
+                send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha})
                 self.next_hello = now + 0.5
+            self.update_map_bar(now)
             ban_text.enabled = self.banned and not self.menu_open()
             if self.menu is not None:
                 self.menu.ban_note.text = ban_text.text + "  Wpisz inną nazwę:" if self.banned else ""
             connected = self.my_id is not None and now - self.last_state < 2.0
             if connected:
-                status_text.text = f"Serwer {host}:{port}   graczy: {len(self.players)}"
+                others = len(self.other_servers())
+                status_text.text = (f"Serwer {server_name()}   graczy: {len(self.players)}"
+                                    + (f"\nEsc – inne serwery w sieci: {others}" if others else ""))
             elif self.my_id is not None:
                 status_text.text = "Brak odpowiedzi serwera..."
                 if now - self.last_state > 8.0 and self.world is not None:   # serwer zamknięty i otwarty na nowo?
                     self.reset_world("Brak odpowiedzi serwera – próbuję połączyć się ponownie...")
 
-            if look.captured and not app.win.getProperties().getForeground():
+            if look.captured and not screenshot_path and not app.win.getProperties().getForeground():
                 self.open_menu()                       # Alt+Tab: oddaj kursor systemowi
             dx, dy = look.delta()
             if dx or dy:
@@ -796,14 +1113,14 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     dy = sa * fwd - ca * side
                     n = math.hypot(dx, dy)
                     step = MOVE_SPEED * dt / n
-                    self.x, self.y = move_with_collision(self.x, self.y, dx * step, dy * step, self.z)
+                    self.x, self.y = self.map.move_with_collision(self.x, self.y, dx * step, dy * step, self.z)
                 # nie wchodź na inne misie (także gdy to one podchodzą do Ciebie)
                 others = [(t[0], t[1], t[2]) for pid, t in self.targets.items() if pid != self.my_id and t[4]]
                 px, py = keep_apart(self.x, self.y, self.z, others)
                 if (px, py) != (self.x, self.y):
-                    self.x, self.y = move_with_collision(self.x, self.y, px - self.x, py - self.y, self.z)
-                # pionowo: wejście na stopień, zejście po schodach, spadanie i skok
-                ground = ground_height(self.x, self.y)
+                    self.x, self.y = self.map.move_with_collision(self.x, self.y, px - self.x, py - self.y, self.z)
+                # pionowo: wejście na stopień, zejście po schodach, spadanie, skok i strop nad głową
+                ground = self.map.ground_height(self.x, self.y, self.z)
                 on_ground = self.z <= self.grounded_z + 1e-6 and self.vz <= 0
                 if self.z < ground:
                     self.z, self.vz = ground, 0.0                  # weszliśmy stopień wyżej
@@ -814,6 +1131,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     self.z = max(ground, self.z + self.vz * dt)
                     if self.z <= ground:
                         self.vz = 0.0
+                ceiling = self.map.ceiling_height(self.x, self.y, self.z)
+                if self.z + BEAR_HEIGHT > ceiling and self.z > ground:
+                    self.z = max(ground, ceiling - BEAR_HEIGHT)    # głową w strop – spada z powrotem
+                    self.vz = min(self.vz, 0.0)
                 self.grounded_z = ground if self.z <= ground + 1e-6 else -1.0
                 if playing and held_keys["space"] and self.grounded_z >= 0:
                     self.vz = JUMP_SPEED
@@ -854,7 +1175,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 else:
                     bear.position += (target - bear.position) * k
                 bear.rotation_y = angle_to_rot_y(ta)
-                airborne = tz - floor_at(tx, ty) > 0.12
+                airborne = tz - self.map.floor_at(tx, ty, tz) > 0.12
                 animate_bear(bear, dt, alive, airborne, tp)
                 bear.tag.enabled = alive
 
@@ -872,7 +1193,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                     flag.scale = 0.8
                 else:
                     flag.enabled = True
-                    h = floor_at(f["x"], f["y"])
+                    h = self.map.floor_at(f["x"], f["y"], f.get("z", 0.0))
                     flag.position = map_to_world(f["x"], f["y"], h + (0.12 if f["st"] == "base" else 0.0))
                     flag.scale = 1.0
                 flag.cloth.rotation_y += dt * 90
@@ -1008,41 +1329,83 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
         def __init__(self, game):
             super().__init__(parent=camera.ui, z=-5)
             self.game = game
-            Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(0.95, 0.9), z=1)
-            Text("Miśki LL – ustawienia", parent=self, y=0.39, origin=(0, 0), scale=2)
-            self.ban_note = Text("", parent=self, y=0.325, origin=(0, 0), scale=1.2, color=color.red)
-            Text("Nazwa misia:", parent=self, x=-0.4, y=0.27, origin=(-0.5, 0))
+            Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(0.95, 0.97), z=1)
+            Text("Miśki LL – ustawienia", parent=self, y=0.43, origin=(0, 0), scale=2)
+            self.ban_note = Text("", parent=self, y=0.375, origin=(0, 0), scale=1.2, color=color.red)
+            Text("Nazwa misia:", parent=self, x=-0.4, y=0.32, origin=(-0.5, 0))
             self.name_field = InputField(parent=self, default_value=game.name or cfg["name"], character_limit=settings.NAME_LIMIT,
-                                         x=0.08, y=0.27, scale=(0.5, 0.06))
+                                         x=0.08, y=0.32, scale=(0.5, 0.06))
             self.name_field.submit_on = ["enter"]
             self.name_field.on_submit = self.commit_name
             self.sens = Slider(settings.SENS_MIN, settings.SENS_MAX, default=cfg["sensitivity"], step=0.05,
-                               text="Czułość myszy", dynamic=True, parent=self, x=-0.15, y=0.17, scale=1.1)
+                               text="Czułość myszy", dynamic=True, parent=self, x=-0.15, y=0.235, scale=1.1)
             self.sens.on_value_changed = self.sens_changed
             self.fov = Slider(settings.FOV_MIN, settings.FOV_MAX, default=cfg["fov"], step=1,
-                              text="Pole widzenia", dynamic=True, parent=self, x=-0.15, y=0.08, scale=1.1)
+                              text="Pole widzenia", dynamic=True, parent=self, x=-0.15, y=0.155, scale=1.1)
             self.fov.on_value_changed = self.fov_changed
-            self.invert_btn = Button(parent=self, text="", scale=(0.42, 0.06), x=-0.22, y=-0.02,
+            self.invert_btn = Button(parent=self, text="", scale=(0.42, 0.055), x=-0.22, y=0.07,
                                      on_click=self.toggle_invert)
-            self.fullscreen_btn = Button(parent=self, text="", scale=(0.42, 0.06), x=0.22, y=-0.02,
+            self.fullscreen_btn = Button(parent=self, text="", scale=(0.42, 0.055), x=0.22, y=0.07,
                                          on_click=self.toggle_fullscreen)
-            self.res_btn = Button(parent=self, text="", scale=(0.86, 0.06), y=-0.1, on_click=self.next_resolution)
-            Button(parent=self, text="Wróć do gry (Esc)", color=color.rgb32(60, 130, 60), scale=(0.42, 0.07),
-                   x=-0.22, y=-0.21, on_click=game.close_menu)
-            Button(parent=self, text="Wyjdź z gry", color=color.rgb32(150, 50, 40), scale=(0.42, 0.07),
-                   x=0.22, y=-0.21, on_click=self.quit)
-            self.hint = Text("", parent=self, y=-0.34, origin=(0, 0), scale=0.8, color=color.light_gray)
+            self.res_btn = Button(parent=self, text="", scale=(0.86, 0.055), y=0.005, on_click=self.next_resolution)
+            # serwery w sieci: kliknięcie przełącza grę na wybrany serwer
+            self.server_head = Text("", parent=self, x=-0.43, y=-0.06, origin=(-0.5, 0), scale=0.9)
+            self.server_rows = []
+            for i in range(SERVER_ROWS):
+                row = Button(parent=self, text="", scale=(0.86, 0.045), y=-0.105 - i * 0.05, text_size=0.8,
+                             on_click=functools.partial(self.pick_server, i))
+                self.server_rows.append(row)
+            self.shown_servers = []
+            Button(parent=self, text="Wróć do gry (Esc)", color=color.rgb32(60, 130, 60), scale=(0.42, 0.065),
+                   x=-0.22, y=-0.31, on_click=game.close_menu)
+            Button(parent=self, text="Wyjdź z gry", color=color.rgb32(150, 50, 40), scale=(0.42, 0.065),
+                   x=0.22, y=-0.31, on_click=self.quit)
+            self.hint = Text("", parent=self, y=-0.41, origin=(0, 0), scale=0.8, color=color.light_gray)
 
         def refresh(self):
             self.invert_btn.text = "Odwrócona oś Y: " + ("TAK" if cfg["invert_y"] else "NIE")
             self.fullscreen_btn.text = "Pełny ekran (F11): " + ("TAK" if cfg["fullscreen"] else "NIE")
             self.res_btn.text = "Rozdzielczość: " + resolution_label(cfg["resolution"]) + "  (kliknij, by zmienić)"
             self.hint.text = ("Ustawienia zapisują się same w pliku:\n" + settings.settings_path())
+            self.refresh_servers()
             if not self.game.name:
                 self.name_field.active = True     # pierwsze uruchomienie: od razu wpisz nazwę
 
         def commit_name(self):
             self.game.set_name(self.name_field.text)
+
+        def refresh_servers(self):
+            servers = finder.list() if finder else []
+            self.shown_servers = servers[:SERVER_ROWS]
+            more = len(servers) - len(self.shown_servers)
+            if not servers:
+                self.server_head.text = (f"Serwery w sieci: szukam...   (teraz: {server_name()})" if finder
+                                         else f"Serwer: {server_name()}")
+            else:
+                self.server_head.text = ("Serwery w sieci – kliknij, żeby zagrać na innym:"
+                                         + (f"   (+{more} więcej)" if more > 0 else ""))
+            for i, row in enumerate(self.server_rows):
+                info = self.shown_servers[i] if i < len(self.shown_servers) else None
+                row.enabled = info is not None
+                if info is None:
+                    continue
+                current = is_current(info)
+                row.text = ("Teraz: " if current else "") + server_label(info)
+                row.color = (color.rgb32(50, 110, 50) if current else
+                             color.rgb32(60, 60, 60) if info["ok"] else color.rgb32(90, 45, 40))
+                row.text_entity.color = color.white if info["ok"] else color.light_gray
+
+        def pick_server(self, i):
+            if i >= len(self.shown_servers):
+                return
+            info = self.shown_servers[i]
+            if not info["ok"]:
+                self.hint.text = (f"Ten serwer ma wersję {info['version']}, a Twoja gra {GAME_VERSION}.\n"
+                                  "Zainstaluj tę samą wersję gry na obu komputerach.")
+                return
+            self.game.connect_to(info)
+            self.hint.text = f"Łączę z: {server_label(info)}"
+            self.refresh_servers()
 
         def sens_changed(self):
             cfg["sensitivity"] = round(self.sens.value, 2)
@@ -1085,16 +1448,21 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     if screenshot_path:
         # Tryb testowy: stań 3 kratki przed bazą wroga (CTF) albo innym misiem i patrz tam.
         def face_other():
-            from common import cast_ray  # noqa: F811
+            view = os.environ.get("MISKI_WIDOK")         # (test) "x,y,z,kąt,pochylenie" – stań dokładnie tu
+            if view:
+                game.x, game.y, game.z, game.a, game.p = (float(v) for v in view.split(","))
+                return
             others = [(pl["x"], pl["y"]) for pl in game.players if pl["id"] != game.my_id]
-            targets = [FLAG_BASES[1 - game.team]] if game.team is not None else others[:1]
-            for tx, ty in targets:
+            targets = [game.map.flag_bases[1 - game.team]] if game.team is not None else others[:1]
+            for tx, ty, *_ in targets:
                 for ang in [i * math.pi / 8 for i in range(16)]:
-                    if cast_ray(tx, ty, ang)[0] > 3.3:
+                    if game.map.cast_ray(tx, ty, ang)[0] > 3.3:
                         game.x, game.y = tx + math.cos(ang) * 3, ty + math.sin(ang) * 3
                         game.a, game.p = ang + math.pi, -0.15
                         return
         invoke(face_other, delay=2.5)
+        if os.environ.get("MISKI_MENU"):                 # (test) zrzut z otwartym menu Esc
+            invoke(game.open_menu, delay=3.2)
 
         # Tryb testowy: ustaw kamerę, zrób zrzut i zakończ.
         def shot():

@@ -11,7 +11,7 @@ Uruchom:  python server.py                 (okno serwera; start od razu z ostatn
 Okno serwera (serwer_okno.py, CustomTkinter) pozwala zmienić mapę, tryb, boty i ich poziom;
 [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze przechodzą sami).
 Ustawienia zapisują się w folderze użytkownika (serwer.json obok ustawień gry). Przy pierwszym
-uruchomieniu: mapa nr 1 z listy, 6 botów, poziom 30.
+uruchomieniu: „Leśna Polana 32-21”, 6 botów, poziom 30.
 
 Założenia:
 - grafika jest po stronie klienta (Ursina); serwer zna tylko mapę z góry
@@ -24,6 +24,10 @@ Założenia:
   wychodzi, bot wraca na jego miejsce.
 """
 import argparse
+import functools
+import re
+import threading
+import unicodedata
 import json
 import math
 import os
@@ -35,23 +39,69 @@ import time
 from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
     BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
-    FLAG_BASES, FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
-    MODE_CTF, MODE_DM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE, SPAWN_POINTS,
-    TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TEAM_SPAWNS, TICK_RATE,
-    MAP, decode, encode, ground_height, is_wall, move_with_collision, ray_circle_distance, set_map, trace_shot,
+    FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
+    MAP_REQUEST_PARTS, MODE_CTF, MODE_DM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
+    TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE,
+    MapPackage, clock, decode, encode, ray_circle_distance,
 )
 import mapa
 import settings
+from siec import beacon_message, broadcast_addresses, computer_name, local_ip, new_server_id
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
+FLAG_REACH_Z = 1.2         # flagę podnosi miś stojący na tym samym piętrze (nie przez strop)
 FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
 
 BEAR_NAMES = ["Brunatny", "Polarny", "Panda", "Koala", "Grizzly", "Uszatek", "Baribal", "Malajski"]
 
 
+# Litery z innych alfabetów, które wyglądają jak łacińskie (cyrylica, greka), i cyfry udające litery.
+LOOKALIKES = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c",
+    "т": "t", "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ɡ": "g", "ⅼ": "l",
+    "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t",
+    "υ": "u", "χ": "x", "ω": "w", "ł": "l", "ø": "o", "ß": "ss",
+})
+LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a",
+                      "$": "s", "l": "i"})
+
+
+def _plain_letters(name):
+    """Małe litery bez ogonków i bez udających je znaków z innych alfabetów („Zły Мiś” → „zly mis”)."""
+    text = unicodedata.normalize("NFKC", str(name)).casefold().translate(LOOKALIKES)
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).translate(LOOKALIKES)
+
+
+def same_name_key(name):
+    """Czy dwa nicki to „ten sam” nick w grze: bez wielkości liter, spacji, kropek i ogonków,
+    a podobne litery z innych alfabetów liczą się jak łacińskie. Cyfry zostają („Miś 2” ≠ „Miś”)."""
+    return "".join(ch for ch in _plain_letters(name) if ch.isalnum())
+
+
 def name_key(name):
-    """Postać nicka do porównań: bez wielkości liter i bez spacji („Zły Miś” = „złymiś”)."""
-    return "".join(str(name).casefold().split())
+    """Postać nicka do blokady – jeszcze ostrzejsza niż same_name_key: cyfry udające litery
+    („M1ś”), inne cyfry i znaki są pomijane, a powtórzone litery liczą się raz („Złyyy” = „Zły”).
+    Dzięki temu blokady nie obejdzie się kropką, cyfrą na końcu ani literą z cyrylicy."""
+    text = re.sub(r"[\W\d_]+$", "", _plain_letters(name))      # liczba na końcu to dopisek, nie litery
+    text = "".join(ch for ch in text.translate(LEET) if ch.isalpha())
+    text = "".join(ch for i, ch in enumerate(text) if i == 0 or ch != text[i - 1])
+    return text or same_name_key(name)            # nick z samych cyfr („1337”) – porównujemy dokładniej
+
+
+BOT_PREFIX = re.compile(r"^\W*b\W*[o0]\W*t(?:[\W_]|$)")   # „Bot-…”, „bot …”, „B.o.t_…”, „B0t:…”
+
+
+def strip_bot_prefix(name):
+    """Przedrostek „Bot-” mają tylko boty serwera: człowiekowi go zdejmujemy („Bot-Panda” → „Panda”)."""
+    plain = _plain_letters(name)
+    while True:
+        m = BOT_PREFIX.match(plain)
+        if not m:
+            return name.strip()
+        name, plain = name[m.end():], plain[m.end():]
+        if not name.strip():
+            return ""
 
 
 class BanList:
@@ -95,14 +145,14 @@ class BanList:
 
 
 class Player:
-    def __init__(self, pid, name, addr, team, brain_cls=None):
+    def __init__(self, pid, name, addr, team, start, brain_cls=None):
         self.id = pid
         self.brain = brain_cls(self) if brain_cls else None   # tylko boty mają mózg
         self.name = name[:16] or f"Miś{pid}"
         self.addr = addr
         self.team = team
-        self.x, self.y, self.a = SPAWN_POINTS[0][0], SPAWN_POINTS[0][1], 0.0
-        self.z, self.p = 0.0, 0.0  # wysokość stóp (skok) i pochylenie wzroku
+        self.x, self.y, self.a = start[0], start[1], 0.0
+        self.z, self.p = start[2], 0.0   # wysokość stóp (piętro, skok) i pochylenie wzroku
         self.hp = MAX_HP
         self.alive = True
         self.respawn_at = 0.0
@@ -110,10 +160,10 @@ class Player:
         self.score = 0             # fragi
         self.deaths = 0
         self.captures = 0          # przechwycone flagi
-        self.last_seen = time.time()
+        self.last_seen = clock()
         self.last_shot = 0.0
         self.shot_seq = None       # licznik strzałów od klienta (odporny na zgubione pakiety); None = nieznany
-        self.last_move = time.time()
+        self.last_move = clock()
         self.behind_since = None    # od kiedy serwer nie nadąża za pozycją klienta
 
     def to_dict(self):
@@ -124,7 +174,7 @@ class Player:
             "sp": self.spawn_id, "s": self.score, "d": self.deaths, "c": self.captures,
             "b": 1 if self.is_bot else 0,
             # ile sekund do odrodzenia (tylko gdy miś nie żyje) – klient rysuje z tego pasek
-            "rs": 0.0 if self.alive else round(max(0.0, self.respawn_at - time.time()), 2),
+            "rs": 0.0 if self.alive else round(max(0.0, self.respawn_at - clock()), 2),
         }
 
     @property
@@ -136,25 +186,95 @@ class Flag:
     """Flaga drużyny: w bazie, niesiona przez misia przeciwników albo porzucona."""
     AT_BASE, CARRIED, DROPPED = "base", "carried", "dropped"
 
-    def __init__(self, team):
+    def __init__(self, team, base):
         self.team = team
+        self.base = base           # (x, y, z) bazy na mapie; w trybie bez flag mapa może jej nie mieć
         self.reset()
 
     def reset(self):
         self.state = Flag.AT_BASE
-        self.x, self.y = FLAG_BASES[self.team]
+        self.x, self.y, self.z = self.base
         self.carrier = None
         self.dropped_at = 0.0
 
     def to_dict(self):
         return {"t": self.team, "st": self.state, "x": round(self.x, 2), "y": round(self.y, 2),
-                "c": self.carrier.id if self.carrier else 0}
+                "z": round(self.z, 2), "c": self.carrier.id if self.carrier else 0}
+
+
+def open_game_socket(port):
+    """Gniazdo gry na wyłączność: drugi program na tym samym porcie dostanie błąd (OSError).
+
+    Celowo bez SO_REUSEADDR: dla UDP nie jest potrzebne (nie ma stanu TIME_WAIT, port wolny
+    od razu po zamknięciu), a pozwala dwóm serwerom zająć ten sam port – na Windows zawsze,
+    na Linuksie gdy oba je ustawią. Pakiety graczy rozjeżdżały się wtedy losowo między serwery.
+    Na Windows SO_EXCLUSIVEADDRUSE dodatkowo nie pozwala nikomu „podpiąć się” pod nasz port.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):             # tylko Windows
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        sock.bind(("0.0.0.0", port))
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+# --- tylko jedna kopia serwera na danym porcie ---------------------------
+_instance_lock = None      # trzymane do końca programu; system zwalnia je sam po jego zamknięciu
+
+
+def acquire_single_instance(port):
+    """True, gdy to jedyny serwer Miśki LL na tym porcie na tym komputerze; False, gdy inny już działa.
+
+    Windows: nazwany mutex (znika sam, gdy program się zamknie – także po awarii).
+    Linux/macOS: blokada pliku (flock) w folderze ustawień – też zwalniana przez system.
+    Serwery na różnych portach (--port) mogą działać obok siebie.
+    """
+    global _instance_lock
+    if _instance_lock is not None:
+        return True
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        handle = kernel32.CreateMutexW(None, False, f"Local\\MiskiLL-Serwer-{port}")
+        if not handle:
+            return True                       # nie udało się sprawdzić – port i tak jest pilnowany
+        if ctypes.get_last_error() == 183:    # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            return False
+        _instance_lock = handle
+        return True
+    try:
+        import fcntl
+        os.makedirs(settings.settings_dir(), exist_ok=True)
+        f = open(os.path.join(settings.settings_dir(), f"serwer-{port}.lock"), "a")
+    except (ImportError, OSError):
+        return True
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    _instance_lock = f
+    return True
+
+
+def already_running_text(port):
+    return (f"Serwer Miśki LL już działa na tym komputerze (port {port}).\n\n"
+            "Nie trzeba go uruchamiać drugi raz – gracze łączą się z tym, który już działa.")
 
 
 class GameServer:
-    def __init__(self, port, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
+    def __init__(self, port, game_map, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
                  log_fn=None, banned=None):
         self.port = port
+        self.map = game_map        # GameMap, na której gra ten serwer (każdy serwer ma własną)
+        self.map_package = MapPackage(game_map)   # skrót mapy i kawałki do pobrania przez klientów
         self.banned = banned if banned is not None else BanList()   # zablokowane nicki
         self.ban_logged = {}       # addr -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem
         self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
@@ -162,17 +282,19 @@ class GameServer:
         self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
         self.mode = mode
         self.capture_limit = capture_limit
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(("0.0.0.0", port))
+        self.sock = open_game_socket(port)
         self.sock.setblocking(False)
         self.beacon = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.beacon.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        self.server_id = new_server_id()   # ten sam serwer usłyszany przez dwie karty = jedna pozycja w grze
+        self.host_name = computer_name()
+        self.beacon_targets = []           # 255.255.255.255 + adres rozgłoszeniowy każdej karty sieciowej
+        self.next_targets = 0.0
         self.players = {}          # addr -> Player
         self.next_id = 1
         self.events = []           # [(czas, tekst)] – feed zdarzeń
         self.shots = []            # [(czas, dict)] – smugi strzałów do narysowania przez klientów
-        self.flags = {TEAM_BROWN: Flag(TEAM_BROWN), TEAM_POLAR: Flag(TEAM_POLAR)}
+        self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
         self.team_score = [0, 0]
         self.winner = -1           # drużyna, która wygrała rundę (w trakcie przerwy)
         self.round_restart_at = 0.0
@@ -190,7 +312,7 @@ class GameServer:
             self.log_fn(line)
 
     def add_event(self, text):
-        self.events.append((time.time(), text))
+        self.events.append((clock(), text))
         self.events = self.events[-6:]
         self.log(text)
 
@@ -207,28 +329,29 @@ class GameServer:
 
     def pick_spawn(self, me):
         """Wybiera punkt odrodzenia (w CTF – we własnej bazie) najdalej od żywych przeciwników."""
-        points = TEAM_SPAWNS[me.team] if self.ctf else SPAWN_POINTS
+        points = self.map.team_spawns[me.team] if self.ctf else self.map.spawn_points
         others = [p for p in self.players.values() if self.enemies(me, p) and p.alive]
         # punkt zajęty przez innego misia (np. kolegę z drużyny) tylko w ostateczności –
         # inaczej misie odrodzone jeden w drugim odpychają się nawzajem
-        taken = [(p.x, p.y) for p in self.players.values() if p is not me and p.alive]
+        taken = [(p.x, p.y, p.z) for p in self.players.values() if p is not me and p.alive]
 
         def free(sp):
-            return all(math.hypot(sp[0] - tx, sp[1] - ty) >= BEAR_SPACING for tx, ty in taken)
+            return all(math.hypot(sp[0] - tx, sp[1] - ty) >= BEAR_SPACING or abs(sp[2] - tz) >= BEAR_HEIGHT
+                       for tx, ty, tz in taken)
 
         def score(sp):
-            far = min(math.hypot(sp[0] - o.x, sp[1] - o.y) for o in others) if others else 0.0
+            far = min(math.hypot(sp[0] - o.x, sp[1] - o.y, (sp[2] - o.z) * 0.5) for o in others) if others else 0.0
             return (free(sp), far + random.random())
         return max(points, key=score)
 
     def respawn(self, p):
-        p.x, p.y = self.pick_spawn(p)
+        p.x, p.y, spawn_z = self.pick_spawn(p)
         p.a = random.uniform(-math.pi, math.pi)
-        p.z, p.p = ground_height(p.x, p.y), 0.0
+        p.z, p.p = self.map.ground_height(p.x, p.y, spawn_z), 0.0
         p.hp = MAX_HP
         p.alive = True
         p.spawn_id += 1
-        p.last_move = time.time()
+        p.last_move = clock()
         p.behind_since = None
         if p.brain:
             p.brain.reset()
@@ -237,6 +360,32 @@ class GameServer:
     def bots(self):
         return [p for p in self.players.values() if p.is_bot]
 
+    def free_name(self, wanted, me=None):
+        """Nick dla człowieka: bez przedrostka „Bot-”, a gdy ktoś już gra pod tym nickiem
+        (albo bardzo podobnym) – z kolejnym numerem: „Miś”, „Miś 2”, „Miś 3”…"""
+        base = settings.clean_name(strip_bot_prefix(wanted)) or random.choice(BEAR_NAMES)
+        taken = {same_name_key(p.name) for p in self.players.values() if p is not me}
+        if same_name_key(base) not in taken:
+            return base
+        for n in range(2, 100):
+            suffix = f" {n}"
+            name = base[:settings.NAME_LIMIT - len(suffix)].rstrip() + suffix
+            if same_name_key(name) not in taken:
+                return name
+        return f"Miś {self.next_id}"
+
+    @staticmethod
+    def renamed_note(wanted, name):
+        """Dopisek w zdarzeniach, gdy gracz dostał inny nick niż chciał."""
+        if not wanted or wanted == name:
+            return ""
+        stripped = settings.clean_name(strip_bot_prefix(wanted))
+        if stripped == name:
+            return f" (jako „{name}” – przedrostek „Bot-” mają tylko boty)"
+        if not stripped:
+            return f" (jako „{name}”)"
+        return f" (jako „{name}” – nick „{stripped}” jest zajęty)"
+
     def humans(self):
         return [p for p in self.players.values() if not p.is_bot]
 
@@ -244,7 +393,8 @@ class GameServer:
         used = {p.name for p in self.players.values()}
         free = [n for n in BOT_NAMES if f"Bot-{n}" not in used]
         name = f"Bot-{free[0]}" if free else f"Bot-{self.next_id}"
-        p = Player(self.next_id, name, ("bot", self.next_id), self.choose_team(), BotBrain)
+        p = Player(self.next_id, name, ("bot", self.next_id), self.choose_team(), self.map.spawn_points[0],
+                   functools.partial(BotBrain, game_map=self.map))
         self.next_id += 1
         self.players[p.addr] = p
         self.respawn(p)
@@ -285,7 +435,8 @@ class GameServer:
                 flag.state = Flag.DROPPED
                 flag.carrier = None
                 flag.x, flag.y = p.x, p.y
-                flag.dropped_at = time.time()
+                flag.z = self.map.ground_height(p.x, p.y, p.z)     # spada na podłogę pod misiem
+                flag.dropped_at = clock()
                 self.add_event(f"{p.name} gubi flagę drużyny {TEAM_NAMES[flag.team]}")
 
     def update_flags(self, now):
@@ -293,7 +444,7 @@ class GameServer:
             return
         for flag in self.flags.values():
             if flag.state == Flag.CARRIED:
-                flag.x, flag.y = flag.carrier.x, flag.carrier.y
+                flag.x, flag.y, flag.z = flag.carrier.x, flag.carrier.y, flag.carrier.z
             elif flag.state == Flag.DROPPED and now - flag.dropped_at > FLAG_RETURN_TIME:
                 flag.reset()
                 self.add_event(f"Flaga drużyny {TEAM_NAMES[flag.team]} wraca do bazy")
@@ -301,7 +452,7 @@ class GameServer:
             if not p.alive:
                 continue
             for flag in self.flags.values():
-                near = math.hypot(p.x - flag.x, p.y - flag.y) < FLAG_TOUCH
+                near = math.hypot(p.x - flag.x, p.y - flag.y) < FLAG_TOUCH and abs(p.z - flag.z) < FLAG_REACH_Z
                 if flag.team != p.team:
                     if near and flag.state in (Flag.AT_BASE, Flag.DROPPED):
                         flag.state, flag.carrier = Flag.CARRIED, p
@@ -313,7 +464,7 @@ class GameServer:
             own = self.flags[p.team]
             enemy = self.flags[1 - p.team]
             if enemy.carrier is p and own.state == Flag.AT_BASE and \
-                    math.hypot(p.x - own.x, p.y - own.y) < FLAG_TOUCH:
+                    math.hypot(p.x - own.x, p.y - own.y) < FLAG_TOUCH and abs(p.z - own.z) < FLAG_REACH_Z:
                 enemy.reset()
                 p.captures += 1
                 self.team_score[p.team] += 1
@@ -343,39 +494,70 @@ class GameServer:
                 self.sock.sendto(encode({"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}), addr)
                 return
             if p is None:
-                name = settings.clean_name(msg.get("name") or "") or random.choice(BEAR_NAMES)
-                if name in self.banned:
+                wanted = settings.clean_name(msg.get("name") or "")
+                if wanted in self.banned:            # zablokowany nick – także z kropką, cyfrą, cyrylicą…
+                    name = wanted
                     self.send_ban(addr)
-                    now = time.time()
+                    now = clock()
                     if now - self.ban_logged.get(addr, 0.0) > 30:
                         self.ban_logged[addr] = now
                         self.log(f"Zablokowany nick „{name}” próbuje wejść – nie wpuszczam")
                     return
-                p = Player(self.next_id, name, addr, self.choose_team())
+                name = self.free_name(wanted)        # bez „Bot-”, zajęty nick dostaje numer
+                if msg.get("map") != self.map_package.sha:
+                    # klient nie ma jeszcze naszej mapy: podajemy nazwę i skrót, resztę pobierze sam
+                    # ("mapget"); do gry wejdzie dopiero z mapą – nikt nie strzela do pobierającego
+                    self.sock.sendto(encode(self.map_package.info()), addr)
+                    return
+                p = Player(self.next_id, name, addr, self.choose_team(), self.map.spawn_points[0])
                 self.next_id += 1
                 self.players[addr] = p
                 self.respawn(p)
                 team = f" (drużyna {TEAM_NAMES[p.team]})" if self.ctf else ""
-                self.add_event(f"{p.name} wchodzi do gry{team}")
+                self.add_event(f"{p.name} wchodzi do gry{team}" + self.renamed_note(wanted, name))
                 self.sync_bots(newcomer=p)
-            # mapa jedzie razem z powitaniem: klient nie musi mieć pliku mapy
-            self.sock.sendto(encode({"t": "welcome", "id": p.id, "m": self.mode, "map": MAP.to_dict()}), addr)
+            self.sock.sendto(encode({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha}), addr)
+        elif t == "mapget":
+            self.send_map_parts(msg, addr)
         elif p is None:
             return
         elif t == "input":
-            p.last_seen = time.time()
+            p.last_seen = clock()
             self.apply_input(p, msg)
         elif t == "name":
-            new = settings.clean_name(msg.get("name", ""))
-            if new and new in self.banned:
+            wanted = settings.clean_name(msg.get("name", ""))
+            if wanted and wanted in self.banned:
                 self.add_event(f"{p.name} zmienia nazwę na zablokowaną i wylatuje z gry")
                 self.kick(p)
-            elif new and new != p.name:
-                self.add_event(f"{p.name} zmienia nazwę na {new}")
-                p.name = new
+            elif wanted:
+                new = self.free_name(wanted, me=p)
+                if new != p.name:
+                    self.add_event(f"{p.name} zmienia nazwę na {new}" + self.renamed_note(wanted, new))
+                    p.name = new
         elif t == "bye":
             self.remove(addr, f"{p.name} wychodzi")
             self.sync_bots()
+
+    def send_map_parts(self, msg, addr):
+        """Wysyła kawałki mapy, o które prosi klient (najwyżej MAP_REQUEST_PARTS naraz).
+        Prośba o starą mapę (np. po [Restart] z inną mapą) dostaje w odpowiedzi opis nowej."""
+        pack = self.map_package
+        if msg.get("sha") != pack.sha:
+            self.sock.sendto(encode(pack.info()), addr)
+            return
+        wanted = msg.get("i")
+        if not isinstance(wanted, list):
+            return
+        sent = set()
+        for i in wanted:
+            if len(sent) >= MAP_REQUEST_PARTS:
+                break
+            if isinstance(i, int) and 0 <= i < len(pack.parts) and i not in sent:
+                sent.add(i)
+                try:
+                    self.sock.sendto(encode(pack.chunk(i)), addr)
+                except OSError:
+                    pass
 
     def send_ban(self, addr):
         msg = encode({"t": "reject", "why": BAN_MESSAGE, "ban": 1})
@@ -396,7 +578,10 @@ class GameServer:
         """Blokuje nick (na stałe) i od razu wyrzuca wszystkich graczy, którzy go noszą."""
         self.banned.add(name)
         self.log(f"Nick „{name}” zablokowany")
-        for p in [p for p in self.humans() if p.name in self.banned]:
+        # wylatuje ten konkretny nick; podobne nicki (inna kropka, cyfra, litera z cyrylicy)
+        # nie wejdą już do gry, ale kogoś, kto akurat gra jako „Miś”, blokada „Miś 2” nie wyrzuca
+        key = same_name_key(name)
+        for p in [p for p in self.humans() if same_name_key(p.name) == key]:
             self.kick(p)
 
     def remove(self, addr, text):
@@ -405,7 +590,7 @@ class GameServer:
         self.add_event(text)
 
     def apply_input(self, p, msg):
-        now = time.time()
+        now = clock()
         try:
             x, y, a = float(msg["x"]), float(msg["y"]), float(msg["a"])
             z, pitch = float(msg.get("z", 0.0)), float(msg.get("p", 0.0))
@@ -422,9 +607,9 @@ class GameServer:
                 return
         # Pozycja ze starego życia (przed odrodzeniem) jest ignorowana.
         if sp == p.spawn_id:
-            self.follow_client(p, x, y, now)
+            self.follow_client(p, x, y, z, now)
             # stopy nie niżej niż podłoga i nie wyżej niż skok (spadać wolno z każdej wysokości)
-            ground = ground_height(p.x, p.y)
+            ground = self.map.ground_height(p.x, p.y, min(z, p.z + MAX_JUMP_Z))
             p.z = max(ground, min(z, max(p.z, ground + MAX_JUMP_Z)))
             p.last_move = now
         # Nowe strzały: różnica liczników (maks. 1 na raz, kontrola szybkostrzelności).
@@ -434,7 +619,7 @@ class GameServer:
                 p.last_shot = now
                 self.fire(p)
 
-    def follow_client(self, p, x, y, now):
+    def follow_client(self, p, x, y, z, now):
         """Przyjmuje pozycję od klienta, ale nie szybciej niż miś może biec.
 
         Gdy klient jest dalej niż pozwala szybkość (np. odepchnął go inny miś stojący w tym samym
@@ -447,7 +632,7 @@ class GameServer:
         dt = now - p.last_move
         max_step = MOVE_SPEED * max(dt, 1.0 / TICK_RATE) * 1.5 + 0.2
         gap = math.hypot(x - p.x, y - p.y)
-        if is_wall(x, y):
+        if self.map.solid_at(x, y, z + 0.6):     # w ścianie albo w stropie – nie przyjmujemy
             pass
         elif gap <= max_step:
             p.x, p.y = x, y
@@ -460,7 +645,7 @@ class GameServer:
                 p.behind_since = None
             else:
                 k = max_step / gap
-                p.x, p.y = move_with_collision(p.x, p.y, (x - p.x) * k, (y - p.y) * k, p.z)
+                p.x, p.y = self.map.move_with_collision(p.x, p.y, (x - p.x) * k, (y - p.y) * k, p.z)
 
     def fire(self, shooter):
         """Strzał natychmiastowy (hitscan) w 3D.
@@ -470,7 +655,7 @@ class GameServer:
         W CTF pocisk przelatuje przez misie z własnej drużyny.
         """
         eye = shooter.z + EYE_HEIGHT
-        wall_dist = trace_shot(shooter.x, shooter.y, eye, shooter.a, shooter.p)
+        wall_dist = self.map.trace_shot(shooter.x, shooter.y, eye, shooter.a, shooter.p)
         slope = math.tan(shooter.p)
         best, best_d = None, wall_dist
         for p in self.players.values():
@@ -482,7 +667,7 @@ class GameServer:
             h = eye + slope * max(d, 0.0)
             if p.z <= h <= p.z + BEAR_HEIGHT:
                 best, best_d = p, d
-        self.shots.append((time.time(), {
+        self.shots.append((clock(), {
             "o": shooter.id, "x": round(shooter.x, 2), "y": round(shooter.y, 2), "z": round(eye, 2),
             "a": round(shooter.a, 3), "p": round(shooter.p, 3), "d": round(best_d, 2),
             "h": best.id if best else 0,
@@ -494,14 +679,14 @@ class GameServer:
             best.hp = 0
             best.alive = False
             best.deaths += 1
-            best.respawn_at = time.time() + RESPAWN_TIME
+            best.respawn_at = clock() + RESPAWN_TIME
             shooter.score += 1
             self.add_event(f"{shooter.name} rozprawił się z {best.name}")
             self.drop_flag_of(best)
 
     # --- pętla główna ---------------------------------------------------
     def update(self):
-        now = time.time()
+        now = clock()
         for addr, p in list(self.players.items()):
             if addr not in self.players:
                 continue                    # usunięty przed chwilą przez sync_bots
@@ -544,20 +729,25 @@ class GameServer:
             except OSError:
                 pass
 
-    def send_beacon(self):
-        try:
-            self.beacon.sendto(encode({"t": "miski-ll", "port": self.port, "n": len(self.players),
-                                       "m": self.mode, "v": GAME_VERSION, "map": MAP.name}),
-                               ("255.255.255.255", DISCOVERY_PORT))
-        except OSError:
-            pass  # brak sieci z rozgłaszaniem – klient poda adres ręcznie
+    def send_beacon(self, now):
+        if now >= self.next_targets:         # karty sieciowe mogą się zmienić (Wi-Fi, VPN) – co 15 s od nowa
+            self.beacon_targets = broadcast_addresses()
+            self.next_targets = now + 15.0
+        data = encode(beacon_message(self.server_id, self.port, len(self.players), self.mode,
+                                     self.map.name, self.host_name))
+        for target in self.beacon_targets:
+            try:
+                self.beacon.sendto(data, (target, DISCOVERY_PORT))
+            except OSError:
+                pass  # ta karta nie rozgłasza – klient poda adres ręcznie
 
     def start(self, console=True):
         """Wypisuje powitanie i wpuszcza boty; potem wołaj step() w pętli (robi to run())."""
         mode = "CTF (brunatne kontra polarne)" if self.ctf else "każdy na każdego"
         end = " Ctrl+C kończy." if console else ""
         self.log(f"Serwer Miśki LL {GAME_VERSION}, tryb: {mode}, UDP {self.port}.{end}")
-        self.log(f"Mapa: {MAP.name} ({MAP.width}x{MAP.height})")
+        self.log(f"Mapa: {self.map.name} ({self.map.width}x{self.map.height}{', pięter nad parterem: ' + str(len(self.map.stories) - 1) if self.map.has_upper else ''}, "
+                 f"skrót {self.map_package.sha[:8]})")
         self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "
                  f"poziom botów: {self.bot_level} (trafiają średnio {self.bot_level} na 100 strzałów)")
         ip = local_ip()
@@ -565,7 +755,7 @@ class GameServer:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
                      f"uruchom ją z opcją --host {ip})")
         self.sync_bots()
-        self.next_tick = time.time()
+        self.next_tick = clock()
         self.next_beacon = 0.0
 
     def step(self):
@@ -580,7 +770,7 @@ class GameServer:
             msg = decode(data)
             if msg:
                 self.handle(msg, addr)
-        now = time.time()
+        now = clock()
         if now >= self.next_tick:
             self.tick += 1
             self.update()
@@ -589,12 +779,12 @@ class GameServer:
             if self.next_tick < now - 0.5:
                 self.next_tick = now
         if now >= self.next_beacon:
-            self.send_beacon()
+            self.send_beacon(now)
             self.next_beacon = now + 1.0
 
     def run(self, stop=None, lock=None):
         """Pętla serwera. stop – threading.Event kończący pętlę; lock – blokada, którą okno
-        serwera bierze na chwilę, gdy czyta listę graczy albo sprawdza nową mapę."""
+        serwera bierze na chwilę, gdy czyta listę graczy albo blokuje nick."""
         self.start(console=stop is None)
         while stop is None or not stop.is_set():
             if lock is None:
@@ -614,16 +804,6 @@ class GameServer:
                     pass
         self.sock.close()
         self.beacon.close()
-
-
-def local_ip():
-    """Adres IP tego komputera w sieci lokalnej (nic nie jest wysyłane)."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.168.255.255", 1))
-            return s.getsockname()[0]
-    except OSError:
-        return ""
 
 
 # --- konfiguracja serwera (pytania przy starcie i ich zapis) -------------
@@ -667,28 +847,32 @@ def ask(prompt, default):
 
 
 def map_choices():
-    maps = mapa.list_maps()
+    """[(ścieżka, opis)] map do wyboru; mapy z „Moich map” mają dopisek „(moja)”, pobrane – „(pobrana)”."""
+    mapa.share_old_downloads()                    # mapy pobrane przed 0.0.3.6 (raz)
+    maps = [(path, name + mapa.map_tag(path)) for path, name in mapa.list_maps()]
     if not maps:                                  # brak plików map – zostaje mapa wbudowana w grę
         maps = [("", f"{mapa.BUILTIN_NAME} (wbudowana)")]
     return maps
 
 
 def map_label(file_name):
+    key = mapa.canonical_key(file_name)
     for path, name in map_choices():
-        if os.path.basename(path) == file_name:
+        if mapa.map_key(path) == key:
             return name
     return mapa.BUILTIN_NAME if not file_name else file_name
 
 
 def ask_map(default_file):
     maps = map_choices()
-    files = [os.path.basename(path) for path, _ in maps]
+    files = [mapa.map_key(path) for path, _ in maps]
+    default_file = mapa.canonical_key(default_file)
     default = files.index(default_file) + 1 if default_file in files else 1
     if len(maps) == 1:
         return files[0]
     print("Mapy (z folderów: " + " oraz ".join(mapa.maps_dirs()) + "):")
     for i, (path, map_name) in enumerate(maps, 1):
-        print(f"  {i}. {map_name}" + (f"  [{os.path.basename(path)}]" if path else ""))
+        print(f"  {i}. {map_name}" + (f"  [{mapa.map_key(path)}]" if path else ""))
     while True:
         text = ask("Którą mapę wybrać?", default) or str(default)
         if text.isdigit() and 1 <= int(text) <= len(maps):
@@ -706,7 +890,8 @@ def ask_number(prompt, default, low, high):
         print(f"Podaj liczbę od {low} do {high}.")
 
 
-FIRST_RUN = {"boty": 6, "poziom": 30}     # pierwsze uruchomienie: mapa nr 1, 6 botów, poziom 30
+FIRST_MAP = "lesna_polana_32_21.json"   # pierwsze uruchomienie: mała, prosta mapa (lista jest alfabetyczna)
+FIRST_RUN = {"boty": 6, "poziom": 30}     # pierwsze uruchomienie: Leśna Polana, 6 botów, poziom 30
 
 
 def read_map(file_name, ctf):
@@ -739,10 +924,11 @@ def load_map(file_name, ctf):
 def initial_config(args):
     """Ustawienia na start: zapisane (albo pierwsze uruchomienie), a opcje z wiersza poleceń wygrywają."""
     saved = load_config()
-    files = [os.path.basename(path) for path, _ in map_choices()]
+    files = [mapa.map_key(path) for path, _ in map_choices()]
+    saved_map = mapa.canonical_key(saved.get("mapa")) if isinstance(saved.get("mapa"), str) else None
     boty, poziom = saved.get("boty"), saved.get("poziom")
     cfg = {
-        "mapa": saved.get("mapa") if saved.get("mapa") in files else files[0],   # mapa nr 1 z listy
+        "mapa": saved_map if saved_map in files else (FIRST_MAP if FIRST_MAP in files else files[0]),
         "boty": boty if isinstance(boty, int) and 0 <= boty <= 16 else FIRST_RUN["boty"],
         "poziom": clamp_level(poziom) if isinstance(poziom, int) else FIRST_RUN["poziom"],
         "tryb": saved.get("tryb") if saved.get("tryb") in (MODE_CTF, MODE_DM) else MODE_CTF,
@@ -750,7 +936,7 @@ def initial_config(args):
         else CAPTURE_LIMIT,
     }
     if args.mapa is not None:
-        cfg["mapa"] = args.mapa
+        cfg["mapa"] = mapa.canonical_key(args.mapa) or args.mapa   # nieznana: read_map powie, czego brakuje
     if args.boty is not None:
         cfg["boty"] = max(0, min(16, args.boty))
     if args.poziom is not None:
@@ -818,17 +1004,69 @@ def main():
         else:
             serwer_okno.run(args)
             return
+    if not acquire_single_instance(args.port):
+        print(already_running_text(args.port).replace("\n\n", "\n"))
+        if interactive():
+            input("Naciśnij Enter, aby zamknąć okno.")
+        sys.exit(1)
     cfg = configure(args)
     game_map = load_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)
     if game_map is None:
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
-    set_map(game_map)
     try:
-        GameServer(args.port, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"]).run()
+        game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"])
+        lock = threading.Lock()
+        if interactive():
+            threading.Thread(target=console_commands, args=(game, lock), daemon=True).start()
+        game.run(lock=lock)
     except KeyboardInterrupt:
         print("\nSerwer zatrzymany.")
+
+
+CONSOLE_HELP = ("Komendy: lista – gracze;  zablokuj <nr albo nick>;  odblokuj <nick>;  "
+                "zablokowane – lista blokad;  pomoc")
+
+
+def console_command(game, line):
+    """Jedna komenda wpisana w konsoli serwera (tryb --konsola). Zwraca tekst odpowiedzi."""
+    cmd, _, arg = line.strip().partition(" ")
+    cmd, arg = cmd.casefold(), arg.strip()
+    if cmd in ("lista", "gracze"):
+        humans = game.humans()
+        if not humans:
+            return "Nie ma graczy (same boty)."
+        return "\n".join(f"  {p.id}. {p.name}  ({p.addr[0]})  fragi {p.score}, zgony {p.deaths}" for p in humans)
+    if cmd == "zablokuj" and arg:
+        target = next((p for p in game.humans() if arg.isdigit() and p.id == int(arg)), None)
+        name = target.name if target else arg
+        game.ban(name)
+        return f"Zablokowano nick „{name}” (także podobne: z kropką, cyfrą, inną wielkością liter)."
+    if cmd == "odblokuj" and arg:
+        if arg not in game.banned:
+            return f"Nick „{arg}” nie jest zablokowany."
+        game.banned.remove(arg)
+        return f"Odblokowano nick „{arg}”."
+    if cmd == "zablokowane":
+        return "\n".join("  " + n for n in game.banned.names) or "Nie ma zablokowanych nicków."
+    return CONSOLE_HELP
+
+
+def console_commands(game, lock):
+    """Wątek czytający komendy z konsoli (serwer bez okna)."""
+    time.sleep(0.5)                               # najpierw powitanie serwera, potem podpowiedź
+    print(CONSOLE_HELP, flush=True)
+    while True:
+        try:
+            line = input()
+        except (EOFError, KeyboardInterrupt, OSError):
+            return
+        if not line.strip():
+            continue
+        with lock:
+            answer = console_command(game, line)
+        print(answer, flush=True)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.2.3
+# Miśki LL – wersja 0.0.3.8
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -64,7 +64,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 ## Gra w sieci lokalnej
 
 1. Na jednym komputerze uruchom serwer. Otwiera się **okno serwera** (CustomTkinter) i serwer od razu
-   działa z ostatnimi ustawieniami; przy pierwszym uruchomieniu: mapa nr 1 z listy, 6 botów, poziom 30.
+   działa z ostatnimi ustawieniami; przy pierwszym uruchomieniu: „Leśna Polana 32-21”, 6 botów, poziom 30.
    W oknie zmienia się mapę, tryb (flagi / każdy na każdego), limit flag, liczbę botów i ich poziom;
    **[Restart]** uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze dostają ostrzeżenie
    w grze, a potem same łączą się ponownie i wczytują nową mapę). Okno pokazuje też graczy z wynikami,
@@ -73,8 +73,20 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    **Blokowanie nicków:** kliknięcie nicka gracza na liście w oknie serwera (i potwierdzenie) blokuje
    ten nick na stałe – gracz od razu wylatuje z gry, a przy próbie wejścia widzi
    „Widzę Cię!!! Zmień nazwę użytkownika!” i menu z polem na nową nazwę. Wielkość liter i spacje
-   nie mają znaczenia („Zły Miś” = „złymiś”). Przycisk **Zablokowane nicki** pokazuje listę,
+   nie mają znaczenia („Zły Miś” = „złymiś”), a od 0.0.3.8 także kropki i inne znaki, liczba na końcu, ogonki,
+   powtórzone litery, cyfry udające litery („Z1y M1ś”) i podobne litery z cyrylicy lub greki.
+   Blokada nicku z numerem („Miś 2”) nie wpuści też „Misia” – to ta sama rodzina nicków.
+   **Nicki bez powtórzeń (od 0.0.3.8):** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
+   („Miś 2”); przedrostek „Bot-” mają tylko boty – człowiekowi serwer go zdejmuje („Bot-Panda” → „Panda”).
+   **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>`, `odblokuj <nick>`, `zablokowane`, `pomoc`.
+   Przycisk **Zablokowane nicki** pokazuje listę,
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.json`.
+   **Tylko jeden serwer na porcie:** drugie uruchomienie serwera na tym samym komputerze i porcie
+   (np. dwa kliknięcia „Serwer gry”) pokazuje okienko „Serwer już działa” i wysuwa okno działającego
+   serwera (Windows: nazwany mutex, Linux: blokada pliku `serwer-27960.lock` w folderze ustawień).
+   Gniazdo gry jest zajmowane na wyłączność (Windows: `SO_EXCLUSIVEADDRUSE`, bez `SO_REUSEADDR`),
+   więc gdy port trzyma inny program, okno serwera pokaże „Port … jest zajęty”. Serwery z różnym
+   `--port` mogą działać obok siebie.
    ```
    python server.py                # okno serwera, start od razu
    python server.py --boty 6       # opcje nadpisują zapisane ustawienia (też w oknie)
@@ -90,8 +102,14 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python client.py --okno      # w oknie
    ```
    Przy pierwszym uruchomieniu otworzy się menu: wpisz nazwę misia i kliknij „Wróć do gry”.
-   Klient sam szuka serwera w LAN przez 3 sekundy. Jeśli go nie znajdzie, podaj adres ręcznie:
-   `python client.py --host 192.168.1.20`
+   Klient sam szuka serwerów w LAN (ok. 2–3 sekundy) i łączy się z ostatnio wybranym albo pierwszym
+   w tej samej wersji. Gdy w sieci jest kilka serwerów, **lista jest w menu Esc** (komputer, mapa, tryb,
+   liczba misiów; serwer w innej wersji jest oznaczony) – kliknięcie przełącza grę na inny serwer.
+   Gdy przy starcie nie ma żadnego serwera, gra szuka dalej i sama połączy się z pierwszym, który się pojawi.
+   Jeśli to nie pomoże, podaj adres ręcznie:
+   `python client.py --host 192.168.1.20` (albo nazwa komputera z serwerem, np. `--host pokoj-tata`).
+   Gra przyjmuje pakiety tylko od tego serwera (od 0.0.3.2) – inny komputer w sieci nie podrzuci fałszywego stanu gry.
+   Uszkodzony pakiet (np. od serwera z innej wersji) gra pomija i działa dalej (od 0.0.3.3).
 3. Firewall musi przepuszczać **UDP 27960** (gra) i **UDP 27961** (wyszukiwanie serwera).
    Windows zwykle zapyta o to przy pierwszym uruchomieniu – zezwól dla sieci prywatnej.
 
@@ -100,20 +118,64 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 
 - Wybierz narzędzie po lewej (albo klawisz 1–9, 0) i maluj lewym przyciskiem myszy; prawy przywraca podłogę.
+- **Parter, Piętro 1 i Piętro 2** – zakładki nad siatką (albo klawisz `P`). Każde piętro maluje się osobno.
+  Piętro 1 leży na wysokości poziomu 6 parteru, piętro 2 – na wysokości poziomu 6 piętra 1. Na piętrze jest dodatkowe narzędzie **Pusto (dziura)** –
+  tam nie ma stropu: widać parter i można spaść. W pustych kratkach piętra edytor pokazuje tylko
+  **schody z parteru** (numery poziomów, `↑` = górny stopień, obok którego kładzie się podłogę piętra).
+  Na parterze kreski pokazują, gdzie nad głową jest strop – pod nim podłoga może mieć najwyżej poziom 2,
+  żeby miś się zmieścił.
+- **Schody na piętro** robi się piętro niżej narzędziem Wysokość: 1, 2, 3, 4, 5, 6 w rzędzie, a nad nimi ma być „Pusto”
+  (z parteru na piętro 1, z piętra 1 na piętro 2).
+- Ściana (na parterze albo piętrze 1), nad którą nie ma wyższego piętra, kończy się **murkiem** 1 m nad podłogą następnego piętra: z piętra widać
+  cały parter i można strzelać w dół, ale na murek nie da się wejść ani wskoczyć. Wyższą ścianę stawia się na piętrze.
+- **Tryby gry** – zaznacz, do jakich trybów nadaje się mapa („każdy na każdego” zawsze, „przechwytywanie flagi”
+  do wyboru). Serwer nie uruchomi trybu flagi na mapie, która nie jest do niego oznaczona.
 - **Wysokość** maluje poziom podłogi 0–6 (pół misia na poziom). Różnica 1 poziomu to schody,
   2 poziomy trzeba przeskoczyć, wyższe stopnie są nie do przejścia (ale zeskoczyć można z każdej wysokości).
   Podwyższenia i schody są betonowe.
-- **Rodzaj podłogi** (trawa albo beton) maluje się osobno – zmienia tylko wygląd podłogi na ziemi.
+- **Rodzaj podłogi** maluje się osobno – zmienia tylko wygląd: na parterze trawa, beton albo deski, na piętrze deski albo beton.
 - **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa CTF jest uczciwa.
-- Po prawej jest obracany podgląd 3D i **Sprawdzenie mapy** (flagi, starty, czy da się dojść do flag).
+- Po prawej jest obracany podgląd 3D (z piętrem albo bez) i **Sprawdzenie mapy** (flagi, starty, czy da się dojść
+  do flag także po schodach, czy na całe piętro da się wejść, czy miś mieści się pod stropem).
 - **Zapisz mapę** zapisuje plik `.json`. Włóż go do folderu **`Dokumenty\MiskiLL\mapy`** (skrót „Moje mapy”
   w menu Start) albo do folderu `mapy` obok serwera i uruchom serwer:
   wybierz mapę z listy w oknie serwera (i kliknij [Restart]) albo podaj `--mapa nazwa_pliku`. Gracze dostają mapę od serwera automatycznie.
-- Mapy domyślne (także przykłady w edytorze): „Leśna Polana 32-21”, „Miodowe Wzgórza 32-21”
-  i duży „Wielki las 64-64”.
+
+**Rozpowszechnianie map (od 0.0.3.6):** mapa pobrana z cudzego serwera trafia też do
+`Dokumenty\MiskiLL\mapy\pobrane`. Okno serwera pokazuje ją na liście z dopiskiem „(pobrana)”, więc każdy,
+kto zagrał na tej mapie, może postawić z nią własny serwer (a od niego pobiorą ją kolejni). Nowsza wersja
+mapy o tej samej nazwie zastępuje starszą; mapy, które gracz już ma w swoich folderach, nie są kopiowane.
+Mapy pobrane przed 0.0.3.6 (ze schowka) są kopiowane raz, przy pierwszym otwarciu listy map w serwerze.
+
+**Mapy o tej samej nazwie pliku (od 0.0.3.7):** serwer zapamiętuje mapę razem z folderem:
+`plik.json` – mapa dołączona do gry, `moje/plik.json` – „Moje mapy”, `pobrane/plik.json` – mapa pobrana.
+Na liście w oknie serwera mapy z „Moich map” mają dopisek „(moja)”, a pobrane – „(pobrana)”, więc przerobiona
+`lesna_polana_32_21.json` w „Moich mapach” to osobna pozycja i serwer wczyta właśnie ją.
+Te same nazwy działają w `--mapa` (np. `--mapa moje/lesna_polana_32_21`); sama nazwa pliku, jak dawniej,
+oznacza najpierw folder gry, potem „Moje mapy”.
+
+Jak gra dostaje mapę od serwera: serwer podaje tylko nazwę mapy i jej **skrót SHA-256** (kilkadziesiąt bajtów).
+Gra sprawdza, czy ma już mapę z tym skrótem – w schowku `%APPDATA%\MiskiLL\mapy_pobrane`
+(Linux: `~/.config/miskill/mapy_pobrane`), w folderach map albo jako mapę wbudowaną – i wtedy od razu wchodzi do gry.
+Jeśli nie ma, pobiera ją w małych kawałkach (spakowanych zlib, każdy mieści się w jednym pakiecie UDP),
+prosi ponownie o zgubione, sprawdza skrót i zapisuje mapę w schowku na następny raz.
+W czasie pobierania na dole ekranu widać zielony pasek postępu z napisem „Trwa pobieranie nowej mapy...”.
+Skrót liczony jest z zawartości, więc mapa poprawiona w edytorze pod tą samą nazwą to dla gry nowa mapa –
+nikt nie zagra na starej wersji. Do gry (i pod kule botów) miś wchodzi dopiero, gdy ma już mapę.
+W schowku zostaje 100 ostatnio używanych map.
+- Mapy domyślne (także przykłady w edytorze): „Leśna Polana 32-21”, „Miodowe Wzgórza 32-21”,
+  duży „Wielki las 64-64” i **„Miodowy Most 32-21” – pierwsza mapa z piętrem** (schody przy obu bazach,
+  platformy nad środkiem mapy i most między nimi) oraz **„Miodowa Wieża 32-21” z piętrem 2** (most jest schodami
+  na piętro 2, a z czterech „gniazd” na miodowych filarach widać bazy). Od 0.0.3.8 także mapy autora gry:
+  „Biegajnik 64-64”, „Miodowe pola 50-40” i „Podniesienie 32-21” (z piętrami 1 i 2).
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
 (wstawia przykładowe mapy i numer wersji). Format pliku mapy jest opisany w `mapa.py`.
+
+**Wersja formatu mapy.** Od 0.0.3.0 edytor zapisuje mapy w formacie **2** (`"version": 2`): lista pięter
+`stories` (parter, piętro 1, od 0.0.3.1 także piętro 2) i tryby gry `modes`. Gra i edytor dalej wczytują stare mapy (format 1 = sam parter).
+Mapa z formatu nowszego niż gra jest odrzucana komunikatem „ta mapa jest z nowszej wersji gry” – nie wczyta się
+po cichu bez pięter. Starsze wersje gry (do 0.0.2.7) nie wczytają mapy w formacie 2 (zgłoszą błąd, zamiast jej spłaszczyć).
 
 ### Boty
 
@@ -122,7 +184,8 @@ każdy człowiek, który dołącza, zajmuje miejsce jednego bota, a gdy wychodzi
 Przykład: `--boty 6`, gra 2 ludzi → na mapie są 4 boty; dołącza trzeci człowiek → 3 boty.
 W CTF serwer zabiera bota z liczniejszej drużyny, żeby drużyny były równe.
 W trybie każdy na każdego boty walczą w ruchu (bieg na boki, trzymanie dystansu, pościg za celem)
-i wędrują po całej mapie.
+i wędrują po całej mapie. Na mapach z piętrem boty chodzą po schodach, wchodzą na piętro, zeskakują
+z niego i strzelają w dół albo w górę – ale tylko tam, gdzie nie zasłania strop (przez otwory i z krawędzi).
 
 **Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
 Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.
@@ -140,7 +203,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | W A S D | ruch |
 | Spacja | skok |
 | Tab (przytrzymaj) | tabela wyników |
-| Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, wyjście) |
+| Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, serwery w sieci, wyjście) |
 | F11 | pełny ekran / okno |
 
 ## Ustawienia
@@ -184,11 +247,14 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ## Pliki
 
-- `common.py` – mapa, stałe rozgrywki, ruch z kolizjami, raycast, protokół (JSON w UDP).
-- `server.py` – serwer: gracze, strzały, trafienia, HP, śmierć, odrodzenie, wyniki, rozgłaszanie w LAN.
+- `common.py` – stałe rozgrywki, protokół (JSON w UDP, z pobieraniem mapy w kawałkach) i klasa `GameMap`: mapa razem z ruchem z kolizjami,
+  wysokością podłogi, raycastem, lotem pocisku i szukaniem drogi (każdy serwer, bot i klient ma własny obiekt mapy).
+- `server.py` – serwer: gracze, strzały, trafienia, HP, śmierć, odrodzenie, wyniki.
+- `siec.py` – wyszukiwanie serwerów w LAN: beacon serwera (co 1 s na 255.255.255.255 i adres rozgłoszeniowy
+  każdej karty sieciowej; z wersją gry i protokołu, nazwą komputera, mapą, trybem) i lista serwerów w grze.
 - `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze, blokowanie nicków i dziennik.
 - `settings.py` – zapis i odczyt ustawień gracza.
-- `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie; `mapy/` – mapy.
+- `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie, schowek map pobranych z serwerów; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, misie z ruchomymi kończynami (chód, bieg, skok), broń, HUD, feed zabójstw.
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
@@ -205,9 +271,10 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - `miski.ico` – ikona.
 - `wersja.txt` – nazwa programu, wersja i autor.
 
-Mapy tworzy się w edytorze (wyżej). W pliku mapy `tiles` to znaki kratek: `#` cegła, `W` drewno, `M` miód,
-`.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi; `heights` to cyfry 0–6 (poziom podłogi),
-`floors` to `t` (trawa) albo `c` (beton) – bez tego pola cała podłoga jest trawą. Liczby (obrażenia, prędkość itd.) też są w `common.py`.
+Mapy tworzy się w edytorze (wyżej). Plik mapy ma listę pięter `stories`; w każdym piętrze `tiles` to znaki kratek:
+`#` cegła, `W` drewno, `M` miód, `.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi,
+a na piętrze także `-` (pusto); `heights` to cyfry 0–6 (poziom podłogi), `floors` to `t` (trawa), `c` (beton)
+albo `d` (deski). `modes` to tryby gry (`dm`, `ctf`). Liczby (obrażenia, prędkość itd.) też są w `common.py`.
 
 ## Założenia prototypu
 
@@ -216,7 +283,9 @@ Mapy tworzy się w edytorze (wyżej). W pliku mapy `tiles` to znaki kratek: `#` 
   Strzały, trafienia i życie liczy wyłącznie serwer.
 - Gracz nie wybiera drużyny – serwer przydziela go do mniej licznej.
 - Punkt za przechwycenie wymaga własnej flagi w bazie (jak w klasycznym CTF).
-- Piętra są „słupkami”: kratka ma jeden poziom podłogi, więc nie ma przejść pod mostami ani balkonów.
+- Mapa ma parter i najwyżej dwa piętra (piętro 1 i piętro 2).
+  W środku gry każda kratka to „słupek” z listą pełnych odcinków (podłoga, ściana, strop), więc pod mostem
+  da się przejść, a strzały, skoki i boty liczą się tak samo na parterze, na piętrze i pod stropem.
 - **Jedna broń**, bez amunicji, apteczek i power-upów.
 - **Brak dźwięku**.
 - Misie są złożone z kul (bez gotowego modelu 3D); kończyny animuje kod, bez szkieletu i plików animacji.
