@@ -5,6 +5,10 @@ poziom 30). W oknie można zmienić mapę, tryb gry, limit flag, liczbę botów 
 a przycisk [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach. Gracze
 dostają ostrzeżenie w grze, a po restarcie same łączą się ponownie i wczytują nową mapę.
 
+Kliknięcie nicka gracza na liście blokuje ten nick (na stałe, zablokowane.json): gracz wylatuje
+z gry i nie wejdzie, dopóki nie zmieni nazwy. Przycisk „Zablokowane nicki” pozwala je przejrzeć,
+odblokować albo dopisać ręcznie.
+
 Sam serwer (GameServer z server.py) działa w osobnym wątku; okno co chwilę odczytuje
 listę graczy i dziennik. Blokada (lock) wstrzymuje serwer na ułamek sekundy, gdy okno
 czyta jego stan albo sprawdza nową mapę.
@@ -14,6 +18,7 @@ import queue
 import sys
 import threading
 import time
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -38,6 +43,10 @@ class ServerWindow(ctk.CTk):
         self.thread = None
         self.countdown = 0
         self.pending = None                    # (cfg, mapa) czekające na restart
+        self.banned = server.BanList()         # zablokowane nicki (wspólne dla kolejnych restartów)
+        self.row_players = {}                  # numer wiersza listy graczy -> nick człowieka
+        self.hover_line = None
+        self.ban_window = None
 
         self.title(f"Miśki LL – serwer {GAME_VERSION}")
         self.geometry("1000x640")
@@ -117,10 +126,21 @@ class ServerWindow(ctk.CTk):
         self.address = ctk.CTkLabel(box, text=addr + "   (gra zwykle znajduje serwer sama)",
                                     text_color="gray70", anchor="w")
         self.address.grid(row=1, column=0, sticky="ew", padx=14)
-        ctk.CTkLabel(box, text="Gracze", font=ctk.CTkFont(weight="bold"), anchor="w").grid(
-            row=2, column=0, sticky="ew", padx=14, pady=(10, 0))
+        head = ctk.CTkFrame(box, fg_color="transparent")
+        head.grid(row=2, column=0, sticky="ew", padx=14, pady=(10, 2))
+        head.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(head, text="Gracze", font=ctk.CTkFont(weight="bold"), anchor="w").grid(row=0, column=0)
+        ctk.CTkLabel(head, text="   kliknij nick gracza, aby go zablokować", text_color="gray60",
+                     anchor="w").grid(row=0, column=1, sticky="w")
+        self.ban_btn = ctk.CTkButton(head, text="Zablokowane nicki", width=170, command=self.open_ban_window)
+        self.ban_btn.grid(row=0, column=2)
         self.players = ctk.CTkTextbox(box, font=ctk.CTkFont(family="Consolas", size=13), wrap="none")
         self.players.grid(row=3, column=0, sticky="nsew", padx=14)
+        inner = self.players._textbox            # zwykły tk.Text pod spodem: kliknięcia i podświetlenie
+        inner.tag_configure("hover", background="#5a3d0c", foreground="#ffd27a")
+        inner.bind("<Button-1>", self.on_player_click)
+        inner.bind("<Motion>", self.on_player_motion)
+        inner.bind("<Leave>", lambda _e: self.set_hover(None))
         ctk.CTkLabel(box, text="Dziennik", font=ctk.CTkFont(weight="bold"), anchor="w").grid(
             row=4, column=0, sticky="ew", padx=14, pady=(10, 0))
         self.log = ctk.CTkTextbox(box, font=ctk.CTkFont(family="Consolas", size=12), wrap="word")
@@ -186,7 +206,7 @@ class ServerWindow(ctk.CTk):
         set_map(game_map)
         try:
             game = server.GameServer(self.args.port, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
-                                     log_fn=self.lines.put)
+                                     log_fn=self.lines.put, banned=self.banned)
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -268,6 +288,7 @@ class ServerWindow(ctk.CTk):
             except queue.Empty:
                 break
         rows = []
+        row_players = {}
         if self.game is not None:
             with self.lock:
                 game = self.game
@@ -283,6 +304,8 @@ class ServerWindow(ctk.CTk):
                 state = "" if alive else "  (czeka na odrodzenie)"
                 tname = TEAM_NAMES[team] if ctf else "–"
                 rows.append(f"{name[:16]:<18}{tname:<11}{frags:>6}{deaths:>9}{caps:>7}   {who}{state}")
+                if not bot:
+                    row_players[len(rows)] = name          # wiersze tk.Text liczone od 1
             humans = sum(1 for row in table if not row[5])
             rows.append("")
             rows.append(f"Ludzi: {humans}, botów: {len(table) - humans}")
@@ -293,7 +316,103 @@ class ServerWindow(ctk.CTk):
             self.players.delete("1.0", "end")
             self.players.insert("1.0", text)
             self.players.configure(state="disabled")
+            self.row_players = row_players
+            self.set_hover(self.hover_line, force=True)
+        self.update_ban_button()
         self.after(500, self.refresh)
+
+    # --- blokowanie nicków -------------------------------------------------
+    def line_at(self, event):
+        return int(self.players._textbox.index(f"@{event.x},{event.y}").split(".")[0])
+
+    def set_hover(self, line, force=False):
+        if line == self.hover_line and not force:
+            return
+        inner = self.players._textbox
+        inner.tag_remove("hover", "1.0", "end")
+        self.hover_line = line if line in self.row_players else None
+        if self.hover_line is not None:
+            inner.tag_add("hover", f"{line}.0", f"{line}.end")
+        inner.configure(cursor="hand2" if self.hover_line is not None else "xterm")
+
+    def on_player_motion(self, event):
+        self.set_hover(self.line_at(event))
+
+    def on_player_click(self, event):
+        name = self.row_players.get(self.line_at(event))
+        if name is None:
+            return "break"
+        if messagebox.askyesno("Zablokować nick?",
+                               f"Zablokować nick „{name}”?\n\nGracz od razu wyleci z gry i zobaczy napis:\n"
+                               f"„{server.BAN_MESSAGE}”\n\nWróci dopiero pod inną nazwą. "
+                               f"Odblokować można przyciskiem „Zablokowane nicki”.", parent=self):
+            self.ban(name)
+        return "break"                              # bez zaznaczania tekstu
+
+    def ban(self, name):
+        with self.lock:
+            if self.game is not None:
+                self.game.ban(name)
+            else:
+                self.banned.add(name)
+        self.refresh_ban_window()
+
+    def unban(self, name):
+        with self.lock:
+            self.banned.remove(name)
+        self.write_log(f"Nick „{name}” odblokowany")
+        self.refresh_ban_window()
+
+    def update_ban_button(self):
+        count = len(self.banned.names)
+        self.ban_btn.configure(text=f"Zablokowane nicki ({count})" if count else "Zablokowane nicki")
+
+    def open_ban_window(self):
+        if self.ban_window is not None and self.ban_window.winfo_exists():
+            self.ban_window.focus()
+            return
+        win = ctk.CTkToplevel(self)
+        win.title("Zablokowane nicki")
+        win.geometry("420x460")
+        win.transient(self)
+        win.grid_columnconfigure(0, weight=1)
+        win.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(win, text="Tych nicków nie wpuszczamy do gry (wielkość liter i spacje\nnie mają "
+                               "znaczenia). Gracz z takim nickiem zobaczy:\n" + server.BAN_MESSAGE,
+                     justify="left", anchor="w").grid(row=0, column=0, columnspan=2, sticky="ew", padx=14,
+                                                      pady=(14, 8))
+        win.list = ctk.CTkScrollableFrame(win)
+        win.list.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=14)
+        win.list.grid_columnconfigure(0, weight=1)
+        win.entry = ctk.CTkEntry(win, placeholder_text="dopisz nick ręcznie")
+        win.entry.grid(row=2, column=0, sticky="ew", padx=(14, 6), pady=14)
+        win.entry.bind("<Return>", lambda _e: self.ban_typed())
+        ctk.CTkButton(win, text="Zablokuj", width=100, command=self.ban_typed).grid(row=2, column=1,
+                                                                                    padx=(0, 14), pady=14)
+        self.ban_window = win
+        self.refresh_ban_window()
+        win.after(100, win.lift)                    # CTkToplevel na Windows potrafi schować się pod oknem
+
+    def ban_typed(self):
+        win = self.ban_window
+        name = "".join(ch for ch in win.entry.get() if ch.isprintable()).strip()[:16]
+        if name:
+            self.ban(name)
+        win.entry.delete(0, "end")
+
+    def refresh_ban_window(self):
+        self.update_ban_button()
+        win = self.ban_window
+        if win is None or not win.winfo_exists():
+            return
+        for child in win.list.winfo_children():
+            child.destroy()
+        if not self.banned.names:
+            ctk.CTkLabel(win.list, text="Lista jest pusta.", text_color="gray60").grid(row=0, column=0, pady=8)
+        for i, name in enumerate(sorted(self.banned.names, key=str.casefold)):
+            ctk.CTkLabel(win.list, text=name, anchor="w").grid(row=i, column=0, sticky="ew", padx=6, pady=3)
+            ctk.CTkButton(win.list, text="Odblokuj", width=90, fg_color="gray35", hover_color="gray25",
+                          command=lambda n=name: self.unban(n)).grid(row=i, column=1, padx=6, pady=3)
 
 
 def base_dir():

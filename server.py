@@ -34,16 +34,64 @@ import time
 
 from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
-    BEAR_HEIGHT, CAPTURE_LIMIT, CLIENT_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
+    BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
     FLAG_BASES, FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
     MODE_CTF, MODE_DM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE, SPAWN_POINTS,
     TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TEAM_SPAWNS, TICK_RATE,
-    MAP, decode, encode, ground_height, is_wall, ray_circle_distance, set_map, trace_shot,
+    MAP, decode, encode, ground_height, is_wall, move_with_collision, ray_circle_distance, set_map, trace_shot,
 )
 import mapa
 import settings
 
+BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
+FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
+
 BEAR_NAMES = ["Brunatny", "Polarny", "Panda", "Koala", "Grizzly", "Uszatek", "Baribal", "Malajski"]
+
+
+def name_key(name):
+    """Postać nicka do porównań: bez wielkości liter i bez spacji („Zły Miś” = „złymiś”)."""
+    return "".join(str(name).casefold().split())
+
+
+class BanList:
+    """Zablokowane nicki, zapisane trwale w zablokowane.json (obok serwer.json).
+    Porównanie nie zwraca uwagi na wielkość liter ani spacje."""
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(settings.settings_dir(), "zablokowane.json")
+        self.names = []                 # nicki tak, jak zostały zablokowane (do pokazania w oknie)
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                self.names = [str(n) for n in data if name_key(n)]
+        except (OSError, ValueError):
+            pass
+
+    def __contains__(self, name):
+        key = name_key(name)
+        return bool(key) and any(name_key(n) == key for n in self.names)
+
+    def add(self, name):
+        if name_key(name) and name not in self:
+            self.names.append(str(name))
+            self.save()
+
+    def remove(self, name):
+        key = name_key(name)
+        self.names = [n for n in self.names if name_key(n) != key]
+        self.save()
+
+    def save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.names, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            print("Nie udało się zapisać listy zablokowanych nicków:", exc)
 
 
 class Player:
@@ -66,6 +114,7 @@ class Player:
         self.last_shot = 0.0
         self.shot_seq = None       # licznik strzałów od klienta (odporny na zgubione pakiety); None = nieznany
         self.last_move = time.time()
+        self.behind_since = None    # od kiedy serwer nie nadąża za pozycją klienta
 
     def to_dict(self):
         return {
@@ -104,8 +153,10 @@ class Flag:
 
 class GameServer:
     def __init__(self, port, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
-                 log_fn=None):
+                 log_fn=None, banned=None):
         self.port = port
+        self.banned = banned if banned is not None else BanList()   # zablokowane nicki
+        self.ban_logged = {}       # addr -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem
         self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
         self.bot_slots = max(0, bot_slots)
         self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
@@ -158,11 +209,16 @@ class GameServer:
         """Wybiera punkt odrodzenia (w CTF – we własnej bazie) najdalej od żywych przeciwników."""
         points = TEAM_SPAWNS[me.team] if self.ctf else SPAWN_POINTS
         others = [p for p in self.players.values() if self.enemies(me, p) and p.alive]
-        if not others:
-            return random.choice(points)
+        # punkt zajęty przez innego misia (np. kolegę z drużyny) tylko w ostateczności –
+        # inaczej misie odrodzone jeden w drugim odpychają się nawzajem
+        taken = [(p.x, p.y) for p in self.players.values() if p is not me and p.alive]
+
+        def free(sp):
+            return all(math.hypot(sp[0] - tx, sp[1] - ty) >= BEAR_SPACING for tx, ty in taken)
 
         def score(sp):
-            return min(math.hypot(sp[0] - o.x, sp[1] - o.y) for o in others) + random.random()
+            far = min(math.hypot(sp[0] - o.x, sp[1] - o.y) for o in others) if others else 0.0
+            return (free(sp), far + random.random())
         return max(points, key=score)
 
     def respawn(self, p):
@@ -173,6 +229,7 @@ class GameServer:
         p.alive = True
         p.spawn_id += 1
         p.last_move = time.time()
+        p.behind_since = None
         if p.brain:
             p.brain.reset()
 
@@ -286,7 +343,14 @@ class GameServer:
                 self.sock.sendto(encode({"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}), addr)
                 return
             if p is None:
-                name = str(msg.get("name") or random.choice(BEAR_NAMES))
+                name = settings.clean_name(msg.get("name") or "") or random.choice(BEAR_NAMES)
+                if name in self.banned:
+                    self.send_ban(addr)
+                    now = time.time()
+                    if now - self.ban_logged.get(addr, 0.0) > 30:
+                        self.ban_logged[addr] = now
+                        self.log(f"Zablokowany nick „{name}” próbuje wejść – nie wpuszczam")
+                    return
                 p = Player(self.next_id, name, addr, self.choose_team())
                 self.next_id += 1
                 self.players[addr] = p
@@ -302,13 +366,38 @@ class GameServer:
             p.last_seen = time.time()
             self.apply_input(p, msg)
         elif t == "name":
-            new = "".join(ch for ch in str(msg.get("name", "")) if ch.isprintable()).strip()[:16]
-            if new and new != p.name:
+            new = settings.clean_name(msg.get("name", ""))
+            if new and new in self.banned:
+                self.add_event(f"{p.name} zmienia nazwę na zablokowaną i wylatuje z gry")
+                self.kick(p)
+            elif new and new != p.name:
                 self.add_event(f"{p.name} zmienia nazwę na {new}")
                 p.name = new
         elif t == "bye":
             self.remove(addr, f"{p.name} wychodzi")
             self.sync_bots()
+
+    def send_ban(self, addr):
+        msg = encode({"t": "reject", "why": BAN_MESSAGE, "ban": 1})
+        for _ in range(2):                        # UDP może zgubić pakiet
+            try:
+                self.sock.sendto(msg, addr)
+            except OSError:
+                pass
+
+    def kick(self, p):
+        """Wyrzuca gracza z zablokowanym nickiem; jego gra pokaże BAN_MESSAGE."""
+        self.send_ban(p.addr)
+        if p.addr in self.players:
+            self.remove(p.addr, f"{p.name} wylatuje z gry (zablokowany nick)")
+        self.sync_bots()
+
+    def ban(self, name):
+        """Blokuje nick (na stałe) i od razu wyrzuca wszystkich graczy, którzy go noszą."""
+        self.banned.add(name)
+        self.log(f"Nick „{name}” zablokowany")
+        for p in [p for p in self.humans() if p.name in self.banned]:
+            self.kick(p)
 
     def remove(self, addr, text):
         p = self.players.pop(addr)
@@ -333,10 +422,7 @@ class GameServer:
                 return
         # Pozycja ze starego życia (przed odrodzeniem) jest ignorowana.
         if sp == p.spawn_id:
-            dt = now - p.last_move
-            max_step = MOVE_SPEED * max(dt, 1.0 / TICK_RATE) * 1.5 + 0.2
-            if math.hypot(x - p.x, y - p.y) <= max_step and not is_wall(x, y):
-                p.x, p.y = x, y
+            self.follow_client(p, x, y, now)
             # stopy nie niżej niż podłoga i nie wyżej niż skok (spadać wolno z każdej wysokości)
             ground = ground_height(p.x, p.y)
             p.z = max(ground, min(z, max(p.z, ground + MAX_JUMP_Z)))
@@ -347,6 +433,34 @@ class GameServer:
             if now - p.last_shot >= FIRE_COOLDOWN * 0.9 and self.winner < 0:
                 p.last_shot = now
                 self.fire(p)
+
+    def follow_client(self, p, x, y, now):
+        """Przyjmuje pozycję od klienta, ale nie szybciej niż miś może biec.
+
+        Gdy klient jest dalej niż pozwala szybkość (np. odepchnął go inny miś stojący w tym samym
+        punkcie odrodzenia), serwer dochodzi do niego krokami zamiast stać w miejscu. Wcześniej
+        (do 0.0.2.1) serwer odrzucał taki ruch i już nigdy nie doganiał gracza: misia widziano
+        w starym miejscu, a strzały leciały stamtąd – kulki pędziły w bok albo do tyłu.
+        Jeśli mimo to rozjazd trwa dłużej niż FOLLOW_GRACE s (np. ściana po drodze),
+        serwer przyjmuje pozycję klienta.
+        """
+        dt = now - p.last_move
+        max_step = MOVE_SPEED * max(dt, 1.0 / TICK_RATE) * 1.5 + 0.2
+        gap = math.hypot(x - p.x, y - p.y)
+        if is_wall(x, y):
+            pass
+        elif gap <= max_step:
+            p.x, p.y = x, y
+            p.behind_since = None
+        else:
+            if p.behind_since is None:
+                p.behind_since = now
+            if now - p.behind_since >= FOLLOW_GRACE:
+                p.x, p.y = x, y
+                p.behind_since = None
+            else:
+                k = max_step / gap
+                p.x, p.y = move_with_collision(p.x, p.y, (x - p.x) * k, (y - p.y) * k, p.z)
 
     def fire(self, shooter):
         """Strzał natychmiastowy (hitscan) w 3D.

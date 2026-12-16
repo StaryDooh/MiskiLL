@@ -6,7 +6,10 @@ misia i oddaje strzały przez GameServer.fire().
 
 W trybie CTF bot biegnie po flagę przeciwników, odnosi ją do swojej bazy
 i goni misia, który porwał flagę jego drużyny. W trybie każdy na każdego
-łazi po mapie. Do widocznych przeciwników strzela po krótkim czasie reakcji.
+wędruje po mapie do losowo wybranych miejsc, a w walce nie stoi: biega na boki
+(zmieniając co chwilę kierunek), podchodzi do dalekiego przeciwnika i odskakuje
+od bliskiego, a gdy cel zniknie mu z oczu, idzie tam, gdzie go ostatnio widział.
+Do widocznych przeciwników strzela po krótkim czasie reakcji.
 
 Poziom bota (1–100, ustawiany przy starcie serwera) to jego celność w procentach:
 przy każdym strzale bot losuje, czy trafi. Gdy ma trafić, celuje dokładnie w środek
@@ -16,8 +19,8 @@ import math
 import random
 
 from common import (
-    BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, HIT_RADIUS, MOVE_SPEED, find_path, ground_height,
-    keep_apart, move_with_collision, trace_shot,
+    BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, FLAG_BASES, HIT_RADIUS, MAP, MOVE_SPEED, WALL_CHARS, find_path,
+    ground_height, keep_apart, move_with_collision, trace_shot,
 )
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
@@ -30,6 +33,10 @@ DEFAULT_LEVEL = 30         # domyślna celność botów w procentach
 LEVEL_MIN, LEVEL_MAX = 1, 100
 FIRE_DELAY = (0.45, 0.85)  # przerwa między strzałami bota (wolniej niż człowiek)
 REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę
+# tryb każdy na każdego: walka w ruchu
+FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
+STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki
+HUNT_TIME = 4.0            # tyle sekund szuka celu tam, gdzie go ostatnio widział
 
 
 def aim(ang, pitch, dist, hit):
@@ -54,11 +61,18 @@ class BotBrain:
         self.wander_until = 0.0
         self.target_id = None
         self.seen_since = 0.0
+        self.roam_goal = None      # dokąd bot wędruje (każdy na każdego)
+        self.strafe_dir = random.choice((-1, 1))
+        self.strafe_until = 0.0
+        self.radial = 0.0          # w walce: + podchodzi, - cofa się
+        self.hunt = None           # (x, y, do_kiedy) – ostatnie miejsce, gdzie widział cel
 
     def reset(self):
         """Po odrodzeniu: zapomnij drogę i cel."""
         self.path = []
         self.target_id = None
+        self.roam_goal = None
+        self.hunt = None
 
     # --- wybór celu -------------------------------------------------------
     def visible_enemy(self, server):
@@ -89,6 +103,73 @@ class BotBrain:
             return own.x, own.y                  # ratuj własną flagę
         return enemy.x, enemy.y                  # leć po flagę wroga
 
+    def pick_roam_goal(self):
+        """Losowe wolne miejsce na mapie, do którego da się dojść."""
+        me = self.p
+        cells = [(x + 0.5, y + 0.5) for y in range(MAP.height) for x in range(MAP.width)
+                 if MAP.cell(x, y) not in WALL_CHARS]
+        for _ in range(6):
+            gx, gy = random.choice(cells)
+            if math.hypot(gx - me.x, gy - me.y) < 5:
+                continue
+            path = find_path(me.x, me.y, gx, gy)
+            if path:
+                self.roam_goal, self.path = (gx, gy), path
+                return
+        self.roam_goal, self.path = None, []
+
+    def follow_path(self, goal, now):
+        """Kierunek ruchu po drodze do celu (przeliczanej co REPLAN_EVERY) albo None."""
+        me = self.p
+        if now >= self.next_plan or not self.path:
+            self.path = find_path(me.x, me.y, *goal)
+            self.next_plan = now + REPLAN_EVERY
+        while self.path and math.hypot(self.path[0][0] - me.x, self.path[0][1] - me.y) < 0.15:
+            self.path.pop(0)
+        return math.atan2(self.path[0][1] - me.y, self.path[0][0] - me.x) if self.path else None
+
+    def combat_move(self, dist, ang, now):
+        """Ruch w walce: bieg na boki ze zmianami kierunku, trzymanie dystansu."""
+        if now >= self.strafe_until:
+            if random.random() < 0.7:
+                self.strafe_dir = -self.strafe_dir
+            self.strafe_until = now + random.uniform(*STRAFE_TIME)
+            self.radial = random.uniform(-0.35, 0.35)
+        if dist > FIGHT_RANGE[1]:
+            radial = 0.8
+        elif dist < FIGHT_RANGE[0]:
+            radial = -0.8
+        else:
+            radial = self.radial
+        side = ang + self.strafe_dir * math.pi / 2
+        vx = math.cos(ang) * radial + math.cos(side)
+        vy = math.sin(ang) * radial + math.sin(side)
+        return math.atan2(vy, vx)
+
+    def dm_move(self, seen, now):
+        """Każdy na każdego: walka w ruchu, pościg za znikniętym celem albo wędrówka po mapie."""
+        me = self.p
+        if seen:
+            dist, ang, target, _ = seen
+            self.hunt = (target.x, target.y, now + HUNT_TIME)
+            self.roam_goal = None
+            return self.combat_move(dist, ang, now)
+        if self.hunt and now < self.hunt[2]:
+            hx, hy = self.hunt[0], self.hunt[1]
+            if math.hypot(hx - me.x, hy - me.y) > 0.6:
+                move = self.follow_path((hx, hy), now)
+                if move is not None:
+                    return move
+            self.hunt = None
+        if self.roam_goal is None or math.hypot(self.roam_goal[0] - me.x, self.roam_goal[1] - me.y) < 0.6:
+            self.pick_roam_goal()
+        if self.roam_goal is None:
+            if now >= self.wander_until:
+                me.a += random.uniform(-1.5, 1.5)
+                self.wander_until = now + random.uniform(0.8, 2.0)
+            return me.a
+        return self.follow_path(self.roam_goal, now)
+
     # --- jedna klatka -----------------------------------------------------
     def think(self, server, now, dt):
         me = self.p
@@ -99,22 +180,20 @@ class BotBrain:
 
         # ruch
         if goal:
-            if now >= self.next_plan or not self.path:
-                self.path = find_path(me.x, me.y, *goal)
-                self.next_plan = now + REPLAN_EVERY
-            while self.path and math.hypot(self.path[0][0] - me.x, self.path[0][1] - me.y) < 0.15:
-                self.path.pop(0)
-            move_ang = math.atan2(self.path[0][1] - me.y, self.path[0][0] - me.x) if self.path else None
+            move_ang = self.follow_path(goal, now)
         else:
-            if now >= self.wander_until:
-                me.a += random.uniform(-1.5, 1.5)
-                self.wander_until = now + random.uniform(0.8, 2.0)
-            move_ang = None if seen else me.a     # w DM bot staje, gdy kogoś widzi
+            move_ang = self.dm_move(seen, now)
         if move_ang is not None:
-            step = MOVE_SPEED * (0.8 if goal else 0.6) * dt
+            step = MOVE_SPEED * (0.8 if goal or not seen else 0.75) * dt
             nx, ny = move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
             if not goal and abs(nx - me.x) + abs(ny - me.y) < step * 0.3:
-                me.a += random.uniform(1.0, 2.5)  # ściana – skręć
+                if seen:                          # w walce ściana z boku – biegnij w drugą stronę
+                    self.strafe_dir = -self.strafe_dir
+                    self.strafe_until = now + random.uniform(*STRAFE_TIME)
+                elif self.roam_goal is not None:  # utknął w drodze – inny cel
+                    self.roam_goal, self.path = None, []
+                else:
+                    me.a += random.uniform(1.0, 2.5)  # ściana – skręć
             # nie wchodź na ludzi (ich kamera byłaby w środku bota); boty mogą się mijać ciasno
             humans = [(o.x, o.y, o.z) for o in server.players.values() if o is not me and o.alive and not o.is_bot]
             px, py = keep_apart(nx, ny, me.z, humans)
@@ -139,5 +218,5 @@ class BotBrain:
                 server.fire(me)
         else:
             self.target_id = None
-            if goal and move_ang is not None:
+            if move_ang is not None:
                 me.a = move_ang

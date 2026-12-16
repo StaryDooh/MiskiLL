@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.2.0
+# Miśki LL – wersja 0.0.2.3
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -70,6 +70,11 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    w grze, a potem same łączą się ponownie i wczytują nową mapę). Okno pokazuje też graczy z wynikami,
    dziennik i adres komputera. Ustawienia zapisują się w `%APPDATA%\MiskiLL\serwer.json`
    (Linux: `~/.config/miskill/serwer.json`).
+   **Blokowanie nicków:** kliknięcie nicka gracza na liście w oknie serwera (i potwierdzenie) blokuje
+   ten nick na stałe – gracz od razu wylatuje z gry, a przy próbie wejścia widzi
+   „Widzę Cię!!! Zmień nazwę użytkownika!” i menu z polem na nową nazwę. Wielkość liter i spacje
+   nie mają znaczenia („Zły Miś” = „złymiś”). Przycisk **Zablokowane nicki** pokazuje listę,
+   pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.json`.
    ```
    python server.py                # okno serwera, start od razu
    python server.py --boty 6       # opcje nadpisują zapisane ustawienia (też w oknie)
@@ -116,6 +121,8 @@ Boty działają wewnątrz serwera. Liczba podana przy starcie to **miejsca dla b
 każdy człowiek, który dołącza, zajmuje miejsce jednego bota, a gdy wychodzi, bot wraca.
 Przykład: `--boty 6`, gra 2 ludzi → na mapie są 4 boty; dołącza trzeci człowiek → 3 boty.
 W CTF serwer zabiera bota z liczniejszej drużyny, żeby drużyny były równe.
+W trybie każdy na każdego boty walczą w ruchu (bieg na boki, trzymanie dystansu, pościg za celem)
+i wędrują po całej mapie.
 
 **Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
 Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.
@@ -179,7 +186,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 - `common.py` – mapa, stałe rozgrywki, ruch z kolizjami, raycast, protokół (JSON w UDP).
 - `server.py` – serwer: gracze, strzały, trafienia, HP, śmierć, odrodzenie, wyniki, rozgłaszanie w LAN.
-- `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze i dziennik.
+- `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze, blokowanie nicków i dziennik.
 - `settings.py` – zapis i odczyt ustawień gracza.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).

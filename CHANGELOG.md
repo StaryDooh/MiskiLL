@@ -10,6 +10,59 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.2.3] - 2026-12-16
+
+### Dodano
+- **Blokowanie nicków w oknie serwera.** Kliknięcie nicka gracza na liście graczy (po najechaniu
+  wiersz się podświetla) i potwierdzenie blokuje ten nick na stałe:
+  - gracz od razu wylatuje z gry, a jego miejsce zajmuje bot;
+  - przy próbie wejścia z tym nickiem gra pokazuje duży czerwony napis
+    „Widzę Cię!!! Zmień nazwę użytkownika!” i otwiera menu z polem „Nazwa misia”; po wpisaniu innej
+    nazwy gracz wchodzi do gry sam;
+  - zmiana nazwy w trakcie gry na zablokowaną też wyrzuca z gry;
+  - porównanie nie zwraca uwagi na wielkość liter ani spacje („Zły Miś” = „ZŁY MIŚ” = „złymiś”);
+  - przycisk **Zablokowane nicki** otwiera listę, w której można nick odblokować albo dopisać ręcznie;
+  - lista zapisuje się w `zablokowane.json` obok ustawień serwera i działa też w trybie `--konsola`;
+  - próba wejścia z zablokowanym nickiem trafia do dziennika serwera (najwyżej raz na 30 s).
+  Starsze wersje gry też nie wejdą z zablokowanym nickiem, ale pokażą napis tylko małymi literami
+  na górze ekranu.
+
+## [0.0.2.2] - 2026-12-16
+
+### Naprawiono
+- **Kulki czasem leciały w bok albo do tyłu** (najczęściej w trybie CTF, np. na mapie „Wielki las 64-64”).
+  Przyczyna: gdy dwa misie z tej samej drużyny odrodziły się w tym samym punkcie, gra odpychała
+  gracza od kolegi o ponad pół kratki naraz. Serwer uznawał taki skok za zbyt szybki ruch, odrzucał
+  go – i od tej chwili nie przyjmował już żadnej pozycji gracza aż do jego śmierci. Dla serwera miś
+  stał w starym miejscu, więc stamtąd leciały strzały: kulka startowała z lufy, ale celowała
+  w punkt wyliczony od starego miejsca. W teście (CTF, 8 botów, 3 minuty) serwer potrafił „zgubić”
+  gracza nawet o 36 kratek. Przy okazji z tego starego miejsca liczyły się też trafienia
+  w gracza i podnoszenie flag.
+  - Serwer, gdy gracz jest dalej, niż pozwala szybkość, dochodzi do niego krokami (zamiast stać),
+    a gdy rozjazd trwa dłużej niż 1 sekundę, przyjmuje pozycję gracza.
+  - Punkt odrodzenia zajęty przez innego misia (także kolegę z drużyny) jest wybierany tylko
+    w ostateczności.
+- Własna kulka po szybkim obrocie myszą nie przecina już ekranu w poprzek: startuje z lufy
+  ustawionej tak, jak w chwili strzału, a nie z lufy z chwili, gdy przyszła odpowiedź serwera.
+
+### Zmieniono
+- Mapa „Wielki las 64-64” (nowa wersja od autora): po 12 punktów odrodzenia na drużynę zamiast 4,
+  dzięki czemu misie rodzą się dalej od siebie.
+
+## [0.0.2.1] - 2026-12-15
+
+### Zmieniono
+- **Boty w trybie „Każdy na każdego” walczą w ruchu.** Dotąd stawały naprzeciw siebie i strzelały
+  w miejscu. Teraz:
+  - w walce biegają na boki i co chwilę zmieniają kierunek, dzięki czemu trudniej je trafić;
+  - trzymają dystans: do dalekiego przeciwnika podchodzą, od bliskiego odskakują;
+  - gdy cel zniknie im z oczu, idą tam, gdzie widziały go ostatnio (do 4 sekund);
+  - bez przeciwnika wędrują po całej mapie do losowo wybranych miejsc (zamiast kręcić się w kółko)
+    i patrzą tam, dokąd idą;
+  - gdy w biegu na boki trafią na ścianę, zawracają.
+  W symulacji 6 botów przez 3 minuty: boty w walce stały 100% czasu, teraz około 1%; średnia prędkość
+  wzrosła z 1,1 do 2,5 kratki na sekundę. Tryb CTF działa jak dotąd.
+
 ## [0.0.2.0] - 2026-12-15
 
 ### Dodano
@@ -365,6 +418,8 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Boty-misie (`bot.py`) do gry w pojedynkę i testów.
 
 [Nieopublikowane]: #
+[0.0.2.2]: #
+[0.0.2.1]: #
 [0.0.2.0]: #
 [0.0.1.5]: #
 [0.0.1.4]: #

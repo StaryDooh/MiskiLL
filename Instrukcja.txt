@@ -54,7 +54,15 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
 4. Po prawej stronie widać graczy (i ich wyniki) oraz dziennik,
    a na górze "Adres tego komputera: ...". Zapisz ten adres
    (np. 192.168.1.15) - przyda się, gdyby coś nie działało.
-5. NIE ZAMYKAJ okna serwera! Zamknięcie okna = koniec gry dla
+5. BRZYDKI NICK? Kliknij nick gracza na liście graczy w oknie
+   serwera i potwierdź "Tak". Ten gracz od razu wyleci z gry
+   i zobaczy napis: "Widzę Cię!!! Zmień nazwę użytkownika!".
+   Wróci dopiero pod inną nazwą (wpisze ją w menu Esc).
+   Wielkie/małe litery i spacje nie pomogą go obejść.
+   Przycisk "Zablokowane nicki" pokazuje listę - tam możesz
+   nick ODBLOKOWAĆ albo dopisać nowy ręcznie.
+   Lista zostaje zapamiętana na następny raz.
+6. NIE ZAMYKAJ okna serwera! Zamknięcie okna = koniec gry dla
    wszystkich. Możesz je zminimalizować.
 
 Jeśli Windows zapyta o zgodę w zaporze - kliknij "Zezwól"

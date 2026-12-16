@@ -26,6 +26,7 @@ from common import (
 )
 
 SEND_RATE = 30              # wysyłki pozycji na sekundę
+MUZZLE_OFFSET = (0.32, -0.3, 0.98)   # wylot lufy względem oczu: w prawo, w górę, do przodu (broń + błysk)
 
 BEAR_COLORS = [
     (139, 90, 43), (240, 240, 235), (60, 60, 60), (205, 133, 63),
@@ -428,6 +429,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     flag_text = Text("", position=(0, 0.41), origin=(0, 0.5), scale=1.1, color=color.white)
     team_text = Text("", position=(-0.85, -0.36), origin=(-0.5, 0), scale=1.3, color=color.white)
     info_text = Text("", position=(0, -0.22), origin=(0, 0), scale=1.6, color=color.yellow)
+    ban_text = Text("", position=(0, 0.25), origin=(0, 0), scale=3, color=color.red, enabled=False)
     hit_marker = Text("x", origin=(0, 0), scale=2.4, color=color.red, enabled=False)
     # Pasek odrodzenia: pokazuje się po śmierci i kurczy do zera, gdy miś wraca do gry.
     respawn_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.55), shader=KOLOR_SHADER,
@@ -437,7 +439,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
     damage_flash = Entity(parent=camera.ui, model="quad", scale=(3, 2), color=color.rgba(1, 0, 0, 0.0))
 
     # Broń w łapie (widok z pierwszej osoby): "Miodomiot"
-    gun = Entity(parent=camera, position=(0.32, -0.3, 0.65), shader=KOLOR_SHADER)
+    gun = Entity(parent=camera, position=(0.32, -0.3, 0.65), shader=KOLOR_SHADER)   # + błysk z=0.33 = MUZZLE_OFFSET
     Entity(parent=gun, model="cube", color=color.rgb32(60, 50, 40), scale=(0.1, 0.11, 0.55), shader=KOLOR_SHADER)
     Entity(parent=gun, model="cube", color=color.rgb32(240, 180, 40), scale=(0.13, 0.13, 0.18), z=-0.05,
            shader=KOLOR_SHADER)
@@ -585,6 +587,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             self.world = None
             self.bees = None           # pszczółki przy plastrach miodu (po wczytaniu mapy)
             self.menu = None
+            self.banned = False        # serwer nie wpuszcza nas z tym nickiem
 
         # --- odbiór stanu ---
         def poll_network(self):
@@ -604,6 +607,16 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                         continue
                     self.my_id = msg["id"]
                     self.last_state = pytime.time()
+                    self.banned = False
+                elif t == "reject" and msg.get("ban"):
+                    # zablokowany nick: wylatujemy z gry, dopóki miś nie dostanie innej nazwy
+                    if self.world is not None:
+                        self.reset_world("")
+                    ban_text.text = str(msg.get("why") or "Zmień nazwę użytkownika!")
+                    if not self.banned:
+                        self.banned = True
+                        self.open_menu()               # od razu pole „Nazwa misia” z napisem
+                    status_text.text = "Naciśnij Esc i wpisz inną nazwę misia."
                 elif t == "reject":
                     status_text.text = "Serwer odrzucił połączenie: " + str(msg.get("why"))
                 elif t == "restart":
@@ -717,7 +730,18 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             """Kolorowa kulka z lufy do miejsca trafienia; tam rozpada się na kawałki."""
             a, p, d = sh["a"], sh["p"], max(sh["d"], 0.05)
             if sh["o"] == self.my_id and self.alive:
-                start = flash.world_position                 # własny strzał: prosto z lufy Miodomiotu
+                # Własny strzał: z lufy Miodomiotu, ale ustawionej tak, jak w chwili strzału.
+                # Wiadomość od serwera przychodzi chwilę później; gdyby wziąć lufę z obecnej
+                # klatki (flash.world_position), to po szybkim obrocie kulka startowałaby z boku
+                # i leciała w poprzek ekranu do celu wyznaczonego starym kierunkiem.
+                ca, sa, cp, spp = math.cos(a), math.sin(a), math.cos(p), math.sin(p)
+                fwd = (cp * ca, cp * sa, spp)                # przód (x, y mapy, wysokość)
+                right = (sa, -ca, 0.0)
+                up = (-spp * ca, -spp * sa, cp)
+                ox, oy, oz = MUZZLE_OFFSET                   # w prawo, w górę, do przodu
+                mx, my, mz = (sh[k] + right[i] * ox + up[i] * oy + fwd[i] * oz
+                              for i, k in enumerate(("x", "y", "z")))
+                start = map_to_world(mx, my, mz)
             else:
                 start = map_to_world(sh["x"], sh["y"], sh["z"] - 0.15)
                 bear = self.bears.get(sh["o"])
@@ -742,6 +766,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             if self.my_id is None and now >= self.next_hello:
                 send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name})
                 self.next_hello = now + 0.5
+            ban_text.enabled = self.banned and not self.menu_open()
+            if self.menu is not None:
+                self.menu.ban_note.text = ban_text.text + "  Wpisz inną nazwę:" if self.banned else ""
             connected = self.my_id is not None and now - self.last_state < 2.0
             if connected:
                 status_text.text = f"Serwer {host}:{port}   graczy: {len(self.players)}"
@@ -875,6 +902,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
                 center_text.text = f"Twój miś padł!\nWracasz za {math.ceil(self.respawn_left)} s"
             elif self.menu_open():
                 center_text.text = ""
+            elif self.banned:
+                center_text.text = "Esc – menu: tam zmienisz nazwę misia"
             elif not look.captured:
                 center_text.text = "Kliknij, by grać\nEsc – menu"
             else:
@@ -981,6 +1010,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path):
             self.game = game
             Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(0.95, 0.9), z=1)
             Text("Miśki LL – ustawienia", parent=self, y=0.39, origin=(0, 0), scale=2)
+            self.ban_note = Text("", parent=self, y=0.325, origin=(0, 0), scale=1.2, color=color.red)
             Text("Nazwa misia:", parent=self, x=-0.4, y=0.27, origin=(-0.5, 0))
             self.name_field = InputField(parent=self, default_value=game.name or cfg["name"], character_limit=settings.NAME_LIMIT,
                                          x=0.08, y=0.27, scale=(0.5, 0.06))
