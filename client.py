@@ -14,6 +14,7 @@ import atexit
 import functools
 import json
 import math
+import secrets
 import socket
 
 import settings
@@ -25,8 +26,12 @@ from common import (
     TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, MapDownload, decode, encode,
     clock, keep_apart,
 )
-from mapa import builtin_map, cached_map, save_cached, share_download
+from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, share_download
 from siec import ServerFinder, choose_server, local_addresses, same_server, server_label, server_pref
+
+# Losowy identyfikator tego uruchomienia gry (wysyłany w "hello"). Gdy ta sama gra połączy się
+# z nowego portu, serwer od razu oddaje jej tego samego misia zamiast tworzyć drugiego.
+SESSION_ID = secrets.token_hex(8)
 
 SERVER_ROWS = 3             # ile serwerów z sieci mieści się w menu Esc
 SEND_RATE = 30              # wysyłki pozycji na sekundę
@@ -105,6 +110,18 @@ def clean_shot(sh):
             "h": _int(sh.get("h", 0))}
 
 
+def clean_vote(v):
+    """Głosowanie po rundzie: rodzaj, numer, opcje (napisy), liczba głosów, sekundy do końca."""
+    if not isinstance(v, dict) or v.get("k") not in ("map", "mode"):
+        raise ValueError("złe głosowanie")
+    labels = [str(o).replace("<", "(").replace(">", ")")[:40] for o in _list(v.get("o", []))][:9]
+    counts = [_int(c, 0, 10 ** 6) for c in _list(v.get("c", []))][:len(labels)]
+    if not labels or len(counts) != len(labels):
+        raise ValueError("złe opcje głosowania")
+    return {"k": v["k"], "id": _int(v.get("id", 0)), "o": labels, "c": counts,
+            "t": _num(v.get("t", 0.0), 0.0, 600.0), "n": _int(v.get("n", 0), 0, 10 ** 6)}
+
+
 def clean_state(msg):
     """Wiadomość "state" sprawdzona i przepisana; ValueError (albo KeyError/TypeError), gdy jest zła."""
     mode = msg.get("m", "")
@@ -116,6 +133,10 @@ def clean_state(msg):
         "ev": [str(e)[:200] for e in _list(msg.get("ev", []))][:20],
         "sh": [clean_shot(sh) for sh in _list(msg.get("sh", []))],
         "ctf": {},
+        "ms": str(msg.get("ms", ""))[:64],          # początek skrótu mapy serwera (zmienia się po głosowaniu)
+        "rw": str(msg.get("rw", ""))[:120],         # kto wygrał rundę ("" – runda trwa)
+        "flim": _int(msg.get("flim", 0), 0, 1000),  # „każdy na każdego”: fragi do wygranej
+        "vote": clean_vote(msg["vote"]) if msg.get("vote") is not None else None,
     }
     if mode == MODE_CTF:
         ts = _list(msg.get("ts", [0, 0]))
@@ -158,6 +179,7 @@ def main():
     ap.add_argument("--screenshot", default="", help="(test) zapisz zrzut ekranu po kilku sekundach i wyjdź")
     args = ap.parse_args()
 
+    ensure_user_maps_dir()                      # „Moje mapy” zakłada gra, nie instalator (od 0.0.4.0)
     cfg = settings.load()
     host, port = args.host, args.port
     auto_pick = False
@@ -483,6 +505,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         root.arms = arms
         root.neck = neck
         root.tag = tag
+        root.nick = label         # nick na napisie (apply_state zmienia napis, gdy serwer przyśle inny)
         root.walk = 0.0           # faza kroku (rośnie z przebytą drogą)
         root.speed = 0.0          # wygładzona prędkość pozioma
         root.last = None          # poprzednia pozycja (do liczenia prędkości)
@@ -568,6 +591,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     info_text = Text("", position=(0, -0.22), origin=(0, 0), scale=1.6, color=color.yellow)
     ban_text = Text("", position=(0, 0.25), origin=(0, 0), scale=3, color=color.red, enabled=False)
     hit_marker = Text("x", origin=(0, 0), scale=2.4, color=color.red, enabled=False)
+    # Głosowanie po rundzie (0.0.4.4): lista map albo trybów, wybór klawiszami 1–4.
+    vote_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.6), shader=KOLOR_SHADER,
+                     origin=(0, 0.5), position=(0, 0.02, 0.01), enabled=False)
+    vote_text = Text("", position=(0, 0.0), origin=(-0.5, 0.5), scale=1.6, color=color.white, enabled=False)
     # Pasek odrodzenia: pokazuje się po śmierci i kurczy do zera, gdy miś wraca do gry.
     respawn_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.55), shader=KOLOR_SHADER,
                             scale=(0.62, 0.045), position=(0, -0.07), enabled=False)
@@ -763,6 +790,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.mode = ""
             self.team = None
             self.ctf = {}              # ostatni stan CTF: flagi, wynik drużyn, zwycięzca
+            self.round_text = ""       # kto wygrał rundę (w przerwie po rundzie i w czasie głosowania)
+            self.frag_limit = 0        # „każdy na każdego”: fragi do wygranej
+            self.vote = None           # trwające głosowanie po rundzie (od serwera)
+            self.my_vote = None        # (numer głosowania, numer opcji) – nasz głos
+            self.next_vote_send = 0.0  # głos wysyłamy co chwilę jeszcze raz (UDP może go zgubić)
             self.flags = {}            # powstaną, gdy serwer przyśle mapę
             self.bases = []
             self.world = None
@@ -951,6 +983,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.bears, self.targets, self.flags, self.bases = {}, {}, {}, []
             self.world = self.bees = None
             self.players, self.ctf, self.mode, self.team = [], {}, "", None
+            self.round_text, self.vote, self.frag_limit = "", None, 0
+            vote_text.enabled = vote_bg.enabled = False
             self.my_id, self.alive, self.spawn_id = None, False, -1
             self.download = None       # mapa zostaje w pamięci: jeśli serwer ma tę samą, wejdziemy od razu
             feed_text.text = ""        # zdarzenia poprzedniej gry
@@ -986,7 +1020,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             if self.world is None:
                 return
             msg = clean_state(msg)                     # zły pakiet: wyjątek, nic jeszcze nie zmienione
+            if msg["ms"] and not self.map_sha.startswith(msg["ms"]):
+                # po głosowaniu serwer gra na innej mapie: wczytujemy ją (ze schowka albo pobieramy)
+                self.reset_world("Nowa mapa – wczytuję...")
+                self.next_hello = 0.0
+                return
             self.last_state = clock()
+            self.round_text, self.frag_limit, self.vote = msg["rw"], msg["flim"], msg["vote"]
             self.players = msg["p"]
             self.mode = msg["m"]
             is_ctf = self.mode == MODE_CTF
@@ -1007,6 +1047,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     bear = make_bear(pid, pl["n"], team)
                     bear.position = map_to_world(pl["x"], pl["y"], pl.get("z", 0))
                     self.bears[pid] = bear
+                bear = self.bears[pid]
+                if bear.nick != pl["n"]:              # zmiana nazwy w menu Esc albo numer od serwera
+                    bear.nick = pl["n"]
+                    bear.tag.text = pl["n"]           # tylko przy zmianie: budowanie napisu kosztuje
                 self.targets[pid] = (pl["x"], pl["y"], pl.get("z", 0.0), pl["a"], pl["al"], pl.get("p", 0.0))
             for pid in list(self.bears):
                 if pid not in present:
@@ -1102,7 +1146,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.next_hello = 0.0
                 status_text.text = "Wracam do gry..."
             elif self.my_id is None and now >= self.next_hello and not self.idle_kicked:
-                send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha})
+                send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha,
+                      "sid": SESSION_ID})
                 self.next_hello = now + 0.5
             self.update_map_bar(now)
             ban_text.enabled = (self.banned or bool(self.ip_banned)) and not self.menu_open()
@@ -1232,7 +1277,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.bees.update(dt, camera.world_position)
             self.update_ctf_hud()
             damage_flash.color = color.rgba(1, 0, 0, max(0.0, damage_flash.color.a - dt * 1.2))
-            dead = self.my_id is not None and not self.alive and self.ctf.get("win", -1) < 0
+            dead = self.my_id is not None and not self.alive and not self.round_text
             self.respawn_left = max(0.0, self.respawn_left - dt)
             respawn_bar_bg.enabled = respawn_bar.enabled = dead and self.respawn_left > 0
             if respawn_bar.enabled:
@@ -1242,8 +1287,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             me = next((pl for pl in self.players if pl["id"] == self.my_id), None)
             if me:
                 score_text.text = f"Fragi {me['s']}   Zgony {me['d']}"
-            if self.ctf.get("win", -1) >= 0:
-                center_text.text = f"Misie {TEAM_NAMES[self.ctf['win']].lower()} wygrywają rundę!\nZa chwilę nowa runda..."
+            self.update_vote(now)
+            if self.round_text:
+                center_text.text = self.round_text + ("" if self.vote else "\nZa chwilę nowa runda...")
             elif self.my_id is not None and not self.alive:
                 center_text.text = f"Twój miś padł!\nWracasz za {math.ceil(self.respawn_left)} s"
             elif self.menu_open():
@@ -1282,7 +1328,12 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
         def update_ctf_hud(self):
             if not self.ctf or self.team is None:
-                team_score_text.text = flag_text.text = team_text.text = info_text.text = ""
+                flag_text.text = team_text.text = info_text.text = ""
+                team_score_text.text = ""
+                if self.frag_limit and self.players:      # „każdy na każdego”: do ilu fragów i kto prowadzi
+                    lead = max(self.players, key=lambda pl: (pl["s"], -pl["d"]))
+                    team_score_text.text = f"Gramy do {self.frag_limit} fragów"
+                    flag_text.text = f"Prowadzi: {lead['n']} ({lead['s']})"
                 return
             ts = self.ctf["ts"]
             team_score_text.text = f"Brunatne {ts[0]} : {ts[1]} Polarne   (do {self.ctf['lim']})"
@@ -1307,13 +1358,46 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             else:
                 info_text.text = ""
 
+        # --- głosowanie po rundzie ---
+        def update_vote(self, now):
+            v = self.vote
+            vote_text.enabled = vote_bg.enabled = v is not None and not self.menu_open()
+            if v is None:
+                return
+            mine = self.my_vote[1] if self.my_vote and self.my_vote[0] == v["id"] else None
+            if mine is not None and now >= self.next_vote_send:
+                self.next_vote_send = now + 0.4
+                send({"t": "vote", "id": v["id"], "i": mine})
+            what = "następną mapę" if v["k"] == "map" else "tryb gry"
+            keys = "1" if len(v["o"]) == 1 else f"1–{len(v['o'])}"
+            voted = sum(v["c"])
+            lines = [f"Głosuj na {what}: naciśnij {keys}   (zostało {math.ceil(v['t'])} s)", ""]
+            for i, (label, count) in enumerate(zip(v["o"], v["c"])):
+                mark = "<yellow>" if i == mine else "<white>"
+                lines.append(f"{mark}   {i + 1}.  {label}   –  {count}" + ("   (Twój głos)" if i == mine else ""))
+            lines.append("<white>")
+            lines.append(f"Zagłosowało: {voted} z {v['n']}")
+            text = "\n".join(lines)
+            if vote_text.text != text:
+                vote_text.text = text                  # nazwy map są bez „<” i „>” (clean_vote)
+                vote_text.x = -vote_text.width / 2
+                # wysokość z liczby wierszy (Text.height nie liczy wierszy ze znacznikami koloru)
+                vote_bg.scale = (vote_text.width + 0.06, len(lines) * 0.042 + 0.035)
+
+        def cast_vote(self, i):
+            v = self.vote
+            if v is None or not 0 <= i < len(v["o"]):
+                return
+            self.my_vote = (v["id"], i)
+            self.next_vote_send = 0.0                  # wysyłamy od razu (w update_vote)
+
         # --- menu ustawień ---
         def menu_open(self):
             return self.menu is not None and self.menu.enabled
 
         def open_menu(self):
             look.capture(False)
-            for t in (feed_text, flag_text, team_score_text, info_text):
+            for t in (feed_text, flag_text, team_score_text, info_text, vote_text, vote_bg):
                 t.enabled = False
             if self.menu is None:
                 self.menu = SettingsMenu(self)
@@ -1351,6 +1435,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     self.menu.refresh()
             elif key == "left mouse down" and not look.captured and not self.menu_open():
                 look.capture(True)
+            elif key in ("1", "2", "3", "4") and self.vote is not None and not self.menu_open():
+                self.cast_vote(int(key) - 1)
 
     class SettingsMenu(Entity):
         """Menu pod klawiszem Esc. Każda zmiana od razu trafia do pliku ustawień."""
@@ -1500,7 +1586,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             print("Zapisano zrzut:", screenshot_path, flush=True)
             send({"t": "bye"})
             application.quit()
-        invoke(shot, delay=4)
+        if os.environ.get("MISKI_GLOS"):                 # (test) "numer" – zagłosuj, gdy trwa głosowanie
+            def auto_vote():
+                if game.vote is not None:
+                    game.cast_vote(int(os.environ["MISKI_GLOS"]) - 1)
+                invoke(auto_vote, delay=0.3)
+            invoke(auto_vote, delay=1.0)
+        invoke(shot, delay=float(os.environ.get("MISKI_ZRZUT_PO", "4")))   # (test) po ilu sekundach zrzut
 
     app.run()
 

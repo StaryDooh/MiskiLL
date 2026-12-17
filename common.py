@@ -13,7 +13,7 @@ import json
 import math
 import time
 import zlib
-from collections import deque
+from collections import OrderedDict, deque
 
 # --- Zegar gry -----------------------------------------------------------
 # Do odmierzania czasu w grze (odrodzenia, flagi, limity połączeń, strzały, animacje) używamy
@@ -31,9 +31,10 @@ GAME_PORT = 27960          # UDP: gra
 DISCOVERY_PORT = 27961     # UDP: rozgłaszanie serwera w LAN
 TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła stan
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
+GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
-PROTOCOL_VERSION = 7          # 0.0.3.1: mapy z piętrem 2 (0.0.3.0 = 6: piętro 1, flagi z wysokością "z")
-GAME_VERSION = "0.0.3.10"
+PROTOCOL_VERSION = 8          # 0.0.4.4: koniec rundy w „każdy na każdego” i głosowanie (7 = 0.0.3.1–0.0.4.3)
+GAME_VERSION = "0.0.4.4"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
@@ -60,7 +61,12 @@ TEAM_FUR = [(139, 90, 43), (236, 236, 230)]   # kolor futra drużyny
 FLAG_TOUCH = 0.8           # z jakiej odległości miś podnosi / oddaje flagę
 FLAG_RETURN_TIME = 20.0    # po tylu sekundach porzucona flaga sama wraca do bazy
 CAPTURE_LIMIT = 3          # tyle przechwyceń wygrywa rundę
-ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie
+FRAG_LIMIT = 15            # „każdy na każdego”: tyle fragów wygrywa rundę (0.0.4.4)
+ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie, gdy nie ma głosowania (same boty)
+VOTE_DELAY = 3.0           # po wygranej: tyle sekund sam napis o zwycięzcy, potem głosowanie
+VOTE_TIME = 5.0            # najdłuższy czas głosowania na mapę i (osobno) na tryb gry
+VOTE_MAPS = 4              # tyle losowych map do wyboru w głosowaniu
+MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_DM: "Każdy na każdego"}
 
 # --- Mapa ---------------------------------------------------------------
 # Mapa to siatka kratek na jednym albo dwóch piętrach (parter i piętro 1).
@@ -171,6 +177,8 @@ class GameMap:
         self.height = len(self.tiles)
         self.width = len(self.tiles[0])
         self._build_columns()
+        self._nav = None                        # graf drogi dla botów (liczony przy pierwszym szukaniu drogi)
+        self._fields = OrderedDict()            # zapamiętane mapy odległości do celów (najnowsze na końcu)
         # punkty odrodzenia: wszystkie (tryb każdy na każdego) i drużynowe (CTF); bazy z flagami.
         # Punkt to (x, y, z): środek kratki i wysokość podłogi, na której stoi.
         self.spawn_points = self.cells("Sbp") or self.cells(".")
@@ -346,46 +354,107 @@ class GameMap:
         return False
 
     # --- ruch -----------------------------------------------------------
+    def _neighbours(self, cx, cy, here):
+        """Miejsca (kratka_x, kratka_y, podłoga), na które miś przejdzie z (cx, cy) o podłodze here:
+        w górę najwyżej o jeden poziom, w dół z każdej wysokości, pod strop trzeba się zmieścić."""
+        out = []
+        for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if self._cell_blocked(nx, ny, here):
+                continue
+            land = self.surface_in_cell(nx, ny, here)
+            if land is not None:
+                out.append((nx, ny, land))
+        return out
+
+    def nav_graph(self):
+        """Graf drogi liczony raz na mapę: węzeł = podłoga w kratce, krawędź = jeden krok misia.
+        Zwraca (numery węzłów, węzły wg numerów, poprzedniki, następniki)."""
+        if self._nav is None:
+            ids = {}
+            for iy in range(self.height):
+                for ix in range(self.width):
+                    for s in self.cell_surfaces(ix, iy):
+                        ids[(ix, iy, s)] = len(ids)
+            succ = [[] for _ in ids]
+            pred = [[] for _ in ids]
+            for (ix, iy, s), i in ids.items():
+                for node in self._neighbours(ix, iy, s):
+                    j = ids.get(node)
+                    if j is not None:
+                        succ[i].append(j)
+                        pred[j].append(i)
+            self._nav = (ids, list(ids), pred, succ)
+        return self._nav
+
+    FIELD_CACHE = 48                            # tyle map odległości pamiętamy (flagi, bazy, ostatnie cele)
+
+    def distance_field(self, goals):
+        """Mapa odległości (w krokach) od każdego węzła do najbliższego z celów `goals` (krotka numerów
+        węzłów); -1 = stamtąd nie da się dojść. Jedno przejście BFS „od celu”, wspólne dla wszystkich
+        botów biegnących w to samo miejsce – zapamiętane, bo graf mapy się nie zmienia."""
+        field = self._fields.get(goals)
+        if field is not None:
+            self._fields.move_to_end(goals)
+            return field
+        ids, _, pred, _ = self.nav_graph()
+        field = [-1] * len(ids)
+        queue = list(goals)
+        for g in goals:
+            field[g] = 0
+        i = 0
+        while i < len(queue):
+            cur = queue[i]
+            i += 1
+            d = field[cur] + 1
+            for p in pred[cur]:
+                if field[p] < 0:
+                    field[p] = d
+                    queue.append(p)
+        self._fields[goals] = field
+        if len(self._fields) > self.FIELD_CACHE:
+            self._fields.popitem(last=False)
+        return field
+
     def find_path(self, sx, sy, tx, ty, sz=None, tz=None):
-        """BFS po kratkach mapy z uwzględnieniem schodów i pięter: w górę można wejść
+        """Najkrótsza droga po kratkach mapy z uwzględnieniem schodów i pięter: w górę można wejść
         najwyżej o jeden poziom, w dół zeskoczyć z każdej wysokości, pod strop trzeba się zmieścić.
         sz / tz – wysokość stóp na starcie i w celu (ważne na mapach z piętrem).
-        Zwraca listę środków kratek od startu do celu (bez startowej) albo []."""
+        Zwraca listę środków kratek od startu do celu (bez startowej) albo [].
+        Liczy mapę odległości od celu (distance_field, zapamiętaną) i schodzi po niej z kratki startu."""
         scx, scy, gcx, gcy = int(sx), int(sy), int(tx), int(ty)
         s0 = self.surface_in_cell(scx, scy, sz)
         if s0 is None:                          # start w ścianie (np. bot przyciśnięty do rogu)
             s0 = sz if sz is not None else self.stories[0].surface(scx, scy)
         g0 = self.surface_in_cell(gcx, gcy, tz)
-        start = (scx, scy, s0)
         if (scx, scy) == (gcx, gcy) and (g0 is None or abs(g0 - s0) < 0.01):
             return [(tx, ty)]
-        prev = {start: None}
-        queue = deque([start])
-        goal = None
-        while queue:
-            cur = queue.popleft()
-            cx, cy, here = cur
-            if cx == gcx and cy == gcy and (g0 is None or abs(here - g0) < 0.01):
-                goal = cur
-                break
-            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if self._cell_blocked(nx, ny, here):
-                    continue
-                land = self.surface_in_cell(nx, ny, here)
-                if land is None:
-                    continue
-                node = (nx, ny, land)
-                if node in prev:
-                    continue
-                prev[node] = cur
-                queue.append(node)
-        if goal is None:
+        ids, nodes, _, succ = self.nav_graph()
+        goals = tuple(ids[(gcx, gcy, s)] for s in self.cell_surfaces(gcx, gcy) if g0 is None or abs(s - g0) < 0.01)
+        if not goals:
             return []
-        path, cur = [], goal
-        while cur != start:
-            path.append((cur[0] + 0.5, cur[1] + 0.5))
-            cur = prev[cur]
-        path.reverse()
+        field = self.distance_field(goals)
+        cur = ids.get((scx, scy, s0))
+        if cur is not None:
+            if field[cur] < 0:
+                return []
+            if field[cur] == 0:
+                return [(tx, ty)]
+            steps = succ[cur]
+        else:                                   # start poza grafem: pierwszy krok liczymy na miejscu
+            steps = [ids[n] for n in self._neighbours(scx, scy, s0) if n in ids]
+        path = []
+        while True:
+            best = None
+            for j in steps:
+                if field[j] >= 0 and (best is None or field[j] < field[best]):
+                    best = j
+            if best is None:
+                return []
+            nx, ny, _ = nodes[best]
+            path.append((nx + 0.5, ny + 0.5))
+            if field[best] == 0:
+                break
+            steps = succ[best]
         path[-1] = (tx, ty)
         return path
 

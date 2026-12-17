@@ -10,6 +10,136 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.4.4] - 2026-12-17
+
+### Dodano
+- **Głosowanie po zakończeniu rundy** (plan 3 z `Problemy_do_rozwiazania.md`):
+  - po wygranej rundzie przez 3 s widać napis o zwycięzcy, a potem gracze głosują klawiszami **1–4**
+    **na następną mapę** – serwer losuje 4 mapy spośród wszystkich swoich map (obecna też może się trafić);
+  - potem **na tryb gry** – do wyboru tylko tryby, które zwycięska mapa obsługuje (pole `modes` z formatu
+    mapy 2); gdy mapa obsługuje jeden tryb, tego głosowania nie ma;
+  - każde głosowanie trwa najwyżej **5 s** albo kończy się od razu, gdy zagłosują wszyscy gracze; głos można
+    zmienić do końca. Wygrywa najwięcej głosów, **remis – losowo** spośród opcji z największą liczbą głosów.
+    Gdy nikt nie zagłosuje na mapę – mapa losowana z tych 4; gdy nikt nie zagłosuje na tryb – **tryb się nie
+    zmienia**. Boty nie głosują; gdy na serwerze są same boty, głosowania nie ma (nowa runda po 8 s, jak dotąd);
+  - na ekranie: okienko z listą, liczbą głosów, czasem do końca i „Zagłosowało: 1 z 2”; nasz wybór na żółto;
+  - nowa mapa trafia do graczy tak jak przy wejściu na serwer (ze schowka albo przez pobieranie z paskiem);
+    do czasu, aż gracz ją ma, jego miś czeka poza grą i nie jest wyrzucany za bezczynność ani brak odpowiedzi.
+- **Koniec rundy w trybie „każdy na każdego”**: wygrywa miś, który pierwszy zdobędzie **15 fragów**
+  („Bot-Pluszak wygrywa rundę! (15 fragów)”). Na górze ekranu „Gramy do 15 fragów” i kto prowadzi.
+  Limit ustawia się w oknie serwera (suwak „Wygrana po fragach”, 1–50 – ten sam suwak w trybie flag
+  ustawia liczbę flag) albo opcją `--fragi`; zapisuje się w `serwer.json` (`"fragi"`).
+- Okno serwera pokazuje u góry mapę i tryb, na których serwer gra **teraz** (po głosowaniu mogą być inne niż
+  w ustawieniach po lewej – te dalej obowiązują po [Restart]).
+- Sprawdzone: test serwera z symulowanym zegarem (koniec rundy po fragach, głosowanie wszystkich = koniec od
+  razu, głos ze złym numerem głosowania się nie liczy, zmiana mapy, pobieranie i wejście na nową mapę, wybór
+  CTF, remis losowany, same boty bez głosowania), gra pod Xvfb z dwoma graczami (okienko głosowania, zmiana
+  mapy na Miodowy Most i trybu na flagi w trakcie gry), okno serwera (suwak fragów/flag, [Restart],
+  napis po zmianie trybu) i serwer w konsoli z `--fragi 2`.
+
+### Zmieniono
+- **Protokół w wersji 8** – gra 0.0.4.4 nie połączy się z serwerem 0.0.4.3 i starszym (i odwrotnie):
+  trzeba zaktualizować grę na wszystkich komputerach.
+
+## [0.0.4.3] - 2026-12-17
+
+### Naprawiono
+- **Powrót do gry po awarii bez „ducha” i bez numeru przy nicku** (problem 3 z `Problemy_do_rozwiazania.md`).
+  Gdy gra się wysypała albo została zamknięta z Menedżera zadań, serwer nie dostawał wiadomości o wyjściu.
+  Po ponownym uruchomieniu gra łączyła się z nowego portu, więc serwer brał ją za nowego gracza: stary miś
+  („duch”) stał jeszcze 5 s w grze, a wracający gracz dostawał nick z numerem („Kasia 2”) i zostawał z nim
+  do końca gry. Teraz serwer oddaje wracającemu graczowi jego misia – z wynikiem, drużyną, niesioną flagą
+  i miejscem na mapie – gdy:
+  - to ta sama gra (ten sam losowy **identyfikator sesji**, który gra wysyła przy wejściu) z tego samego
+    komputera – od razu;
+  - albo to ten sam komputer (adres IP) i ten sam nick, a ze starej gry od ponad 1 s nic nie przychodzi
+    (działa też z gry w starszej wersji). Dwie działające gry z tym samym nickiem na jednym komputerze
+    dalej są dwoma graczami („Kasia” i „Kasia 2”).
+- **Nick z numerem wraca do zwykłego**, gdy gracz o tym nicku wyjdzie z gry albo straci połączenie
+  („Kasia 2 odzyskuje swój nick: Kasia”).
+- Sprawdzone: serwer z botami i miś testowy zabity w trakcie gry (`kill -9`) i uruchomiony ponownie po 1,5 s
+  – w dzienniku „Gumiś wraca do gry”, bez „Gumiś 2”; oraz test serwera z symulowanym zegarem (przejęcie po
+  ciszy, ten sam identyfikator sesji, inny komputer z tym samym nickiem, żywa druga gra, odzyskanie nicku).
+
+### Zmieniono
+- Protokół bez zmian (**wersja 7**) – można grać razem z wersjami 0.0.3.10–0.0.4.2 (identyfikator sesji
+  to dodatkowe pole, które starsze serwery pomijają).
+
+## [0.0.4.2] - 2026-12-17
+
+### Naprawiono
+- **Nick nad misiem zmienia się razem z nazwą** (problem 2 z `Problemy_do_rozwiazania.md`). Gdy gracz
+  zmienił nazwę w menu Esc (albo serwer dopisał mu numer), napis nad jego misiem zostawał stary – nowy nick
+  był tylko w tabeli pod Tab i w zdarzeniach, a nad misiem pojawiał się dopiero, gdy miś zniknął z gry
+  i wrócił. Teraz gra pamięta nick na napisie i gdy serwer przyśle inny, od razu go podmienia. Napis jest
+  budowany od nowa tylko przy zmianie nazwy, a nie w każdej klatce.
+- Sprawdzone w grze: miś testowy wszedł jako „Stary Miś” i po chwili zmienił nazwę na „Nowy Kudłacz” –
+  napis nad nim zmienił się w tej samej chwili (raz, bez ponownego budowania w kolejnych klatkach).
+
+### Zmieniono
+- Protokół bez zmian (**wersja 7**) – można grać razem z wersjami 0.0.3.10–0.0.4.1 (u gracza ze starszą
+  wersją nicki nad misiami dalej odświeżają się po staremu).
+
+## [0.0.4.1] - 2026-12-17
+
+### Naprawiono
+- **Boty w trybie flag nie zatrzymują już serwera** (problem 1 z `Problemy_do_rozwiazania.md`).
+  Gdy flaga leżała tam, gdzie boty nie dojdą (np. na podwyższeniu o 2 poziomy – boty nie skaczą), każdy bot
+  w każdym ticku szukał do niej drogi od nowa i tick trwał ok. 110 ms zamiast najwyżej 33 ms – serwer robił
+  ok. 9 ticków na sekundę i gra mocno lagowała. Do tego wszystkie boty przeliczały drogę w tym samym ticku,
+  więc na dużych mapach co pół sekundy serwer stał ok. 100 ms i misie szarpały. Teraz:
+  - bot, który nie może dojść do celu, sprawdza to znowu dopiero przy następnym planowaniu (co ok. 0,5 s),
+    a nie w każdym ticku;
+  - boty planują drogę w różnych tickach (pierwsze planowanie w losowej chwili, potem co 0,4–0,6 s);
+  - drogę liczy się na **grafie mapy** budowanym raz przy starcie serwera, a **mapa odległości od celu**
+    (flagi, bazy, ostatnie cele) jest zapamiętana i wspólna dla wszystkich botów – 16 botów biegnących
+    po tę samą flagę to jedno przejście po mapie zamiast szesnastu. Nawet bez tej pamięci szukanie drogi
+    jest ok. 5 razy szybsze. Drogi są tak samo krótkie jak wcześniej (sprawdzone na 300 losowych parach
+    miejsc na każdej mapie).
+- **Pomiary** (16 botów, zegar gry symulowany, 600 ticków; na tick serwer ma 33 ms):
+
+  | Mapa, tryb | 0.0.4.0: średnio / 95% / najdłuższy | 0.0.4.1: średnio / 95% / najdłuższy |
+  |---|---|---|
+  | Biegajnik 64-64, flagi | 6,5 / 83 / 118 ms | 0,2 / 0,6 / 2,1 ms |
+  | Miodowe pola 50-40, flagi | 2,3 / 18 / 50 ms | 0,2 / 0,5 / 1,1 ms |
+  | Podniesienie 32-21, flagi | 1,7 / 8,5 / 44 ms | 0,3 / 0,5 / 3,1 ms |
+  | Smaczne popołudnie II 41-41, flagi | 1,8 / 12 / 46 ms | 0,3 / 0,8 / 1,5 ms |
+  | Wielki las 64-64, każdy na każdego | 1,2 / 5,2 / 48 ms | 0,3 / 0,8 / 16 ms |
+  | Biegajnik 64-64, flaga w miejscu, do którego boty nie dojdą | **109 / 113 / 127 ms** | 0,1 / 0,1 / 0,2 ms |
+  | Podniesienie 32-21, flaga w miejscu, do którego boty nie dojdą | 48 / 48 / 50 ms | 0,1 / 0,1 / 0,3 ms |
+
+  W 3-minutowych meczach botów wyniki są podobne jak przed zmianą (porwania flag, przechwycenia, fragi).
+
+### Dodano
+- **Nowa mapa „Smaczne popołudnie II 41-41”** od autora gry (parter i piętro 1, tryby: flagi i każdy
+  na każdego). Jest też przykładem w edytorze map. Boty zdobywają na niej flagi.
+
+### Zmieniono
+- Gdy serwer na chwilę nie nadąży (np. komputer czymś zajęty), zaległe ticki liczy od razu, ale stan gry
+  wysyła graczom **raz**, a nie serią kilku paczek naraz.
+- Protokół bez zmian (**wersja 7**) – można grać razem z wersjami 0.0.3.10 i 0.0.4.0.
+
+## [0.0.4.0] - 2026-12-17
+
+Wyższy poziom wersji: rozwiązane są już wszystkie poważne (🔴 i 🟠) problemy z przeglądu kodu
+(`Problemy_do_rozwiazania.md`). Zostały tylko drobne porządki i sprawy na grę przez internet.
+
+### Naprawiono
+- **Folder „Moje mapy” przy instalacji „dla wszystkich”.** Instalator zakładał `Dokumenty\MiskiLL\mapy`
+  w Dokumentach osoby, która wpisała hasło administratora (np. rodzica), a nie dziecka, które gra – skrót
+  „Moje mapy” prowadził do cudzego folderu i zapisana mapa nie pojawiała się w grze. Teraz folder zakłada
+  **sama gra i serwer przy starcie**, zawsze na koncie, na którym są uruchomione.
+
+### Zmieniono
+- Skróty w menu Start **„Moje mapy”** i **„Edytor map”** uruchamiają serwer z parametrem
+  (`MiskiLL-Serwer.exe --otworz-mapy` / `--edytor`): najpierw zakłada on folder „Moje mapy” osoby, która
+  kliknęła, a potem otwiera go w Eksploratorze (albo edytor w przeglądarce) i od razu się kończy – okno
+  serwera się nie pokazuje.
+- Instalator nie tworzy już żadnych folderów w Dokumentach i ma z powrotem włączone ostrzeżenie Inno Setup
+  o folderach użytkownika (`UsedUserAreasWarning`). Mapy zapisane wcześniej zostają na miejscu.
+- Edytor map podpowiada skrót „Moje mapy” przy zapisie mapy.
+- Protokół bez zmian (**wersja 7**) – można grać razem z wersją 0.0.3.10.
+
 ## [0.0.3.10] - 2026-12-17
 
 ### Dodano

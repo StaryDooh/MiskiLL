@@ -40,7 +40,8 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    a) MAPĘ - z listy (przycisk ze strzałką w kółku odświeża listę,
       gdy dodasz nową mapę).
    b) TRYB GRY - "Flagi (CTF)" albo "Każdy na każdego".
-   c) ILE FLAG WYGRYWA rundę (tylko w trybie flag).
+   c) DO ILU WYGRYWA SIĘ RUNDĘ: w trybie flag - ile flag,
+      w trybie "Każdy na każdego" - ile fragów (zestrzeleń misiów).
    d) BOTY (misie sterowane przez komputer): od 0 do 16.
       Przykład: 6 -> w grze zawsze będzie 6 misiów.
       Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
@@ -108,6 +109,7 @@ STEROWANIE
   W A S D ........... chodzenie (przód, lewo, tył, prawo)
   Spacja ............ skok
   Tab ............... tabela wyników
+  1 2 3 4 ........... głosowanie po rundzie (mapa, tryb gry)
   Esc ............... menu: imię, czułość myszy, pole widzenia,
                       rozdzielczość, odwrócenie osi,
                       pełny ekran, serwery w sieci, wyjście z gry
@@ -133,6 +135,21 @@ ZASADY (tryb "Zdobądź flagę")
   Kto niesie flagę i oberwie, ten ją upuszcza.
   Upuszczona flaga po 20 sekundach sama wraca do bazy.
 - Swoich nie da się zranić.
+
+
+---------------------------------------------------------------------
+KONIEC RUNDY I GŁOSOWANIE
+---------------------------------------------------------------------
+- W trybie "Każdy na każdego" wygrywa miś, który pierwszy
+  zestrzeli 15 misiów (u góry ekranu widać, kto prowadzi).
+- Po każdej rundzie gracze głosują:
+  1. na NASTĘPNĄ MAPĘ - do wyboru są 4 losowe mapy,
+  2. na TRYB GRY - flagi albo każdy na każdego.
+- Głosujesz klawiszem 1, 2, 3 albo 4. Twój wybór świeci na żółto.
+  Możesz zmienić zdanie, dopóki głosowanie trwa.
+- Każde głosowanie trwa najwyżej 5 sekund (krócej, gdy wszyscy
+  już zagłosowali). Wygrywa to, co ma najwięcej głosów.
+  Przy remisie gra losuje. Boty nie głosują.
 
 
 ---------------------------------------------------------------------

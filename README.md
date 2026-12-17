@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.3.10
+# Miśki LL – wersja 0.0.4.4
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -18,7 +18,10 @@ Najprościej: uruchom **`MiskiLL-Instalator-<wersja>.exe`**. Instalator:
 - instaluje grę (domyślnie dla wszystkich użytkowników; w okienku można wybrać „tylko dla mnie”, wtedy bez administratora),
 - dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Aktualizacja** (strona najnowszego wydania na GitHubie), **Moje mapy**, opcjonalnie na pulpicie,
 - może dodać regułę Zapory Windows dla sieci prywatnej (sieć domowa powinna być w Windows ustawiona jako *prywatna*),
-- tworzy folder na własne mapy: `Dokumenty\MiskiLL\mapy`.
+- folderu na własne mapy (`Dokumenty\MiskiLL\mapy`) nie tworzy – zakłada go sama gra albo serwer przy starcie,
+  zawsze w Dokumentach osoby, która gra (od 0.0.4.0; ważne, gdy grę instaluje rodzic hasłem administratora
+  na koncie dziecka). Skróty „Moje mapy” i „Edytor map” uruchamiają `MiskiLL-Serwer.exe --otworz-mapy` / `--edytor`,
+  który zakłada folder i otwiera go (albo edytor), bez okna serwera.
 
 **Aktualizacja:** uruchom instalator nowszej wersji. Sam znajdzie zainstalowaną grę, zamknie ją, podmieni pliki
 i zostawi ustawienia gracza (`%APPDATA%\MiskiLL`) oraz mapy z `Dokumenty\MiskiLL\mapy`.
@@ -65,7 +68,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 
 1. Na jednym komputerze uruchom serwer. Otwiera się **okno serwera** (CustomTkinter) i serwer od razu
    działa z ostatnimi ustawieniami; przy pierwszym uruchomieniu: „Leśna Polana 32-21”, 6 botów, poziom 30.
-   W oknie zmienia się mapę, tryb (flagi / każdy na każdego), limit flag, liczbę botów i ich poziom;
+   W oknie zmienia się mapę, tryb (flagi / każdy na każdego), limit flag albo fragów, liczbę botów i ich poziom;
    **[Restart]** uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze dostają ostrzeżenie
    w grze, a potem same łączą się ponownie i wczytują nową mapę). Okno pokazuje też graczy z wynikami,
    dziennik i adres komputera. Ustawienia zapisują się w `%APPDATA%\MiskiLL\serwer.json`
@@ -78,6 +81,10 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    Blokada nicku z numerem („Miś 2”) nie wpuści też „Misia” – to ta sama rodzina nicków.
    **Nicki bez powtórzeń (od 0.0.3.8):** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
    („Miś 2”); przedrostek „Bot-” mają tylko boty – człowiekowi serwer go zdejmuje („Bot-Panda” → „Panda”).
+   Gdy nick się zwolni, „Miś 2” sam wraca do nicku „Miś”.
+   **Powrót po awarii (od 0.0.4.3):** gdy gra się wysypie albo zostanie zamknięta bez wychodzenia z menu,
+   a gracz od razu uruchomi ją znowu z tym samym nickiem, dostaje z powrotem swojego misia (wynik, drużyna,
+   miejsce na mapie) – zamiast nowego misia z numerem obok „ducha”.
    **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>`, `odblokuj <nick>`, `zablokowane`, `pomoc`.
    Przycisk **Zablokowane nicki** pokazuje listę,
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.json`.
@@ -103,8 +110,11 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --mapa miodowe_wzgorza_32_21   # mapa z folderu mapy
    python server.py --limit 5      # CTF do 5 przechwyceń
    python server.py --mode dm      # każdy na każdego
+   python server.py --fragi 20     # każdy na każdego do 20 fragów (domyślnie 15)
    python server.py --bezczynnosc 60   # wyrzucaj stojących bez ruchu po 60 s (domyślnie 30, 0 = nigdy)
    python server.py --konsola      # bez okna (pyta o ustawienia: Enter = jak ostatnio, Z = zmień)
+   python server.py --otworz-mapy  # tylko otwórz folder „Moje mapy” (założy go) – skrót z menu Start
+   python server.py --edytor       # tylko otwórz edytor map w przeglądarce (najpierw założy „Moje mapy”)
    ```
    **Wyrzucanie nieaktywnych (od 0.0.3.9):** kto przez 30 s nie chodzi, nie skacze, nie obraca się
    i nie strzela, wylatuje z gry (to nie blokada). Czas, gdy miś czeka na odrodzenie albo trwa przerwa
@@ -181,7 +191,8 @@ W schowku zostaje 100 ostatnio używanych map.
   duży „Wielki las 64-64” i **„Miodowy Most 32-21” – pierwsza mapa z piętrem** (schody przy obu bazach,
   platformy nad środkiem mapy i most między nimi) oraz **„Miodowa Wieża 32-21” z piętrem 2** (most jest schodami
   na piętro 2, a z czterech „gniazd” na miodowych filarach widać bazy). Od 0.0.3.8 także mapy autora gry:
-  „Biegajnik 64-64”, „Miodowe pola 50-40” i „Podniesienie 32-21” (z piętrami 1 i 2).
+  „Biegajnik 64-64”, „Miodowe pola 50-40” i „Podniesienie 32-21” (z piętrami 1 i 2), a od 0.0.4.1
+  „Smaczne popołudnie II 41-41” (z piętrem 1).
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
 (wstawia przykładowe mapy i numer wersji). Format pliku mapy jest opisany w `mapa.py`.
@@ -200,6 +211,10 @@ W CTF serwer zabiera bota z liczniejszej drużyny, żeby drużyny były równe.
 W trybie każdy na każdego boty walczą w ruchu (bieg na boki, trzymanie dystansu, pościg za celem)
 i wędrują po całej mapie. Na mapach z piętrem boty chodzą po schodach, wchodzą na piętro, zeskakują
 z niego i strzelają w dół albo w górę – ale tylko tam, gdzie nie zasłania strop (przez otwory i z krawędzi).
+Boty nie skaczą: na podwyższenie wyższe o 2 poziomy nie wejdą. Gdy flaga leży w takim miejscu, czekają,
+aż wróci do bazy. Drogę liczą po grafie mapy, który serwer buduje raz przy starcie, a odległości do celu
+(flagi, bazy) są wspólne dla wszystkich botów – nawet 16 botów na mapie 64×64 zajmuje serwerowi ułamek
+milisekundy na tick.
 
 **Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
 Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.
@@ -243,9 +258,26 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - Podejdź do flagi wroga, żeby ją porwać, i donieś ją na podest swojej bazy.
   Punkt liczy się tylko wtedy, gdy wasza flaga stoi w bazie.
 - Zabity miś gubi flagę. Dotknij własnej leżącej flagi, a wróci do bazy; nietknięta wraca sama po 20 s.
-- Wygrywa drużyna, która pierwsza zdobędzie 3 punkty (zmienisz to opcją `--limit`).
-  Po 8 s przerwy zaczyna się nowa runda.
+- Wygrywa drużyna, która pierwsza zdobędzie 3 punkty (zmienisz to opcją `--limit` albo w oknie serwera).
 - Nie da się zranić misia z własnej drużyny.
+
+## Koniec rundy i głosowanie (od 0.0.4.4)
+
+- **Każdy na każdego** ma teraz koniec rundy: wygrywa miś, który pierwszy zdobędzie 15 fragów (suwak
+  „Wygrana po fragach” w oknie serwera, 1–50, albo opcja `--fragi`). Na górze ekranu: „Gramy do 15 fragów”
+  i kto prowadzi.
+- Po wygranej rundzie przez 3 s widać napis o zwycięzcy, potem gracze głosują klawiszami **1–4**:
+  1. **na następną mapę** – serwer losuje 4 mapy spośród wszystkich swoich map (obecna też może się trafić);
+  2. **na tryb gry** – tylko tryby, które zwycięska mapa obsługuje (pole `modes`); gdy obsługuje jeden,
+     tego głosowania nie ma.
+- Każde głosowanie trwa najwyżej 5 s albo kończy się od razu, gdy zagłosują wszyscy gracze. Głos można
+  zmienić do końca głosowania. Boty nie głosują. Wygrywa najwięcej głosów; remis – losowo spośród map (trybów)
+  z największą liczbą głosów. Gdy na mapę nikt nie zagłosuje, mapa jest losowana z tych 4; gdy nikt nie
+  zagłosuje na tryb, tryb się nie zmienia.
+- Nowa mapa trafia do graczy tak jak przy wejściu na serwer (ze schowka albo przez pobieranie z paskiem
+  postępu). Gdy na serwerze są same boty, głosowania nie ma – po 8 s zaczyna się nowa runda na tej samej mapie.
+- Okno serwera pokazuje u góry mapę i tryb, na których serwer gra teraz; ustawienia po lewej to dalej to,
+  z czym serwer wystartuje po [Restart].
 
 ## Zasady walki
 

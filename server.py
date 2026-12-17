@@ -7,6 +7,10 @@ Uruchom:  python server.py                 (okno serwera; start od razu z ostatn
           python server.py --mapa miodowe_wzgorza_32_21   (mapa z folderu "mapy")
           python server.py --mode dm       (każdy na każdego)
           python server.py --limit 5       (ile przechwyceń wygrywa rundę)
+          python server.py --fragi 20      (ile fragów wygrywa rundę w trybie „każdy na każdego”)
+
+Po każdej rundzie gracze (nie boty) głosują na następną mapę (4 losowe) i na tryb gry – po
+VOTE_TIME s albo do chwili, gdy zagłosują wszyscy. Gdy na serwerze są same boty, głosowania nie ma.
 
 Okno serwera (serwer_okno.py, CustomTkinter) pozwala zmienić mapę, tryb, boty i ich poziom;
 [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze przechodzą sami).
@@ -39,11 +43,11 @@ import time
 
 from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
-    BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, IDLE_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
+    BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
     FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
-    MAP_REQUEST_PARTS, MODE_CTF, MODE_DM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
-    TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE,
-    MapPackage, clock, decode, encode, ray_circle_distance,
+    MAP_REQUEST_PARTS, MODE_CTF, MODE_DM, MODE_NAMES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
+    FRAG_LIMIT, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
+    MapPackage, clock, decode, encode, map_bytes, map_hash, ray_circle_distance,
 )
 import mapa
 import settings
@@ -56,6 +60,7 @@ IDLE_MOVE = 0.05          # tyle kratek trzeba przejść (albo podskoczyć), że
 IDLE_TURN = 0.02          # tyle radianów (ok. 1°) trzeba się obrócić, żeby liczyło się jako ruch
 FLAG_REACH_Z = 1.2         # flagę podnosi miś stojący na tym samym piętrze (nie przez strop)
 FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
+MAX_CATCH_UP = 5           # najwięcej zaległych ticków liczonych naraz (potem jeden wspólny stan do graczy)
 
 BEAR_NAMES = ["Brunatny", "Polarny", "Panda", "Koala", "Grizzly", "Uszatek", "Baribal", "Malajski"]
 
@@ -76,6 +81,13 @@ def _plain_letters(name):
     text = unicodedata.normalize("NFKC", str(name)).casefold().translate(LOOKALIKES)
     text = unicodedata.normalize("NFKD", text)
     return "".join(ch for ch in text if not unicodedata.combining(ch)).translate(LOOKALIKES)
+
+
+def clean_session(value):
+    """Identyfikator sesji z "hello": krótki napis z liter i cyfr albo pusty (stara gra, bot)."""
+    if not isinstance(value, str) or len(value) > 32:
+        return ""
+    return value if value.isascii() and value.isalnum() else ""
 
 
 def same_name_key(name):
@@ -291,6 +303,9 @@ class Player:
         self.behind_since = None    # od kiedy serwer nie nadąża za pozycją klienta
         self.last_active = clock()  # kiedy gracz ostatnio chodził, obracał się albo strzelał
         self.idle_ref = None        # (x, y, z, a, p) z chwili ostatniej aktywności
+        self.session = ""           # losowy identyfikator uruchomienia gry (z "hello"); boty i stare gry – pusty
+        self.wanted = ""            # nick, o który gracz prosił (bez numeru dopisanego przez serwer)
+        self.waiting_map = False    # po głosowaniu serwer zmienił mapę, a gracz jeszcze jej nie ma (pobiera)
 
     def to_dict(self):
         return {
@@ -395,10 +410,104 @@ def already_running_text(port):
             "Nie trzeba go uruchamiać drugi raz – gracze łączą się z tym, który już działa.")
 
 
+def count_word(n, one, few, many):
+    """Liczba z rzeczownikiem po polsku: 1 głos, 2 głosy, 5 głosów."""
+    if n == 1:
+        return f"1 {one}"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return f"{n} {few}"
+    return f"{n} {many}"
+
+
+def votes_word(n):
+    return count_word(n, "głos", "głosy", "głosów")
+
+
+class Vote:
+    """Jedno głosowanie po rundzie: na mapę ("map") albo na tryb gry ("mode")."""
+
+    def __init__(self, kind, vote_id, labels, values, until):
+        self.kind = kind
+        self.id = vote_id          # klient odsyła numer głosowania – głos ze starego głosowania się nie liczy
+        self.labels = labels       # napisy dla graczy
+        self.values = values       # to, co wygrywa (mapa albo tryb)
+        self.until = until
+        self.ballots = {}          # id gracza -> numer wybranej opcji (można zmienić zdanie)
+
+    def counts(self, voters):
+        ids = {p.id for p in voters}
+        counts = [0] * len(self.values)
+        for pid, i in self.ballots.items():
+            if pid in ids:
+                counts[i] += 1
+        return counts
+
+    def everyone_voted(self, voters):
+        return bool(voters) and all(p.id in self.ballots for p in voters)
+
+    def winner(self, voters):
+        """(numer zwycięskiej opcji, liczba głosów); remis – losowo spośród opcji z największą liczbą głosów."""
+        counts = self.counts(voters)
+        best = max(counts)
+        return random.choice([i for i, c in enumerate(counts) if c == best]), best
+
+    def to_dict(self, now, voters):
+        return {"k": self.kind, "id": self.id, "o": self.labels, "c": self.counts(voters),
+                "t": round(max(0.0, self.until - now), 1), "n": len(voters)}
+
+
+_vote_cache = {}   # ścieżka mapy -> ((czas zmiany, rozmiar), (skrót, mapa, tryby) albo None)
+
+
+def map_modes(game_map):
+    """Tryby, w które da się grać na mapie ([] – na mapie nie da się grać wcale)."""
+    if mapa.problems(game_map, False):
+        return []
+    ok = [MODE_DM]
+    if MODE_CTF in game_map.modes and not mapa.problems(game_map, True):
+        ok.append(MODE_CTF)
+    return ok
+
+
+def vote_candidates():
+    """[(skrót, mapa, tryby)] wszystkich map z folderów map, na których da się grać (bez powtórzeń).
+    Wczytane mapy są pamiętane, dopóki plik się nie zmieni – kolejne głosowania nie czytają dysku od nowa."""
+    out, seen = [], set()
+    for folder in mapa.maps_dirs() + [mapa.downloads_dir()]:
+        if not os.path.isdir(folder):
+            continue
+        for fn in sorted(os.listdir(folder)):
+            if not fn.lower().endswith(".json"):
+                continue
+            path = os.path.join(folder, fn)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            stamp = (st.st_mtime, st.st_size)
+            cached = _vote_cache.get(path)
+            if cached is None or cached[0] != stamp:
+                try:
+                    game_map = mapa.load_file(path)
+                    modes = map_modes(game_map)
+                    entry = (map_hash(map_bytes(game_map)), game_map, modes) if modes else None
+                except (OSError, ValueError):
+                    entry = None
+                cached = _vote_cache[path] = (stamp, entry)
+            entry = cached[1]
+            if entry is not None and entry[0] not in seen:
+                seen.add(entry[0])
+                out.append(entry)
+    return out
+
+
 class GameServer:
     def __init__(self, port, game_map, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
-                 log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None):
+                 log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None, frag_limit=FRAG_LIMIT,
+                 map_source=vote_candidates):
         self.port = port
+        self.frag_limit = max(1, frag_limit)   # „każdy na każdego”: fragi potrzebne do wygrania rundy
+        self.map_source = map_source       # skąd brać mapy do głosowania (testy podają własne)
         self.idle_timeout = max(0, idle_timeout)   # sekundy bez ruchu do wyrzucenia z gry; 0 = nie wyrzucamy
         self.map = game_map        # GameMap, na której gra ten serwer (każdy serwer ma własną)
         self.map_package = MapPackage(game_map)   # skrót mapy i kawałki do pobrania przez klientów
@@ -424,8 +533,15 @@ class GameServer:
         self.shots = []            # [(czas, dict)] – smugi strzałów do narysowania przez klientów
         self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
         self.team_score = [0, 0]
-        self.winner = -1           # drużyna, która wygrała rundę (w trakcie przerwy)
-        self.round_restart_at = 0.0
+        self.winner = -1           # drużyna, która wygrała rundę (CTF, w trakcie przerwy)
+        self.round_over = False    # runda skończona: przerwa, głosowanie, za chwilę nowa runda
+        self.round_text = ""       # kto wygrał rundę (napis dla graczy)
+        self.round_ended = 0.0
+        self.phase = None          # po rundzie: "end" (sam napis), "map", "mode" (głosowania)
+        self.phase_until = 0.0
+        self.vote = None           # trwające głosowanie (Vote)
+        self.vote_seq = 0
+        self.next_map = None       # (skrót, mapa, tryby) wybrane w głosowaniu na mapę
         self.tick = 0
 
     @property
@@ -504,6 +620,60 @@ class GameServer:
         return f"Miś {self.next_id}"
 
     @staticmethod
+    def wanted_base(wanted, name):
+        """Nick, o który gracz prosił (bez „Bot-”); pusty, gdy dostał losowe imię misia."""
+        base = settings.clean_name(strip_bot_prefix(wanted))
+        return base if base else name
+
+    def find_ghost(self, addr, wanted, session):
+        """Gracz, którego może przejąć nowe „hello” z adresu addr (inny port niż jego):
+        - ta sama gra (ten sam identyfikator sesji) z tego samego komputera – zawsze;
+        - gra uruchomiona ponownie po awarii: ten sam komputer, ten sam nick, a ze starej gry
+          od ponad GHOST_SILENCE s nic nie przychodzi (żywa gra wysyła ruch 30 razy na sekundę)."""
+        now = clock()
+        base = settings.clean_name(strip_bot_prefix(wanted))
+        best = None
+        for q in self.players.values():
+            if q.is_bot or q.addr == addr or q.addr[0] != addr[0]:
+                continue
+            if session and q.session == session:
+                return q
+            if not base or same_name_key(q.wanted or q.name) != same_name_key(base):
+                continue
+            if now - q.last_seen > GHOST_SILENCE and (best is None or q.last_seen < best.last_seen):
+                best = q
+        return best
+
+    def take_over(self, p, addr, wanted, session):
+        """Nowe połączenie przejmuje misia ducha: wynik, drużyna, flaga i miejsce na mapie zostają."""
+        old = p.addr
+        del self.players[old]
+        p.addr = addr
+        self.players[addr] = p
+        p.session = session
+        p.last_seen = p.last_move = p.last_active = clock()
+        p.idle_ref = None
+        p.behind_since = None
+        p.shot_seq = None                     # nowa gra liczy strzały od nowa
+        name = self.free_name(wanted, me=p)
+        p.wanted = self.wanted_base(wanted, name)
+        if name != p.name:
+            self.add_event(f"{p.name} zmienia nazwę na {name}" + self.renamed_note(wanted, name))
+            p.name = name
+        self.log(f"{p.name}: nowe połączenie {addr[0]}:{addr[1]} (było :{old[1]}) – przejmuje swojego misia")
+        self.add_event(f"{p.name} wraca do gry")
+
+    def restore_names(self):
+        """Gracz z dopisanym numerem („Kasia 2”) odzyskuje swój nick, gdy ten się zwolni."""
+        for q in self.humans():
+            if not q.wanted or q.name == q.wanted:
+                continue
+            new = self.free_name(q.wanted, me=q)
+            if new == q.wanted:
+                self.add_event(f"{q.name} odzyskuje swój nick: {new}")
+                q.name = new
+
+    @staticmethod
     def renamed_note(wanted, name):
         """Dopisek w zdarzeniach, gdy gracz dostał inny nick niż chciał."""
         if not wanted or wanted == name:
@@ -569,7 +739,7 @@ class GameServer:
                 self.add_event(f"{p.name} gubi flagę drużyny {TEAM_NAMES[flag.team]}")
 
     def update_flags(self, now):
-        if self.winner >= 0:
+        if self.round_over:
             return
         for flag in self.flags.values():
             if flag.state == Flag.CARRIED:
@@ -600,18 +770,105 @@ class GameServer:
                 self.add_event(f"{p.name} zdobywa punkt dla drużyny {TEAM_NAMES[p.team]}! "
                                f"({self.team_score[0]}:{self.team_score[1]})")
                 if self.team_score[p.team] >= self.capture_limit:
-                    self.winner = p.team
-                    self.round_restart_at = now + ROUND_END_PAUSE
-                    self.add_event(f"Misie {TEAM_NAMES[p.team].lower()} wygrywają rundę!")
+                    self.end_round(f"Misie {TEAM_NAMES[p.team].lower()} wygrywają rundę!", p.team)
+                    return
+
+    # --- koniec rundy i głosowanie ----------------------------------------
+    def end_round(self, text, team=-1):
+        now = clock()
+        self.round_over, self.winner, self.round_text = True, team, text
+        self.round_ended = now
+        self.phase, self.phase_until = "end", now + VOTE_DELAY
+        self.add_event(text)
+
+    def voters(self):
+        """Kto głosuje: ludzie, którzy są w grze (boty nie głosują, pobierający mapę też nie)."""
+        return [p for p in self.humans() if not p.waiting_map]
+
+    def update_round_end(self, now):
+        voters = self.voters()
+        if self.phase == "end":
+            if now < self.phase_until:
+                return
+            if voters:
+                self.start_map_vote(now)
+            elif now >= self.round_ended + ROUND_END_PAUSE:
+                self.restart_round()                 # same boty: bez głosowania, ta sama mapa i tryb
+            return
+        vote = self.vote
+        if vote is None or (now < vote.until and not vote.everyone_voted(voters)):
+            return
+        i, count = vote.winner(voters)
+        if vote.kind == "map":
+            self.next_map = vote.values[i]
+            sha, game_map, modes = self.next_map
+            self.add_event(f"Następna mapa: {game_map.name} ({votes_word(count)})" if count else
+                           f"Nikt nie zagłosował – losuję mapę: {game_map.name}")
+            if len(modes) > 1 and voters:
+                self.start_mode_vote(now, modes)
+            else:
+                self.finish_vote(self.mode if self.mode in modes else modes[0])
+        else:
+            mode = vote.values[i]
+            if not count:                            # nikt nie zagłosował: tryb się nie zmienia
+                mode = self.mode if self.mode in vote.values else vote.values[0]
+            self.finish_vote(mode)
+
+    def start_map_vote(self, now):
+        pool = list(self.map_source())
+        if not any(sha == self.map_package.sha for sha, _, _ in pool):
+            modes = map_modes(self.map)                # obecna mapa też może wygrać (np. wbudowana)
+            if modes:
+                pool.append((self.map_package.sha, self.map, modes))
+        if not pool:
+            self.restart_round()
+            return
+        options = random.sample(pool, min(VOTE_MAPS, len(pool)))
+        self.vote_seq += 1
+        self.vote = Vote("map", self.vote_seq, [m.name[:40] for _, m, _ in options], options, now + VOTE_TIME)
+        self.phase = "map"
+        self.log("Głosowanie na mapę: " + ", ".join(m.name for _, m, _ in options))
+
+    def start_mode_vote(self, now, modes):
+        self.vote_seq += 1
+        self.vote = Vote("mode", self.vote_seq, [MODE_NAMES[m] for m in modes], list(modes), now + VOTE_TIME)
+        self.phase = "mode"
+
+    def finish_vote(self, mode):
+        sha, game_map, _ = self.next_map
+        self.vote = self.next_map = None
+        if sha != self.map_package.sha:
+            self.switch_map(game_map)
+        if mode != self.mode:
+            self.mode = mode
+            self.add_event(f"Tryb gry: {MODE_NAMES[mode]}")
+        self.restart_round()
+
+    def switch_map(self, game_map):
+        """Nowa mapa w trakcie działania serwera (po głosowaniu). Ludzie pobierają ją tak jak przy wejściu
+        na serwer; do czasu, aż ją mają, ich misiów nie ma w grze."""
+        self.map = game_map
+        self.map_package = MapPackage(game_map)
+        game_map.nav_graph()
+        self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
+        for p in self.players.values():
+            if p.is_bot:
+                p.brain = BotBrain(p, game_map=game_map)
+            else:
+                p.waiting_map = True
+                p.alive = False
+        self.log(f"Mapa: {game_map.name} ({game_map.width}x{game_map.height}, skrót {self.map_package.sha[:8]})")
 
     def restart_round(self):
         self.winner = -1
+        self.round_over, self.round_text, self.phase, self.vote = False, "", None, None
         self.team_score = [0, 0]
         for flag in self.flags.values():
             flag.reset()
         for p in self.players.values():
             p.score = p.deaths = p.captures = 0
-            self.respawn(p)
+            if not p.waiting_map:
+                self.respawn(p)
         self.add_event("Nowa runda!")
 
     # --- obsługa wiadomości ---------------------------------------------
@@ -641,21 +898,40 @@ class GameServer:
                         self.ban_logged[addr] = now
                         self.log(f"Zablokowany nick „{name}” próbuje wejść – nie wpuszczam")
                     return
-                name = self.free_name(wanted)        # bez „Bot-”, zajęty nick dostaje numer
                 if msg.get("map") != self.map_package.sha:
                     # klient nie ma jeszcze naszej mapy: podajemy nazwę i skrót, resztę pobierze sam
                     # ("mapget"); do gry wejdzie dopiero z mapą – nikt nie strzela do pobierającego
                     self.sock.sendto(encode(self.map_package.info()), addr)
                     return
+                session = clean_session(msg.get("sid"))
+                p = self.find_ghost(addr, wanted, session)
+                if p is not None:                    # ta sama gra albo gra uruchomiona ponownie po awarii
+                    self.take_over(p, addr, wanted, session)
+                    self.sock.sendto(encode({"t": "welcome", "id": p.id, "m": self.mode,
+                                             "map": self.map_package.sha}), addr)
+                    return
+                name = self.free_name(wanted)        # bez „Bot-”, zajęty nick dostaje numer
                 p = Player(self.next_id, name, addr, self.choose_team(), self.map.spawn_points[0])
+                p.session, p.wanted = session, self.wanted_base(wanted, name)
                 self.next_id += 1
                 self.players[addr] = p
                 self.respawn(p)
                 team = f" (drużyna {TEAM_NAMES[p.team]})" if self.ctf else ""
                 self.add_event(f"{p.name} wchodzi do gry{team}" + self.renamed_note(wanted, name))
                 self.sync_bots(newcomer=p)
+            else:
+                p.last_seen = clock()
+                if msg.get("map") != self.map_package.sha:
+                    # po głosowaniu serwer ma nową mapę: gracz pobiera ją jak przy wejściu na serwer
+                    self.sock.sendto(encode(self.map_package.info()), addr)
+                    return
+                if p.waiting_map:                    # gracz ma już nową mapę – wchodzi do gry
+                    p.waiting_map = False
+                    self.respawn(p)
             self.sock.sendto(encode({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha}), addr)
         elif t == "mapget":
+            if p is not None:
+                p.last_seen = clock()                 # pobiera nową mapę po głosowaniu – nie wyrzucamy
             self.send_map_parts(msg, addr)
         elif p is None:
             return
@@ -669,9 +945,16 @@ class GameServer:
                 self.kick(p)
             elif wanted:
                 new = self.free_name(wanted, me=p)
+                p.wanted = self.wanted_base(wanted, new)
                 if new != p.name:
                     self.add_event(f"{p.name} zmienia nazwę na {new}" + self.renamed_note(wanted, new))
                     p.name = new
+        elif t == "vote":
+            vote, i = self.vote, msg.get("i")
+            if vote is not None and msg.get("id") == vote.id and not p.waiting_map and \
+                    isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(vote.values):
+                p.last_seen = clock()
+                vote.ballots[p.id] = i
         elif t == "bye":
             self.remove(addr, f"{p.name} wychodzi")
             self.sync_bots()
@@ -778,6 +1061,8 @@ class GameServer:
         p = self.players.pop(addr)
         self.drop_flag_of(p)
         self.add_event(text)
+        if not p.is_bot:
+            self.restore_names()
 
     def apply_input(self, p, msg):
         now = clock()
@@ -808,7 +1093,7 @@ class GameServer:
         if seq > p.shot_seq:
             p.shot_seq = seq
             p.last_active = now                   # strzał to też aktywność
-            if now - p.last_shot >= FIRE_COOLDOWN * 0.9 and self.winner < 0:
+            if now - p.last_shot >= FIRE_COOLDOWN * 0.9 and not self.round_over:
                 p.last_shot = now
                 self.fire(p)
 
@@ -847,6 +1132,8 @@ class GameServer:
         danym dystansie to: oczy strzelca + tan(pochylenie) * dystans.
         W CTF pocisk przelatuje przez misie z własnej drużyny.
         """
+        if self.round_over:
+            return
         eye = shooter.z + EYE_HEIGHT
         wall_dist = self.map.trace_shot(shooter.x, shooter.y, eye, shooter.a, shooter.p)
         slope = math.tan(shooter.p)
@@ -876,6 +1163,9 @@ class GameServer:
             shooter.score += 1
             self.add_event(f"{shooter.name} rozprawił się z {best.name}")
             self.drop_flag_of(best)
+            if not self.ctf and shooter.score >= self.frag_limit:
+                self.end_round(f"{shooter.name} wygrywa rundę! "
+                               f"({count_word(shooter.score, 'frag', 'fragi', 'fragów')})")
 
     # --- pętla główna ---------------------------------------------------
     def update(self):
@@ -891,11 +1181,11 @@ class GameServer:
                 self.sync_bots()
             elif self.idle_too_long(p, now):
                 self.kick_idle(p)
-            elif not p.alive and now >= p.respawn_at:
+            elif not p.alive and now >= p.respawn_at and not p.waiting_map:
                 self.respawn(p)
+        if self.round_over:
+            self.update_round_end(now)
         if self.ctf:
-            if self.winner >= 0 and now >= self.round_restart_at:
-                self.restart_round()
             self.update_flags(now)
         self.shots = [(t, s) for t, s in self.shots if now - t < 0.3]
         self.events = [(t, e) for t, e in self.events if now - t < 6]
@@ -905,7 +1195,7 @@ class GameServer:
         albo trwa przerwa po wygranej rundzie, się nie liczy – wtedy i tak nie da się chodzić."""
         if p.is_bot or not self.idle_timeout:
             return False
-        if not p.alive or self.winner >= 0:
+        if not p.alive or self.round_over or p.waiting_map:
             p.last_active = now
             p.idle_ref = None
             return False
@@ -913,11 +1203,16 @@ class GameServer:
 
     def state_message(self):
         msg = {
-            "t": "state", "tick": self.tick, "m": self.mode,
-            "p": [p.to_dict() for p in self.players.values()],
+            "t": "state", "tick": self.tick, "m": self.mode, "ms": self.map_package.sha[:12],
+            "p": [p.to_dict() for p in self.players.values() if not p.waiting_map],
             "ev": [e for _, e in self.events],
             "sh": [s for _, s in self.shots],
+            "rw": self.round_text,
         }
+        if not self.ctf:
+            msg["flim"] = self.frag_limit
+        if self.vote is not None:
+            msg["vote"] = self.vote.to_dict(clock(), self.voters())
         if self.ctf:
             msg.update({
                 "fl": [f.to_dict() for f in self.flags.values()],
@@ -960,6 +1255,7 @@ class GameServer:
         if ip:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
                      f"uruchom ją z opcją --host {ip})")
+        self.map.nav_graph()          # graf drogi botów liczymy od razu, a nie w pierwszym ticku gry
         self.sync_bots()
         self.next_tick = clock()
         self.next_beacon = 0.0
@@ -978,10 +1274,15 @@ class GameServer:
                 self.handle(msg, addr)
         now = clock()
         if now >= self.next_tick:
-            self.tick += 1
-            self.update()
+            # zaległe ticki (po chwilowym przestoju komputera) liczymy od razu jeden po drugim,
+            # ale stan wysyłamy raz – gracze nie dostają serii paczek naraz
+            for _ in range(MAX_CATCH_UP):
+                self.tick += 1
+                self.update()
+                self.next_tick += 1.0 / TICK_RATE
+                if now < self.next_tick:
+                    break
             self.broadcast_state()
-            self.next_tick += 1.0 / TICK_RATE
             if self.next_tick < now - 0.5:
                 self.next_tick = now
         if now >= self.next_beacon:
@@ -1096,6 +1397,7 @@ def ask_number(prompt, default, low, high):
         print(f"Podaj liczbę od {low} do {high}.")
 
 
+FRAG_LIMIT_MAX = 50                     # najwięcej fragów do wygranej, jakie da się ustawić
 FIRST_MAP = "lesna_polana_32_21.json"   # pierwsze uruchomienie: mała, prosta mapa (lista jest alfabetyczna)
 FIRST_RUN = {"boty": 6, "poziom": 30}     # pierwsze uruchomienie: Leśna Polana, 6 botów, poziom 30
 
@@ -1140,6 +1442,8 @@ def initial_config(args):
         "tryb": saved.get("tryb") if saved.get("tryb") in (MODE_CTF, MODE_DM) else MODE_CTF,
         "limit": saved.get("limit") if isinstance(saved.get("limit"), int) and 1 <= saved["limit"] <= 20
         else CAPTURE_LIMIT,
+        "fragi": saved.get("fragi") if isinstance(saved.get("fragi"), int) and 1 <= saved["fragi"] <= FRAG_LIMIT_MAX
+        else FRAG_LIMIT,
     }
     if args.mapa is not None:
         cfg["mapa"] = mapa.canonical_key(args.mapa) or args.mapa   # nieznana: read_map powie, czego brakuje
@@ -1151,6 +1455,8 @@ def initial_config(args):
         cfg["tryb"] = args.mode
     if args.limit is not None:
         cfg["limit"] = max(1, min(20, args.limit))
+    if getattr(args, "fragi", None) is not None:
+        cfg["fragi"] = max(1, min(FRAG_LIMIT_MAX, args.fragi))
     return cfg, bool(saved)
 
 
@@ -1188,12 +1494,46 @@ def configure(args):
     return cfg
 
 
+def show_message(text):
+    """Komunikat dla skrótów z menu Start (serwer .exe nie ma konsoli, więc print nikt by nie zobaczył)."""
+    print(text)
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, "Miśki LL", 0x30)   # 0x30 = ikona ostrzeżenia
+        except (OSError, AttributeError):
+            pass
+
+
+def open_shortcut_target(editor, folder):
+    """Skróty „Moje mapy” i „Edytor map” z menu Start (od 0.0.4.0). Działają przez serwer, bo instalator
+    „dla wszystkich” nie zna Dokumentów gracza – folder zakłada dopiero program uruchomiony na jego koncie.
+    Zwraca kod wyjścia programu."""
+    if folder is None:
+        show_message(f"Nie udało się założyć folderu na mapy:\n{mapa.user_maps_dir()}")
+        if not editor:
+            return 1
+    if editor:
+        path = os.path.join(os.path.dirname(mapa.maps_dir()), "edytor_map.html")
+        if not os.path.isfile(path):
+            show_message(f"Nie ma pliku edytora:\n{path}\n\nZainstaluj grę jeszcze raz.")
+            return 1
+    else:
+        path = folder
+    if not mapa.open_in_system(path):
+        show_message(f"Nie udało się otworzyć:\n{path}")
+        return 1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Serwer Miśki LL")
     ap.add_argument("--port", type=int, default=GAME_PORT)
     ap.add_argument("--mode", choices=[MODE_CTF, MODE_DM], default=None,
                     help="ctf = przechwytywanie flagi (domyślnie), dm = każdy na każdego")
     ap.add_argument("--limit", type=int, default=None, help="przechwycenia potrzebne do wygranej")
+    ap.add_argument("--fragi", type=int, default=None,
+                    help=f"„każdy na każdego”: fragi potrzebne do wygrania rundy (domyślnie {FRAG_LIMIT})")
     ap.add_argument("--boty", type=int, default=None,
                     help="ile botów gra na serwerze; każdy dołączający człowiek zastępuje jednego")
     ap.add_argument("--poziom", type=int, default=None,
@@ -1203,7 +1543,14 @@ def main():
                     help=f"po ilu sekundach bez ruchu gracz wylatuje z gry (domyślnie {IDLE_TIMEOUT}, 0 = nigdy)")
     ap.add_argument("--konsola", action="store_true",
                     help="bez okna: serwer w konsoli (pyta o ustawienia jak w starszych wersjach)")
+    ap.add_argument("--otworz-mapy", action="store_true",
+                    help="tylko otwórz folder „Moje mapy” (Dokumenty\\MiskiLL\\mapy; założy go, jeśli go nie ma)")
+    ap.add_argument("--edytor", action="store_true",
+                    help="tylko otwórz edytor map w przeglądarce (najpierw założy folder „Moje mapy”)")
     args = ap.parse_args()
+    folder = mapa.ensure_user_maps_dir()           # „Moje mapy” zakłada program, nie instalator (0.0.4.0)
+    if args.otworz_mapy or args.edytor:
+        sys.exit(open_shortcut_target(args.edytor, folder))
     if not args.konsola:
         try:
             import serwer_okno
@@ -1225,7 +1572,7 @@ def main():
         sys.exit(1)
     try:
         game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
-                          idle_timeout=args.bezczynnosc)
+                          idle_timeout=args.bezczynnosc, frag_limit=cfg["fragi"])
         lock = threading.Lock()
         if interactive():
             threading.Thread(target=console_commands, args=(game, lock), daemon=True).start()

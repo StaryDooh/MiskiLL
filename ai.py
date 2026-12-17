@@ -18,7 +18,8 @@ misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 traf
 import math
 import random
 
-from common import BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, HIT_RADIUS, MOVE_SPEED, STORY_HEIGHT, keep_apart
+from common import (BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEED, STORY_HEIGHT,
+                    keep_apart)
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
              "Gawron", "Bury", "Śnieżek", "Kłapouch"]
@@ -29,7 +30,7 @@ AIM_WOBBLE = 0.06          # bujanie się celownika bota (tylko wygląd, o trafi
 DEFAULT_LEVEL = 30         # domyślna celność botów w procentach
 LEVEL_MIN, LEVEL_MAX = 1, 100
 FIRE_DELAY = (0.45, 0.85)  # przerwa między strzałami bota (wolniej niż człowiek)
-REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę
+REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę (też gdy wyszło, że do celu nie dojdzie)
 # tryb każdy na każdego: walka w ruchu
 FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
 STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki
@@ -54,7 +55,9 @@ class BotBrain:
         self.p = player
         self.map = game_map        # mapa serwera, na którym gra bot
         self.path = []
-        self.next_plan = 0.0
+        # boty planują drogę w różnych tickach (nie wszystkie naraz) – pierwszy plan w losowej chwili
+        self.next_plan = random.uniform(0.0, REPLAN_EVERY)
+        self.plan_goal = None      # kratka celu, do której liczona była self.path
         self.next_shot = 0.0
         self.wander_until = 0.0
         self.target_id = None
@@ -69,6 +72,7 @@ class BotBrain:
     def reset(self):
         """Po odrodzeniu: zapomnij drogę i cel."""
         self.path = []
+        self.plan_goal = None
         self.target_id = None
         self.roam_goal = None
         self.hunt = None
@@ -102,7 +106,7 @@ class BotBrain:
             return own.x, own.y, own.z           # ratuj własną flagę
         return enemy.x, enemy.y, enemy.z         # leć po flagę wroga
 
-    def pick_roam_goal(self):
+    def pick_roam_goal(self, now):
         """Losowe wolne miejsce na mapie, do którego da się dojść."""
         me = self.p
         m = self.map
@@ -126,15 +130,28 @@ class BotBrain:
             path = m.find_path(me.x, me.y, gx, gy, me.z, gz)
             if path:
                 self.roam_goal, self.path = (gx, gy, gz), path
+                self.plan_goal = self.goal_key(self.roam_goal)
+                self.next_plan = now + REPLAN_EVERY * random.uniform(0.8, 1.2)
                 return
         self.roam_goal, self.path = None, []
 
+    @staticmethod
+    def goal_key(goal):
+        """Kratka i poziom celu – droga liczona jest od nowa od razu, gdy cel przejdzie do innej kratki."""
+        return int(goal[0]), int(goal[1]), int((goal[2] + 0.01) // LEVEL_HEIGHT)
+
     def follow_path(self, goal, now):
-        """Kierunek ruchu po drodze do celu (przeliczanej co REPLAN_EVERY) albo None."""
+        """Kierunek ruchu po drodze do celu albo None (stoi u celu albo nie da się do niego dojść).
+
+        Droga jest przeliczana co REPLAN_EVERY (z losowym rozrzutem, żeby boty nie liczyły w tym samym
+        ticku) albo od razu, gdy cel przeszedł do innej kratki. Gdy do celu nie da się dojść (pusta droga),
+        bot NIE próbuje w każdym ticku – czeka do następnego planowania (wcześniej serwer stawał)."""
         me = self.p
-        if now >= self.next_plan or not self.path:
+        key = self.goal_key(goal)
+        if now >= self.next_plan or key != self.plan_goal:
             self.path = self.map.find_path(me.x, me.y, goal[0], goal[1], me.z, goal[2])
-            self.next_plan = now + REPLAN_EVERY
+            self.plan_goal = key
+            self.next_plan = now + REPLAN_EVERY * random.uniform(0.8, 1.2)
         while self.path and math.hypot(self.path[0][0] - me.x, self.path[0][1] - me.y) < 0.15:
             self.path.pop(0)
         return math.atan2(self.path[0][1] - me.y, self.path[0][0] - me.x) if self.path else None
@@ -174,7 +191,7 @@ class BotBrain:
             self.hunt = None
         if self.roam_goal is None or (math.hypot(self.roam_goal[0] - me.x, self.roam_goal[1] - me.y) < 0.6
                                       and (not self.map.has_upper or abs(self.roam_goal[2] - me.z) < 1.0)):
-            self.pick_roam_goal()
+            self.pick_roam_goal(now)
         if self.roam_goal is None:
             if now >= self.wander_until:
                 me.a += random.uniform(-1.5, 1.5)
@@ -185,7 +202,7 @@ class BotBrain:
     # --- jedna klatka -----------------------------------------------------
     def think(self, server, now, dt):
         me = self.p
-        if not me.alive or server.winner >= 0:
+        if not me.alive or server.round_over:
             return
         seen = self.visible_enemy(server)
         goal = self.ctf_goal(server) if server.ctf else None

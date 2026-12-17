@@ -1,7 +1,7 @@
 """Okno serwera Miśki LL (CustomTkinter).
 
 Serwer startuje od razu z ostatnimi ustawieniami (pierwsze uruchomienie: Leśna Polana, 6 botów,
-poziom 30). W oknie można zmienić mapę, tryb gry, limit flag, liczbę botów i ich poziom,
+poziom 30). W oknie można zmienić mapę, tryb gry, limit flag albo fragów, liczbę botów i ich poziom,
 a przycisk [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach. Gracze
 dostają ostrzeżenie w grze, a po restarcie same łączą się ponownie i wczytują nową mapę.
 
@@ -14,6 +14,9 @@ Sam serwer (GameServer z server.py) działa w osobnym wątku; okno co chwilę od
 listę graczy i dziennik. Blokada (lock) wstrzymuje serwer na ułamek sekundy, gdy okno
 czyta jego stan albo blokuje nick. Nowa mapa jest sprawdzana bez blokady – serwer gra na
 własnym obiekcie mapy (GameMap), więc sprawdzanie innej mapy mu nie przeszkadza.
+
+Po każdej rundzie gracze głosują na mapę i tryb (0.0.4.4) – górny napis pokazuje, na czym serwer
+gra teraz. Ustawienia po lewej to dalej to, z czym serwer wystartuje po [Restart].
 """
 import os
 import queue
@@ -87,11 +90,12 @@ class ServerWindow(ctk.CTk):
         self.load_map_list()
 
         ctk.CTkLabel(box, text="Tryb gry").grid(row=3, column=0, sticky="w", padx=14, pady=(12, 0))
-        self.mode_btn = ctk.CTkSegmentedButton(box, values=list(MODES), command=lambda _v: self.update_labels())
+        self.mode_btn = ctk.CTkSegmentedButton(box, values=list(MODES), command=lambda _v: self.mode_changed())
         self.mode_btn.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14)
 
         self.limit_label = ctk.CTkLabel(box, text="")
         self.limit_label.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
+        # jeden suwak: w trybie flag – ile przechwyceń, w „każdy na każdego” – ile fragów wygrywa rundę
         self.limit = ctk.CTkSlider(box, from_=1, to=10, number_of_steps=9, command=lambda _v: self.update_labels())
         self.limit.grid(row=6, column=0, columnspan=2, sticky="ew", padx=14)
 
@@ -171,24 +175,38 @@ class ServerWindow(ctk.CTk):
 
     def show_cfg(self, cfg):
         self.mode_btn.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
-        self.limit.set(cfg["limit"])
+        self.limits = {MODE_CTF: cfg["limit"], MODE_DM: cfg.get("fragi", server.FRAG_LIMIT)}
+        self.limit_mode = None
+        self.mode_changed()
         self.bots.set(cfg["boty"])
         self.level.set(cfg["poziom"])
         self.update_labels()
 
+    def mode_changed(self):
+        """Inny tryb: suwak limitu przełącza się między flagami (1–10) a fragami (1–50)."""
+        mode = MODES[self.mode_btn.get()]
+        if self.limit_mode is not None:
+            self.limits[self.limit_mode] = int(self.limit.get())
+        self.limit_mode = mode
+        top = 10 if mode == MODE_CTF else server.FRAG_LIMIT_MAX
+        self.limit.configure(from_=1, to=top, number_of_steps=top - 1)
+        self.limit.set(self.limits[mode])
+        self.update_labels()
+
     def update_labels(self):
         ctf = MODES[self.mode_btn.get()] == MODE_CTF
-        self.limit_label.configure(text=f"Wygrana po przechwyceniu flag: {int(self.limit.get())}")
-        self.limit.configure(state="normal" if ctf else "disabled")
-        self.limit_label.configure(text_color=("gray10", "gray90") if ctf else "gray50")
+        value = int(self.limit.get())
+        self.limit_label.configure(text=f"Wygrana po przechwyceniu flag: {value}" if ctf
+                                   else f"Wygrana po fragach: {value}")
         bots = int(self.bots.get())
         self.bots_label.configure(text=f"Miejsca dla botów: {bots}")
         level = int(self.level.get())
         self.level_label.configure(text=f"Poziom botów: {level}  (trafiają {level} na 100 strzałów)")
 
     def chosen_cfg(self):
+        self.limits[self.limit_mode] = int(self.limit.get())
         return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
-                "tryb": MODES[self.mode_btn.get()], "limit": int(self.limit.get()),
+                "tryb": MODES[self.mode_btn.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
                 "boty": int(self.bots.get()), "poziom": int(self.level.get())}
 
     def say(self, text, error=False):
@@ -214,7 +232,8 @@ class ServerWindow(ctk.CTk):
         try:
             game = server.GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
-                                     idle_timeout=getattr(self.args, "bezczynnosc", server.IDLE_TIMEOUT))
+                                     idle_timeout=getattr(self.args, "bezczynnosc", server.IDLE_TIMEOUT),
+                                     frag_limit=cfg.get("fragi", server.FRAG_LIMIT))
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -227,8 +246,20 @@ class ServerWindow(ctk.CTk):
         self.stop = threading.Event()
         self.thread = threading.Thread(target=game.run, args=(self.stop, self.lock), daemon=True)
         self.thread.start()
-        mode = "flagi (CTF)" if cfg["tryb"] == MODE_CTF else "każdy na każdego"
-        self.status.configure(text=f"Działa: {game_map.name} · {mode} · botów {cfg['boty']} · poziom {cfg['poziom']}")
+        self.show_status()
+
+    def show_status(self):
+        """Górny napis: na jakiej mapie i w jakim trybie serwer gra teraz (po głosowaniu może być inaczej
+        niż w ustawieniach po lewej)."""
+        if self.game is None:
+            return
+        with self.lock:
+            name, mode = self.game.map.name, self.game.mode
+        cfg = self.cfg
+        label = "flagi (CTF)" if mode == MODE_CTF else "każdy na każdego"
+        text = f"Działa: {name} · {label} · botów {cfg['boty']} · poziom {cfg['poziom']}"
+        if text != self.status.cget("text"):
+            self.status.configure(text=text)
 
     def shutdown(self, notify):
         if self.game is None:
@@ -328,6 +359,7 @@ class ServerWindow(ctk.CTk):
             self.row_players = row_players
             self.set_hover(self.hover_line, force=True)
         self.update_ban_button()
+        self.show_status()
         self.after(500, self.refresh)
 
     # --- blokowanie nicków -------------------------------------------------

@@ -130,7 +130,7 @@
   <div>
     <h2>Jak zagrać na tej mapie</h2>
     <ol class="hint" style="padding-left:18px;margin:0">
-      <li>Kliknij <b>Zapisz mapę</b> i zapisz plik w folderze <b>Dokumenty\MiskiLL\mapy</b> (albo w folderze <b>mapy</b> obok serwera).</li>
+      <li>Kliknij <b>Zapisz mapę</b> i zapisz plik w folderze <b>Dokumenty\MiskiLL\mapy</b> (Menu Start → Miśki LL → <b>Moje mapy</b>; albo w folderze <b>mapy</b> obok serwera).</li>
       <li>Uruchom serwer i wybierz mapę z listy albo: <code>MiskiLL-Serwer.exe --mapa moja_mapa</code></li>
       <li>Gracze nie muszą mieć pliku – serwer wysyła im mapę sam.</li>
     </ol>
@@ -802,7 +802,7 @@ async function saveMap() {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   a.download = fname; a.click(); URL.revokeObjectURL(a.href);
-  toast(`Pobrano ${fname}. Przenieś plik do folderu Dokumenty\\MiskiLL\\mapy.` + (ok ? "" : " Uwaga: mapa ma jeszcze błędy."));
+  toast(`Pobrano ${fname}. Przenieś plik do folderu Dokumenty\\MiskiLL\\mapy (skrót „Moje mapy” w menu Start).` + (ok ? "" : " Uwaga: mapa ma jeszcze błędy."));
 }
 
 function resizeMap(w, h) {

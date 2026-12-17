@@ -47,6 +47,31 @@ def user_maps_dir():
     return os.path.join(documents_dir(), "MiskiLL", "mapy")
 
 
+def ensure_user_maps_dir():
+    """Zakłada Dokumenty/MiskiLL/mapy osoby, która uruchomiła grę, serwer albo edytor (od 0.0.4.0 –
+    wcześniej robił to instalator, a przy instalacji „dla wszystkich” trafiał do Dokumentów
+    administratora). Zwraca ścieżkę albo None, gdy folderu nie da się założyć."""
+    folder = user_maps_dir()
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        return None
+    return folder
+
+
+def open_in_system(path):
+    """Otwiera folder w Eksploratorze (plik – w domyślnym programie, np. przeglądarce). True = udało się."""
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)                      # noqa: S606 – tylko nasze własne ścieżki
+        else:
+            import subprocess
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+    except OSError:
+        return False
+    return True
+
+
 def documents_dir():
     """Folder Dokumenty (na Windows prawdziwy, także gdy jest przeniesiony np. do OneDrive)."""
     if sys.platform == "win32":

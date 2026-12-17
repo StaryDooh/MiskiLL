@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 import random
+import secrets
 import socket
 import threading
 import time
@@ -27,6 +28,7 @@ class Bot:
         self.sock.settimeout(0.02)
         self.srv = (host, port)
         self.name = name
+        self.session = secrets.token_hex(8)   # jak w kliencie: identyfikator uruchomienia
         self.aggressive = aggressive
         self.my_id, self.spawn_id, self.alive, self.team = None, -1, False, 0
         self.x = self.y = self.a = self.z = 0.0
@@ -137,7 +139,7 @@ class Bot:
                     self.sock.sendto(encode(request), self.srv)
             elif self.my_id is None:
                 self.sock.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
-                                         "map": self.map_sha}), self.srv)
+                                         "map": self.map_sha, "sid": self.session}), self.srv)
             self.receive()
             if self.my_id is None:
                 time.sleep(0.05 if self.download is not None else 0.3)

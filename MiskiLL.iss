@@ -3,16 +3,25 @@
 ;  Autor: Krzysztof Markowski
 ;
 ;  Budowanie: Buduj_Instalator.bat (buduje .exe w trybie katalogu, potem ten plik).
-;  Ręcznie:   ISCC.exe /DAppVersion=0.0.3.10 MiskiLL.iss
+;  Ręcznie:   ISCC.exe /DAppVersion=0.0.4.0 MiskiLL.iss
 ;
 ;  AKTUALIZACJE: AppId poniżej NIGDY się nie zmienia. Dzięki temu nowszy
 ;  instalator rozpozna zainstalowaną grę, zainstaluje się w tym samym
 ;  folderze i podmieni pliki. Ustawienia gracza (%APPDATA%\MiskiLL) i jego
 ;  mapy (Dokumenty\MiskiLL\mapy) leżą poza folderem gry, więc zostają.
+;
+;  FOLDER „MOJE MAPY” (od 0.0.4.0): instalator go NIE zakłada. Przy instalacji
+;  „dla wszystkich” {userdocs} to Dokumenty osoby, która wpisała hasło
+;  administratora, a nie dziecka, które gra. Folder zakłada sama gra i serwer
+;  przy starcie (na koncie, na którym są uruchomione), a skróty „Moje mapy”
+;  i „Edytor map” idą przez MiskiLL-Serwer.exe z parametrem (--otworz-mapy,
+;  --edytor), który najpierw zakłada folder. Instalator nie używa żadnych
+;  folderów konkretnego użytkownika, więc ostrzeżenie UsedUserAreasWarning
+;  znów jest włączone – gdyby ktoś je kiedyś dodał, Inno Setup przypomni.
 ; =====================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.0.3.10"
+  #define AppVersion "0.0.4.0"
 #endif
 #define AppName      "Miśki LL"
 #define AppPublisher "Krzysztof Markowski"
@@ -61,8 +70,6 @@ SolidCompression=yes
 ; zamknij grę i serwer, jeśli są uruchomione podczas aktualizacji
 CloseApplications=yes
 RestartApplications=no
-; folder Dokumenty\MiskiLL\mapy zakładamy świadomie dla osoby instalującej
-UsedUserAreasWarning=no
 
 [Languages]
 Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
@@ -84,17 +91,15 @@ Type: files; Name: "{app}\mapy\miodowe_wzgorza.json"
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Dirs]
-Name: "{userdocs}\MiskiLL\mapy"
-
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Comment: "Zagraj w {#AppName}"
 Name: "{group}\Serwer gry"; Filename: "{app}\{#ServerExe}"; WorkingDir: "{app}"; Comment: "Załóż grę w sieci domowej (z botami)"
-Name: "{group}\Edytor map"; Filename: "{app}\edytor_map.html"; IconFilename: "{app}\miski.ico"; Comment: "Twórz własne mapy w przeglądarce"
+; „Edytor map” i „Moje mapy” przez serwer: najpierw zakłada Dokumenty\MiskiLL\mapy osoby, która kliknęła
+Name: "{group}\Edytor map"; Filename: "{app}\{#ServerExe}"; Parameters: "--edytor"; WorkingDir: "{app}"; IconFilename: "{app}\miski.ico"; Comment: "Twórz własne mapy w przeglądarce"
 Name: "{group}\Instrukcja"; Filename: "{app}\Instrukcja.txt"; Comment: "Jak włączyć serwer, dodać boty i zagrać"
 ; skrót internetowy (.url) do najnowszego wydania gry na GitHubie
 Name: "{group}\Aktualizacja"; Filename: "{#UpdatesURL}"
-Name: "{group}\Moje mapy"; Filename: "{userdocs}\MiskiLL\mapy"; Comment: "Tu zapisuj mapy z edytora"
+Name: "{group}\Moje mapy"; Filename: "{app}\{#ServerExe}"; Parameters: "--otworz-mapy"; WorkingDir: "{app}"; IconFilename: "{sys}\shell32.dll"; IconIndex: 3; Comment: "Folder Dokumenty\MiskiLL\mapy – tu zapisuj mapy z edytora"
 Name: "{group}\Odinstaluj {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
