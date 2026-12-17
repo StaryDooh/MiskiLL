@@ -25,6 +25,7 @@ Założenia:
 """
 import argparse
 import functools
+import ipaddress
 import re
 import threading
 import unicodedata
@@ -38,7 +39,7 @@ import time
 
 from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
-    BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
+    BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, IDLE_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
     FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
     MAP_REQUEST_PARTS, MODE_CTF, MODE_DM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
     TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE,
@@ -49,6 +50,10 @@ import settings
 from siec import beacon_message, broadcast_addresses, computer_name, local_ip, new_server_id
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
+IP_BAN_MESSAGE = "Ten komputer ma zakaz gry na tym serwerze!"   # widzi gracz z zablokowanym adresem IP
+IDLE_MESSAGE = "Twój miś za długo stał bez ruchu."   # widzi gracz wyrzucony za bezczynność
+IDLE_MOVE = 0.05          # tyle kratek trzeba przejść (albo podskoczyć), żeby liczyło się jako ruch
+IDLE_TURN = 0.02          # tyle radianów (ok. 1°) trzeba się obrócić, żeby liczyło się jako ruch
 FLAG_REACH_Z = 1.2         # flagę podnosi miś stojący na tym samym piętrze (nie przez strop)
 FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
 
@@ -144,6 +149,125 @@ class BanList:
             print("Nie udało się zapisać listy zablokowanych nicków:", exc)
 
 
+def parse_ip(text):
+    """Adres IP („192.168.1.23”) albo cała sieć („192.168.1.0/24”) wpisana przez admina.
+    Zwraca ipaddress.ip_network albo None, gdy to nie jest poprawny adres."""
+    text = str(text).strip()
+    try:
+        net = ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return None
+    if isinstance(net, ipaddress.IPv6Network) and net.prefixlen == 128 and net.network_address.ipv4_mapped:
+        net = ipaddress.ip_network(str(net.network_address.ipv4_mapped))
+    return net
+
+
+def ip_label(net):
+    """Jak pokazać adres z listy: pojedynczy adres bez „/32”, sieć z maską."""
+    return str(net.network_address) if net.num_addresses == 1 else str(net)
+
+
+def own_ips():
+    """Adresy tego komputera (żeby admin nie zablokował samego siebie)."""
+    ips = {"127.0.0.1", "::1"}
+    ip = local_ip()
+    if ip:
+        ips.add(ip)
+    try:
+        ips.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return ips
+
+
+def blocks_own_ip(net):
+    """Czy blokada obejmuje ten komputer (wtedy gra na tym komputerze też by nie weszła)."""
+    for ip in own_ips():
+        try:
+            if ipaddress.ip_address(ip) in net:
+                return True
+        except ValueError:
+            pass
+    return net.is_loopback
+
+
+class IpBanList:
+    """Zablokowane adresy IP, zapisane trwale w zablokowane_ip.json (obok zablokowane.json).
+    Każdy wpis pamięta też nick, którego gracz używał, i dzień blokady – żeby było wiadomo, kto to.
+    Wpis może być jednym adresem („192.168.1.23”) albo całą siecią („192.168.1.0/24”)."""
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(settings.settings_dir(), "zablokowane_ip.json")
+        self.entries = []               # [{"ip": "192.168.1.23", "nick": "Zły Miś", "data": "2026-12-17"}]
+        self.nets = []                  # te same adresy jako ip_network (w tej samej kolejności)
+        self.cache = {}                 # adres -> czy zablokowany (serwer pyta przy każdym pakiecie)
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = []
+        for item in data if isinstance(data, list) else []:
+            if isinstance(item, str):
+                item = {"ip": item}
+            if not isinstance(item, dict):
+                continue
+            net = parse_ip(item.get("ip", ""))
+            if net is not None and net not in self.nets:
+                self.nets.append(net)
+                self.entries.append({"ip": ip_label(net), "nick": str(item.get("nick", ""))[:16],
+                                     "data": str(item.get("data", ""))[:10]})
+
+    def __len__(self):
+        return len(self.entries)
+
+    def __contains__(self, ip):
+        ip = str(ip)
+        hit = self.cache.get(ip)
+        if hit is None:
+            try:
+                addr = ipaddress.ip_address(ip.split("%")[0])
+                if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+                    addr = addr.ipv4_mapped
+                hit = any(addr.version == net.version and addr in net for net in self.nets)
+            except ValueError:
+                hit = False
+            if len(self.cache) > 4096:
+                self.cache.clear()
+            self.cache[ip] = hit
+        return hit
+
+    def add(self, ip, nick=""):
+        """Dopisuje adres (albo sieć). Zwraca to, co trafiło na listę („192.168.1.23”), albo None."""
+        net = parse_ip(ip)
+        if net is None:
+            return None
+        label = ip_label(net)
+        if net not in self.nets:
+            self.nets.append(net)
+            self.entries.append({"ip": label, "nick": str(nick)[:16], "data": time.strftime("%Y-%m-%d")})
+            self.cache.clear()
+            self.save()
+        return label
+
+    def remove(self, ip):
+        net = parse_ip(ip)
+        keep = [(n, e) for n, e in zip(self.nets, self.entries) if n != net]
+        self.nets = [n for n, _ in keep]
+        self.entries = [e for _, e in keep]
+        self.cache.clear()
+        self.save()
+
+    def save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.entries, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            print("Nie udało się zapisać listy zablokowanych adresów IP:", exc)
+
+
 class Player:
     def __init__(self, pid, name, addr, team, start, brain_cls=None):
         self.id = pid
@@ -165,6 +289,8 @@ class Player:
         self.shot_seq = None       # licznik strzałów od klienta (odporny na zgubione pakiety); None = nieznany
         self.last_move = clock()
         self.behind_since = None    # od kiedy serwer nie nadąża za pozycją klienta
+        self.last_active = clock()  # kiedy gracz ostatnio chodził, obracał się albo strzelał
+        self.idle_ref = None        # (x, y, z, a, p) z chwili ostatniej aktywności
 
     def to_dict(self):
         return {
@@ -271,12 +397,14 @@ def already_running_text(port):
 
 class GameServer:
     def __init__(self, port, game_map, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
-                 log_fn=None, banned=None):
+                 log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None):
         self.port = port
+        self.idle_timeout = max(0, idle_timeout)   # sekundy bez ruchu do wyrzucenia z gry; 0 = nie wyrzucamy
         self.map = game_map        # GameMap, na której gra ten serwer (każdy serwer ma własną)
         self.map_package = MapPackage(game_map)   # skrót mapy i kawałki do pobrania przez klientów
         self.banned = banned if banned is not None else BanList()   # zablokowane nicki
-        self.ban_logged = {}       # addr -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem
+        self.banned_ips = banned_ips if banned_ips is not None else IpBanList()   # zablokowane adresy IP
+        self.ban_logged = {}       # addr -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem/IP
         self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
         self.bot_slots = max(0, bot_slots)
         self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
@@ -351,7 +479,8 @@ class GameServer:
         p.hp = MAX_HP
         p.alive = True
         p.spawn_id += 1
-        p.last_move = clock()
+        p.last_move = p.last_active = clock()   # po odrodzeniu znowu pełne IDLE_TIMEOUT s
+        p.idle_ref = None
         p.behind_since = None
         if p.brain:
             p.brain.reset()
@@ -488,6 +617,15 @@ class GameServer:
     # --- obsługa wiadomości ---------------------------------------------
     def handle(self, msg, addr):
         t = msg.get("t")
+        if addr[0] in self.banned_ips:              # zablokowany komputer: nie wpuszczamy, mapy też nie dajemy
+            if t == "hello":
+                self.send_ip_ban(addr)
+                now = clock()
+                if now - self.ban_logged.get(addr, 0.0) > 30:
+                    self.ban_logged[addr] = now
+                    name = settings.clean_name(msg.get("name") or "") or "?"
+                    self.log(f"Zablokowany adres {addr[0]} („{name}”) próbuje wejść – nie wpuszczam")
+            return
         p = self.players.get(addr)
         if t == "hello":
             if msg.get("v") != PROTOCOL_VERSION:
@@ -567,12 +705,45 @@ class GameServer:
             except OSError:
                 pass
 
+    def send_ip_ban(self, addr):
+        msg = encode({"t": "reject", "why": IP_BAN_MESSAGE, "ipban": 1})
+        for _ in range(2):                        # UDP może zgubić pakiet
+            try:
+                self.sock.sendto(msg, addr)
+            except OSError:
+                pass
+
     def kick(self, p):
         """Wyrzuca gracza z zablokowanym nickiem; jego gra pokaże BAN_MESSAGE."""
         self.send_ban(p.addr)
         if p.addr in self.players:
             self.remove(p.addr, f"{p.name} wylatuje z gry (zablokowany nick)")
         self.sync_bots()
+
+    def kick_idle(self, p):
+        """Wyrzuca z gry gracza, który za długo stał bez ruchu. To nie blokada: gdy kliknie
+        w swojej grze, połączy się od nowa i wejdzie jak każdy nowy gracz."""
+        msg = encode({"t": "reject", "why": IDLE_MESSAGE, "idle": 1, "s": int(self.idle_timeout)})
+        for _ in range(2):                        # UDP może zgubić pakiet
+            try:
+                self.sock.sendto(msg, p.addr)
+            except OSError:
+                pass
+        if p.addr in self.players:
+            self.remove(p.addr, f"{p.name} wylatuje z gry – nie ruszał się przez {int(self.idle_timeout)} s")
+        self.sync_bots()
+
+    def note_activity(self, p, now):
+        """Sprawdza, czy gracz się poruszył od ostatniej aktywności (chód, skok, obrót, pochylenie)."""
+        ref = p.idle_ref
+        if ref is not None:
+            x, y, z, a, pitch = ref
+            turn = abs((p.a - a + math.pi) % (2 * math.pi) - math.pi)
+            if (math.hypot(p.x - x, p.y - y) < IDLE_MOVE and abs(p.z - z) < IDLE_MOVE
+                    and turn < IDLE_TURN and abs(p.p - pitch) < IDLE_TURN):
+                return
+        p.idle_ref = (p.x, p.y, p.z, p.a, p.p)
+        p.last_active = now
 
     def ban(self, name):
         """Blokuje nick (na stałe) i od razu wyrzuca wszystkich graczy, którzy go noszą."""
@@ -583,6 +754,25 @@ class GameServer:
         key = same_name_key(name)
         for p in [p for p in self.humans() if same_name_key(p.name) == key]:
             self.kick(p)
+
+    def ban_ip(self, ip, nick=""):
+        """Blokuje adres IP (albo sieć) na stałe i od razu wyrzuca wszystkich graczy z tego adresu.
+        Zwraca zablokowany adres w czytelnej postaci albo None, gdy adres jest zły."""
+        label = self.banned_ips.add(ip, nick)
+        if label is None:
+            return None
+        self.log(f"Adres IP {label} zablokowany" + (f" (gracz „{nick}”)" if nick else ""))
+        for p in [p for p in self.humans() if p.addr[0] in self.banned_ips]:
+            self.send_ip_ban(p.addr)
+            self.remove(p.addr, f"{p.name} wylatuje z gry (zablokowany adres IP)")
+        self.sync_bots()
+        return label
+
+    def unban_ip(self, ip):
+        net = parse_ip(ip)
+        self.banned_ips.remove(ip)
+        if net is not None:
+            self.log(f"Adres IP {ip_label(net)} odblokowany")
 
     def remove(self, addr, text):
         p = self.players.pop(addr)
@@ -601,6 +791,8 @@ class GameServer:
             return
         p.a = a
         p.p = max(-1.4, min(1.4, pitch))
+        if p.alive:
+            self.note_activity(p, now)
         if not p.alive or p.shot_seq is None:      # martwy albo pierwsza wiadomość: tylko zapamiętaj licznik
             p.shot_seq = seq
             if not p.alive:
@@ -615,6 +807,7 @@ class GameServer:
         # Nowe strzały: różnica liczników (maks. 1 na raz, kontrola szybkostrzelności).
         if seq > p.shot_seq:
             p.shot_seq = seq
+            p.last_active = now                   # strzał to też aktywność
             if now - p.last_shot >= FIRE_COOLDOWN * 0.9 and self.winner < 0:
                 p.last_shot = now
                 self.fire(p)
@@ -696,6 +889,8 @@ class GameServer:
             if now - p.last_seen > CLIENT_TIMEOUT:
                 self.remove(addr, f"{p.name} stracił połączenie")
                 self.sync_bots()
+            elif self.idle_too_long(p, now):
+                self.kick_idle(p)
             elif not p.alive and now >= p.respawn_at:
                 self.respawn(p)
         if self.ctf:
@@ -704,6 +899,17 @@ class GameServer:
             self.update_flags(now)
         self.shots = [(t, s) for t, s in self.shots if now - t < 0.3]
         self.events = [(t, e) for t, e in self.events if now - t < 6]
+
+    def idle_too_long(self, p, now):
+        """Czy człowiek stoi bez ruchu dłużej niż idle_timeout. Czas, gdy miś leży (czeka na odrodzenie)
+        albo trwa przerwa po wygranej rundzie, się nie liczy – wtedy i tak nie da się chodzić."""
+        if p.is_bot or not self.idle_timeout:
+            return False
+        if not p.alive or self.winner >= 0:
+            p.last_active = now
+            p.idle_ref = None
+            return False
+        return now - p.last_active > self.idle_timeout
 
     def state_message(self):
         msg = {
@@ -993,6 +1199,8 @@ def main():
     ap.add_argument("--poziom", type=int, default=None,
                     help=f"celność botów w procentach ({LEVEL_MIN}-{LEVEL_MAX})")
     ap.add_argument("--mapa", default=None, help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka)")
+    ap.add_argument("--bezczynnosc", type=int, default=IDLE_TIMEOUT, metavar="S",
+                    help=f"po ilu sekundach bez ruchu gracz wylatuje z gry (domyślnie {IDLE_TIMEOUT}, 0 = nigdy)")
     ap.add_argument("--konsola", action="store_true",
                     help="bez okna: serwer w konsoli (pyta o ustawienia jak w starszych wersjach)")
     args = ap.parse_args()
@@ -1016,7 +1224,8 @@ def main():
             input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
     try:
-        game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"])
+        game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
+                          idle_timeout=args.bezczynnosc)
         lock = threading.Lock()
         if interactive():
             threading.Thread(target=console_commands, args=(game, lock), daemon=True).start()
@@ -1026,7 +1235,8 @@ def main():
 
 
 CONSOLE_HELP = ("Komendy: lista – gracze;  zablokuj <nr albo nick>;  odblokuj <nick>;  "
-                "zablokowane – lista blokad;  pomoc")
+                "zablokowane – lista blokad;\n         zablokujip <nr albo adres IP>;  odblokujip <adres IP>;  "
+                "zablokowaneip – lista blokad IP;  pomoc")
 
 
 def console_command(game, line):
@@ -1048,6 +1258,25 @@ def console_command(game, line):
             return f"Nick „{arg}” nie jest zablokowany."
         game.banned.remove(arg)
         return f"Odblokowano nick „{arg}”."
+    if cmd == "zablokujip" and arg:
+        target = next((p for p in game.humans() if arg.isdigit() and p.id == int(arg)), None)
+        ip, nick = (target.addr[0], target.name) if target else (arg, "")
+        net = parse_ip(ip)
+        if net is None:
+            return f"„{arg}” to nie jest numer gracza ani adres IP (np. 192.168.1.23)."
+        if blocks_own_ip(net):
+            return f"{ip_label(net)} to adres tego komputera – nie blokuję (gra tutaj też by nie weszła)."
+        label = game.ban_ip(ip, nick)
+        return f"Zablokowano adres IP {label}" + (f" (gracz „{nick}”)." if nick else ".")
+    if cmd == "odblokujip" and arg:
+        net = parse_ip(arg)
+        if net is None or net not in game.banned_ips.nets:
+            return f"Adres „{arg}” nie jest zablokowany."
+        game.unban_ip(arg)
+        return f"Odblokowano adres IP {ip_label(net)}."
+    if cmd == "zablokowaneip":
+        return "\n".join(f"  {e['ip']}  {e['nick']}  {e['data']}".rstrip() for e in game.banned_ips.entries) \
+            or "Nie ma zablokowanych adresów IP."
     if cmd == "zablokowane":
         return "\n".join("  " + n for n in game.banned.names) or "Nie ma zablokowanych nicków."
     return CONSOLE_HELP

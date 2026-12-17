@@ -10,6 +10,46 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.3.10] - 2026-12-17
+
+### Dodano
+- **Blokowanie po adresie IP** – dla graczy, którzy notorycznie łamią zasady i wracają pod nowymi nickami.
+  Kliknięcie gracza na liście w oknie serwera pyta, co zablokować: **nick**, **IP** albo **nick i IP**.
+  Komputer z zablokowanym adresem od razu wylatuje z gry i nie wejdzie pod żadną nazwą; widzi duży napis
+  „Ten komputer ma zakaz gry na tym serwerze!” (w menu: „Wybierz inny serwer.”). Serwer nie wysyła mu
+  nawet mapy. Gdy adres zostanie odblokowany, gra sama wchodzi z powrotem.
+- **Baza zablokowanych IP** w `zablokowane_ip.json` (obok `zablokowane.json`, zapamiętana na stałe).
+  Przycisk „Zablokowane IP” w oknie serwera: lista adresów z nickiem gracza z chwili blokady i datą,
+  „Odblokuj” przy każdym, pole do dopisania adresu ręcznie (jeden adres albo sieć, np. `192.168.1.0/24`).
+- Lista graczy w oknie serwera ma kolumnę z adresem IP każdego człowieka.
+- Komendy konsoli serwera: `zablokujip <nr albo adres>`, `odblokujip <adres>`, `zablokowaneip`.
+- Dziennik serwera: „Adres IP … zablokowany (gracz „…”)”, „… wylatuje z gry (zablokowany adres IP)”,
+  a próby wejścia z zablokowanego adresu – najwyżej raz na 30 s.
+
+### Zmieniono
+- Adresu komputera z serwerem (i `127.0.0.1`) nie da się zablokować – gra na tym samym komputerze
+  też by nie weszła. Przycisk „Zablokuj IP” jest wtedy wyszarzony.
+- Protokół bez zmian (**wersja 7**). Starsza gra (0.0.3.9 i wcześniejsze) z zablokowanym adresem też nie wejdzie,
+  ale pokaże tylko „Serwer odrzucił połączenie: Ten komputer ma zakaz gry na tym serwerze!”.
+
+## [0.0.3.9] - 2026-12-17
+
+### Dodano
+- **Wyrzucanie nieaktywnych graczy.** Kto przez **30 sekund** się nie rusza (nie chodzi, nie skacze,
+  nie obraca się i nie strzela), wylatuje z rozgrywki. To nie blokada: wyrzucony widzi napis
+  „Twój miś za długo stał bez ruchu. Wyleciałeś z gry. Kliknij, by wrócić.” i po kliknięciu w okno
+  gry łączy się od nowa (wchodzi jak nowy gracz, z zerowym wynikiem). Gra sama już się nie łączy,
+  więc zostawiony komputer nie wraca do gry.
+- Czas, gdy miś leży i czeka na odrodzenie, oraz przerwa po wygranej rundzie się nie liczą.
+  Po odrodzeniu odliczanie zaczyna się od nowa. Boty nie są wyrzucane, a miejsce wyrzuconego
+  zajmuje bot (jak po wyjściu gracza). Wyrzucony z flagą upuszcza ją.
+- W dzienniku serwera i w zdarzeniach gry: „Miś wylatuje z gry – nie ruszał się przez 30 s”.
+- Opcja serwera `--bezczynnosc S` (domyślnie 30; `0` = nie wyrzucaj).
+
+### Zmieniono
+- Protokół bez zmian (**wersja 7**). Starsza gra (0.0.3.8) też zostanie wyrzucona, ale pokaże tylko
+  „Serwer odrzucił połączenie” i po kilku sekundach sama wejdzie z powrotem.
+
 ## [0.0.3.8] - 2026-12-16
 
 ### Dodano

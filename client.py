@@ -769,6 +769,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.bees = None           # pszczółki przy plastrach miodu (po wczytaniu mapy)
             self.menu = None
             self.banned = False        # serwer nie wpuszcza nas z tym nickiem
+            self.idle_kicked = ""      # serwer wyrzucił nas za bezczynność: tekst do pokazania; "" = gramy
+            self.ip_banned = ""        # serwer zablokował adres IP tego komputera: tekst do pokazania
             self.ready_map = None      # mapa serwera, którą już mamy (ze schowka albo pobraną)
             self.map_sha = ""          # jej skrót – wysyłany w "hello"; serwer wpuści nas tylko z właściwą mapą
             self.download = None       # MapDownload, gdy właśnie pobieramy mapę od serwera
@@ -814,6 +816,15 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.my_id = my_id
                 self.last_state = clock()
                 self.banned = False
+                self.ip_banned = ""
+            elif t == "reject" and msg.get("ipban"):
+                # zablokowany adres IP: zmiana nazwy nic nie da – można tylko wybrać inny serwer
+                if self.world is not None or self.my_id is not None:
+                    self.reset_world("")
+                self.banned = False
+                self.ip_banned = str(msg.get("why") or "Ten komputer ma zakaz gry na tym serwerze!")
+                ban_text.text = self.ip_banned
+                status_text.text = "Serwer nie wpuszcza tego komputera."
             elif t == "reject" and msg.get("ban"):
                 # zablokowany nick: wylatujemy z gry, dopóki miś nie dostanie innej nazwy
                 if self.world is not None:
@@ -823,6 +834,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     self.banned = True
                     self.open_menu()               # od razu pole „Nazwa misia” z napisem
                 status_text.text = "Naciśnij Esc i wpisz inną nazwę misia."
+            elif t == "reject" and msg.get("idle"):
+                # za długo bez ruchu: wylatujemy z gry, ale nie na stałe – kliknięcie łączy od nowa
+                if self.world is not None or self.my_id is not None:
+                    self.reset_world("")
+                self.idle_kicked = str(msg.get("why") or "Twój miś za długo stał bez ruchu.")
+                look.capture(False)                # kursor wolny: gracz kliknie, gdy wróci
+                status_text.text = "Wyrzucono z gry za bezczynność."
             elif t == "reject":
                 status_text.text = "Serwer odrzucił połączenie: " + str(msg.get("why"))
             elif t == "restart":
@@ -862,6 +880,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             switch_server(info)
             self.reset_world(f"Łączę z {server_label(info)}...")
             self.banned = False
+            self.ip_banned = ""
+            self.idle_kicked = ""
             self.next_hello = 0.0
             self.not_connected_since = clock()
             if remember:
@@ -1077,13 +1097,18 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     send(request)
                 status_text.text = (f"Pobieram mapę „{self.download.name}” z serwera... "
                                     f"{int(self.download.progress * 100)}%")
-            elif self.my_id is None and now >= self.next_hello:
+            elif self.idle_kicked and look.captured:
+                self.idle_kicked = ""                  # gracz kliknął w grę: wchodzimy od nowa
+                self.next_hello = 0.0
+                status_text.text = "Wracam do gry..."
+            elif self.my_id is None and now >= self.next_hello and not self.idle_kicked:
                 send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha})
                 self.next_hello = now + 0.5
             self.update_map_bar(now)
-            ban_text.enabled = self.banned and not self.menu_open()
+            ban_text.enabled = (self.banned or bool(self.ip_banned)) and not self.menu_open()
             if self.menu is not None:
-                self.menu.ban_note.text = ban_text.text + "  Wpisz inną nazwę:" if self.banned else ""
+                self.menu.ban_note.text = (ban_text.text + "  Wpisz inną nazwę:" if self.banned else
+                                           self.ip_banned + "  Wybierz inny serwer." if self.ip_banned else "")
             connected = self.my_id is not None and now - self.last_state < 2.0
             if connected:
                 others = len(self.other_servers())
@@ -1225,6 +1250,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 center_text.text = ""
             elif self.banned:
                 center_text.text = "Esc – menu: tam zmienisz nazwę misia"
+            elif self.ip_banned:
+                center_text.text = "Esc – menu: tam wybierzesz inny serwer"
+            elif self.idle_kicked:
+                center_text.text = self.idle_kicked + "\nWyleciałeś z gry. Kliknij, by wrócić."
             elif not look.captured:
                 center_text.text = "Kliknij, by grać\nEsc – menu"
             else:

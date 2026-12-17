@@ -55,7 +55,7 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    a na górze "Adres tego komputera: ...". Zapisz ten adres
    (np. 192.168.1.15) - przyda się, gdyby coś nie działało.
 5. BRZYDKI NICK? Kliknij nick gracza na liście graczy w oknie
-   serwera i potwierdź "Tak". Ten gracz od razu wyleci z gry
+   serwera i wybierz "Zablokuj nick". Ten gracz od razu wyleci z gry
    i zobaczy napis: "Widzę Cię!!! Zmień nazwę użytkownika!".
    Wróci dopiero pod inną nazwą (wpisze ją w menu Esc).
    Nie pomogą go obejść: wielkie/małe litery, spacje, kropki,
@@ -65,6 +65,12 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    Przycisk "Zablokowane nicki" pokazuje listę - tam możesz
    nick ODBLOKOWAĆ albo dopisać nowy ręcznie.
    Lista zostaje zapamiętana na następny raz.
+   KTOŚ CIĄGLE ŁAMIE ZASADY i wraca pod nowymi nazwami?
+   Kliknij go na liście i wybierz "Zablokuj IP" (albo "Nick i IP").
+   Wtedy z TEGO KOMPUTERA nie wejdzie pod żadną nazwą - zobaczy
+   napis: "Ten komputer ma zakaz gry na tym serwerze!".
+   Przycisk "Zablokowane IP" pokazuje listę - tam możesz adres
+   ODBLOKOWAĆ albo dopisać nowy ręcznie (np. 192.168.1.23).
 6. NIE ZAMYKAJ okna serwera! Zamknięcie okna = koniec gry dla
    wszystkich. Możesz je zminimalizować.
    Kliknąłeś "Serwer gry" drugi raz? Nic się nie stanie - pokaże się
@@ -88,6 +94,10 @@ KROK 2. WŁĄCZ GRĘ (na każdym komputerze)
 4. Kliknij myszką w okno gry - od teraz myszka obraca misia.
 
 Grać można też na tym samym komputerze, na którym działa serwer.
+
+UWAGA: miś, który stoi bez ruchu przez 30 sekund (nie chodzi,
+nie obraca się i nie strzela), wylatuje z gry. To nie kara!
+Wystarczy kliknąć w okno gry i grasz dalej.
 
 
 ---------------------------------------------------------------------

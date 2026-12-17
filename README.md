@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.3.8
+# Miśki LL – wersja 0.0.3.10
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -81,6 +81,15 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>`, `odblokuj <nick>`, `zablokowane`, `pomoc`.
    Przycisk **Zablokowane nicki** pokazuje listę,
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.json`.
+   **Blokowanie adresów IP (od 0.0.3.10):** dla graczy, którzy notorycznie łamią zasady. Kliknięcie gracza
+   na liście pyta: „Zablokuj nick”, „Zablokuj IP” albo „Nick i IP” (lista graczy pokazuje adres IP każdego
+   człowieka). Zablokowany komputer nie wejdzie pod żadną nazwą i widzi „Ten komputer ma zakaz gry na tym
+   serwerze!” (od razu, mapy też nie dostaje). Przycisk **Zablokowane IP** pokazuje listę (adres, nick
+   gracza w chwili blokady, data), pozwala odblokować adres albo dopisać go ręcznie – pojedynczy adres
+   (`192.168.1.23`) albo całą sieć (`192.168.1.0/24`). Lista leży w `zablokowane_ip.json` obok
+   `zablokowane.json`. Adresu tego komputera (i `127.0.0.1`) nie da się zablokować – gra na komputerze
+   z serwerem też by nie weszła. Uwaga: router (DHCP) może po czasie dać komputerowi inny adres.
+   Konsola: `zablokujip <nr albo adres>`, `odblokujip <adres>`, `zablokowaneip`.
    **Tylko jeden serwer na porcie:** drugie uruchomienie serwera na tym samym komputerze i porcie
    (np. dwa kliknięcia „Serwer gry”) pokazuje okienko „Serwer już działa” i wysuwa okno działającego
    serwera (Windows: nazwany mutex, Linux: blokada pliku `serwer-27960.lock` w folderze ustawień).
@@ -94,8 +103,13 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --mapa miodowe_wzgorza_32_21   # mapa z folderu mapy
    python server.py --limit 5      # CTF do 5 przechwyceń
    python server.py --mode dm      # każdy na każdego
+   python server.py --bezczynnosc 60   # wyrzucaj stojących bez ruchu po 60 s (domyślnie 30, 0 = nigdy)
    python server.py --konsola      # bez okna (pyta o ustawienia: Enter = jak ostatnio, Z = zmień)
    ```
+   **Wyrzucanie nieaktywnych (od 0.0.3.9):** kto przez 30 s nie chodzi, nie skacze, nie obraca się
+   i nie strzela, wylatuje z gry (to nie blokada). Czas, gdy miś czeka na odrodzenie albo trwa przerwa
+   po rundzie, się nie liczy. Wyrzucony widzi napis „Twój miś za długo stał bez ruchu” i wraca do gry
+   jednym kliknięciem w okno (gra łączy się wtedy od nowa). Na jego miejsce wchodzi bot.
 2. Na każdym komputerze (także na tym z serwerem) uruchom klienta:
    ```
    python client.py             # pełny ekran

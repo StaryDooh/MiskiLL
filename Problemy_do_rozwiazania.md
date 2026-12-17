@@ -402,6 +402,28 @@ na sam koniec planów – w najbliższym czasie się tym nie zajmujemy. Na razie
 - Linux: paczka do uruchomienia z `python3 server.py --konsola` (sam standardowy Python) i przykładowy plik
   usługi systemd; opcjonalnie obraz Docker.
 
+### 4. Głosowanie po zakończeniu rundy
+
+Punkty od autora (zapisane wiernie, 17.12.2026):
+
+> * głosowanie na następną mapę po zakończeniu rundy,
+> * głosowanie na tryb gry po zakończeniu rundy,
+
+Uwagi techniczne: po końcu rundy serwer wysyła listę map (i trybów, które dana mapa obsługuje – pole trybów
+z formatu mapy 2), gracze głosują przez kilkanaście sekund, wygrywa większość (remis – losowo). Boty nie głosują.
+Nowa mapa trafia do graczy przez istniejące pobieranie map.
+
+### 5. Apteczki i zróżnicowane bronie
+
+Punkty od autora (zapisane wiernie, 17.12.2026):
+
+> * Dodanie apteczek przywracających HP.
+> * Dodanie zróżnicowanych broni.
+
+Uwagi techniczne: apteczki i bronie jako przedmioty do podniesienia, stawiane w edytorze map (nowy rodzaj
+kratki), z czasem odnowienia po podniesieniu; serwer pilnuje HP i rodzaju broni. Bronie różnią się
+szybkostrzelnością, obrażeniami i zasięgiem kulek; boty powinny umieć szukać apteczek.
+
 ---
 
 **Kolejność prac (po decyzji z 16.12.2026):**
