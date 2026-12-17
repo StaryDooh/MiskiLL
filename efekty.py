@@ -273,7 +273,7 @@ class Sounds:
     COPIES = 6
     HEAR_RANGE = 28.0        # dalej niż tyle kratek dźwięk jest już bardzo cichy
 
-    def __init__(self, loader, folder, names=("strzal", "plask", "trafienie")):
+    def __init__(self, loader, folder, names=("strzal", "plask", "trafienie", "krok1", "krok2", "krok3", "krok4", "krok5")):
         from panda3d.core import Filename
         self.sounds = {}
         self.turn = {}
@@ -296,13 +296,16 @@ class Sounds:
                 self.turn[name] = 0
         self.volume = 1.0
 
-    def play(self, name, volume=1.0, where=None, listener=None):
+    def play(self, name, volume=1.0, where=None, listener=None, hear_range=None, quietest=0.12):
+        """hear_range – zasięg tego dźwięku (dom. HEAR_RANGE); quietest – ile zostaje daleko (0 = cisza)."""
         copies = self.sounds.get(name)
         if not copies:
             return
         if where is not None and listener is not None:
             dist = (Vec3(where) - Vec3(listener)).length()
-            volume *= max(0.12, 1.0 - dist / self.HEAR_RANGE) ** 1.5
+            volume *= max(quietest, 1.0 - dist / (hear_range or self.HEAR_RANGE)) ** 1.5
+            if volume <= 0.005:
+                return
         i = self.turn[name]
         self.turn[name] = (i + 1) % len(copies)
         snd = copies[i]

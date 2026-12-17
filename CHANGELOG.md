@@ -10,6 +10,132 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.4.12] - 2026-12-17
+
+### Zmieniono
+- **Zapora w sieci publicznej – inne rozwiązanie** (problem 4, decyzja autora). Gdy w instalatorze zaznaczona
+  jest reguła Zapory Windows („Zezwól na grę w sieci domowej”), po kliknięciu „Dalej” pokazuje się **okno
+  z pytaniem, czy zezwolić na grę także w sieciach PUBLICZNYCH** (Windows często tak oznacza nowe Wi‑Fi).
+  „Tak” – reguły dla sieci prywatnej i publicznej, „Nie” (domyślnie, także przy instalacji cichej) – jak
+  dotąd, tylko prywatnej.
+- Instrukcja: w „Gra nie znajduje serwera?” dopisane, że można zainstalować grę jeszcze raz i odpowiedzieć „Tak”.
+
+### Usunięto
+- Wszystkie zmiany z 0.0.4.10: żółta/szara ramka w oknie serwera, sprawdzanie typu sieci przez PowerShell,
+  napis o sieci publicznej w grze i w menu Esc, okienko na końcu instalacji „tylko dla mnie” i dopiski
+  w Instrukcji z 0.0.4.10. Zmiany z 0.0.4.11 (szybsze wczytywanie map) zostają.
+- Protokół bez zmian (8).
+
+## [0.0.4.11] - 2026-12-17
+
+### Zmieniono
+- **Szybsze wejście na serwer i lista map** (problem 7). Gra pamięta skróty map z folderów (ścieżka + czas
+  zmiany + rozmiar pliku → nazwa i skrót SHA-256) w pliku `%APPDATA%\MiskiLL\skroty_map.json`. Dzięki temu:
+  - szukanie mapy serwera po skrócie (`cached_map`) nie wczytuje już wszystkich map z folderów, tylko tę jedną,
+    która pasuje (i sprawdza ją skrótem). Wcześniej działo się to w pętli klatki, więc przy wielu mapach
+    w „pobranych” gra na chwilę stawała. Pomiar na 50 mapach: **ok. 350 ms → poniżej 2 ms**;
+  - zapis pobranej mapy w „Moich mapach\pobrane” (`share_download`) nie czyta wszystkich map drugi raz
+    (ok. 30 ms → poniżej 1 ms);
+  - lista map w oknie serwera, szukanie mapy po nazwie i zapamiętany wybór mapy nie wczytują plików od nowa
+    (szukanie po nazwie na 60 mapach: ok. 150 ms → poniżej 1 ms). Lista budowana jest przy starcie okna
+    i po kliknięciu ↻;
+  - gra zaraz po starcie przegląda foldery map w tle, więc nawet za pierwszym razem wejście na serwer nie czeka.
+  Wczytywane są tylko pliki nowe albo zmienione. Zły wpis w spisie nic nie psuje – mapa znaleziona po skrócie
+  jest zawsze wczytywana i sprawdzana. Plik spisu można usunąć, gra zbuduje go od nowa.
+- Protokół bez zmian (8).
+
+## [0.0.4.10] - 2026-12-17
+
+### Dodano
+- **Ostrzeżenie o sieci publicznej** (problem 4). Instalator dodaje regułę Zapory Windows tylko dla sieci
+  prywatnej, a nowe Wi‑Fi Windows często uznaje za *publiczne* – wtedy gra nie widzi serwera i nikt nie wie
+  dlaczego. Teraz:
+  - **okno serwera** co 15 s sprawdza typ sieci (tylko karta, przez którą działa serwer – karty VirtualBoxa,
+    Hyper-V czy VPN się nie liczą). W sieci publicznej pokazuje na górze **żółtą ramkę** z opisem, jak zmienić
+    sieć na prywatną, i przyciskami **„Otwórz ustawienia sieci”** (strona Wi‑Fi albo Ethernet w Ustawieniach)
+    i **„Instrukcja”**; do dziennika trafia wpis. Ramka znika sama po zmianie sieci;
+  - gdy przez **2 minuty nikt się nie połączy**, okno serwera (szara ramka) podpowiada, co sprawdzić;
+  - **gra** po 6 s bez serwera w sieci publicznej pisze w lewym górnym rogu, co zrobić, a w menu Esc zamiast
+    „Serwery w sieci: szukam...” – że Windows uznał sieć za publiczną.
+  Sprawdzanie: PowerShell `Get-NetConnectionProfile` w tle, bez administratora, bez okna konsoli.
+- **Instalator „tylko dla mnie”** na końcu mówi, że nie dodał reguły zapory (bez administratora się nie da),
+  że Windows zapyta przy pierwszym starcie i żeby nie klikać „Anuluj”.
+
+### Zmieniono
+- **Instrukcja**: dokładny opis zmiany sieci na prywatną w Windows 10 i 11, co znaczy żółta ramka, co zrobić
+  po kliknięciu „Anuluj” w pytaniu zapory, i ostrzeżenie, żeby nie robić tego w kawiarni czy szkole.
+- Reguła zapory dalej tylko dla sieci prywatnej (celowo – w sieci publicznej gra nie powinna być otwarta
+  na obcych).
+- Protokół bez zmian (8).
+
+## [0.0.4.9] - 2026-12-17
+
+### Naprawiono
+- **Znaczniki w nickach i nazwach map** (problem 6): napisy w grze rozumieją znaczniki w nawiasach ostrych
+  (np. `<red>`, `<scale:5>`), więc nick albo nazwa mapy z `<` i `>` mogły zmienić kolor i rozmiar napisu nad
+  misiem, tabeli wyników, listy zdarzeń, HUD-u, paska pobierania mapy i listy serwerów. Teraz znaki `<` i `>`
+  są usuwane:
+  - z nicków – na serwerze (każdy nick od gracza i przy zmianie nazwy) i w grze (własny nick w ustawieniach);
+  - z nazwy i autora mapy przy jej wczytaniu (pliki map, mapy pobrane z serwera, głosowanie na mapę)
+    i z nazwy w pasku pobierania mapy;
+  - z nazwy komputera, nazwy mapy i wersji gry na liście serwerów.
+  Np. nick `<red>Zły` staje się `redZły`. Mapa, której nazwa po oczyszczeniu jest pusta, nazywa się „Bez nazwy”.
+- Protokół bez zmian (8).
+
+## [0.0.4.8] - 2026-12-17
+
+### Zmieniono
+- **Kroki o 30% ciszej** – kroki innych misiów i własne (uwaga po 0.0.4.7: dalej za głośno).
+- **Nowy dźwięk kroków: miękkie tupnięcie** zamiast sztucznie brzmiącego „człap”. Zamiast tonów i filtrów
+  z rezonansem – sam przytłumiony szum, jak prawdziwe uderzenie miękkiej łapy: głuche „tup”, krótkie
+  osiadanie poduszki łapy i ledwie słyszalny szelest futra. **5 odmian** (`dzwieki/krok1–5.wav`), każda
+  trochę inna, plus lekko zmienna wysokość – kroki mniej się powtarzają. Większość dźwięku w paśmie
+  ok. 0,2–0,9 kHz (bez dudnienia poniżej 150 Hz).
+- Protokół bez zmian (8).
+
+## [0.0.4.7] - 2026-12-17
+
+### Zmieniono
+- **Człapanie dopracowane** (uwagi po 0.0.4.6):
+  - **tempo kroków pasuje do dźwięku**: misie stawiają dłuższe, spokojniejsze kroki (w biegu 4,5 kroku na
+    sekundę zamiast ok. 7 – nogi nie przebierają już tak szybko), a „człap” słychać przy **każdym** postawieniu
+    łapy, dokładnie w rytm ruchu nóg;
+  - **nowy, miękki dźwięk tuptania**: dwa przytłumione stuknięcia – pięta i zaraz po niej poduszka łapy –
+    z łagodnym początkiem (bez trzasku) i niskim „bum” pod spodem; większość dźwięku w paśmie ok. 0,25–0,8 kHz.
+
+### Dodano
+- **Słychać też własne kroki** – ciszej niż kroki innych misiów (mniej więcej o połowę), żeby nie męczyły
+  i nie zagłuszały cudzych; także przy lądowaniu po skoku. Głośność: stała `OWN_STEP_VOLUME` w `client.py`.
+- Sprawdzone pod Xvfb na mapie Miodowa Wieża z 10 botami: własne i cudze kroki słychać na parterze,
+  na piętrze i na schodach; własny „człap” co ok. 0,22 s w biegu.
+- Protokół bez zmian (8).
+
+## [0.0.4.6] - 2026-12-17
+
+### Zmieniono
+- **Człapanie wolniejsze i niższe** (uwaga po 0.0.4.5: za szybkie i za wysokie tony):
+  - „człap” słychać raz na pełny krok misia (co drugie postawienie łapy) – w biegu ok. 3,6 razy na sekundę
+    zamiast ok. 7;
+  - dźwięk kroków jest niższy (ok. 0,3–0,9 kHz zamiast 0,5–1,7 kHz), trochę dłuższy i bardziej miękki,
+    z cichym „bum” łapy pod spodem. Głośność i zasięg (15 kratek) bez zmian.
+- Protokół bez zmian (8).
+
+## [0.0.4.5] - 2026-12-17
+
+### Dodano
+- **Ciche człapanie misiów** – gdy inny miś (gracz albo bot) idzie albo biegnie w pobliżu, przy każdym kroku
+  słychać miękkie „człap” jego łapy; po skoku – przy lądowaniu. Dzięki temu słychać, że ktoś się zbliża.
+  - Kroki są **ciche**: przy samym misiu mniej więcej o połowę ciszej niż jego strzał, dalej coraz ciszej,
+    a dalej niż ok. **15 kratek** nie słychać ich wcale. Własnych kroków nie słychać.
+  - Trzy odmiany dźwięku (`dzwieki/krok1–3.wav`, z `dzwieki.py`) i lekko zmienna wysokość – człapanie nie jest
+    monotonne. Stojący miś i miś, który ledwo się porusza, nie człapią.
+  - Głośność i zasięg ustawiają stałe `STEP_VOLUME` i `STEP_RANGE` w `client.py`.
+- Sprawdzone: gra pod Xvfb z serwerem i 6 botami (kroki botów wykrywane w rytm animacji nóg, głośność maleje
+  do zera z odległością).
+
+### Zmieniono
+- Protokół bez zmian (8) – gra 0.0.4.5 działa z serwerem 0.0.4.4.
+
 ## [0.0.4.4] - 2026-12-17
 
 ### Dodano

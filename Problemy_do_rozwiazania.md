@@ -25,10 +25,10 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 | 1 | ~~Boty w trybie flag potrafią zatrzymać serwer~~ – **rozwiązane w 0.0.4.1** | ✅ |
 | 2 | ~~Nick nad misiem nie zmienia się po zmianie nazwy~~ – **rozwiązane w 0.0.4.2** | ✅ |
 | 3 | ~~Powrót do gry po awarii: „duch” przez 5 s i nick z numerem („Kasia 2”)~~ – **rozwiązane w 0.0.4.3** | ✅ |
-| 4 | Reguła zapory tylko dla sieci prywatnej | 🟢 |
+| 4 | ~~Reguła zapory tylko dla sieci prywatnej~~ – **rozwiązane w 0.0.4.12** | ✅ |
 | 5 | Wydajność gry: napisy budowane od nowa w każdej klatce, misie z ~30 części, efekty bez puli | 🟢 |
-| 6 | Nicki i nazwy map mogą zawierać znaczniki tekstu Ursiny (`<red>` itp.) | 🟢 |
-| 7 | Mapy wczytywane wiele razy (przycięcie przy wejściu na serwer, wolna lista map) | 🟢 |
+| 6 | ~~Nicki i nazwy map mogą zawierać znaczniki tekstu Ursiny (`<red>` itp.)~~ – **rozwiązane w 0.0.4.9** | ✅ |
+| 7 | ~~Mapy wczytywane wiele razy (przycięcie przy wejściu na serwer, wolna lista map)~~ – **rozwiązane w 0.0.4.11** | ✅ |
 | 8 | Niespójny numer wersji w `edytor_map.html` | 🟢 |
 | 9 | Wersje bibliotek: `requirements.txt` bez górnych granic, skrypt budowania nie sprawdza wersji | 🟢 |
 | 10 | Pętla serwera: ciągłe budzenie co 2 ms i nierówne ticki z Pythonem 3.10 na Windows | 🟢 |
@@ -39,7 +39,7 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 | 15 | Serwer po 1 s przyjmuje dowolną pozycję klienta (teleport) | ⏸ |
 | 16 | Pakiet stanu przy 16 misiach to ok. 2,5–2,9 KB – 2 fragmenty IP na pakiet | ⏸ |
 
-**Kolejność prac (propozycja):** 1, 2 i 3 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
+**Kolejność prac (propozycja):** 1, 2, 3, 4, 6 i 7 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3, 0.0.4.12, 0.0.4.9, 0.0.4.11), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
 (serwer konsolowy i gra przez internet).
 
 ---
@@ -96,7 +96,14 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
   serwer nic nie słyszy od ponad ~1 s, przejąć tamtego gracza (wynik, drużyna) albo usunąć ducha przed
   nadaniem nicka. Dodatkowo klient mógłby przy starcie losować identyfikator sesji i wysyłać go w `hello`.
 
-### 4. Zapora tylko dla sieci prywatnej
+### 4. ✅ Zapora tylko dla sieci prywatnej – rozwiązane w 0.0.4.12
+**Rozwiązanie (decyzja autora):** instalator, oprócz dotychczasowego pytania o sieć prywatną (zadanie
+„Zezwól na grę w sieci domowej”), pokazuje okno z pytaniem, czy zezwolić na grę także w sieciach publicznych.
+„Tak” = reguły `profile=private,public`, „Nie” (domyślnie) = tylko `private`. Ostrzeżenia w oknie serwera
+i w grze z 0.0.4.10 zostały wycofane (autor uznał, że sprawiały więcej problemów). Instrukcja dalej opisuje
+zmianę typu sieci i wspomina o pytaniu w instalatorze.
+
+**Opis problemu:**
 Reguły w `MiskiLL.iss` mają `profile=private`. Gdy Windows uzna sieć domową za „publiczną”
 (częste przy nowym Wi‑Fi), gra nie znajdzie serwera. Wystarczy dopisać w Instrukcji, jak zmienić
 typ sieci na prywatną, ewentualnie pokazać to w oknie serwera, gdy nikt się nie łączy.
@@ -118,14 +125,23 @@ Nie mierzone na Windows (w kontenerze nie ma karty graficznej) – do sprawdzeni
 - Drobne: `build_world` przy każdej ścianie buduje od nowa `set(covered)` (pętla w pętli) – przy dużej mapie
   z piętrami wydłuża wczytanie mapy; wystarczy zbudować zbiór raz.
 
-### 6. Znaczniki w nickach i nazwach map
+### 6. ✅ Znaczniki w nickach i nazwach map – rozwiązane w 0.0.4.9
+- **Zrobione:** `settings.clean_name` usuwa `<` i `>` z nicków (serwer przepuszcza przez nią każdy nick
+  z `hello` i ze zmiany nazwy, klient – własny nick). Nowa funkcja `common.clean_text` robi to samo
+  z nazwą i autorem mapy (`GameMap.from_dict` – mapy z plików, pobrane z serwera i głosowanie), z nazwą
+  w pasku pobierania mapy (`MapDownload`) oraz z nazwą komputera, mapy i wersją w liście serwerów
+  (`siec.parse_beacon`). Mapa bez nazwy albo z samymi `<>` dostaje „Bez nazwy”. Protokół bez zmian (8).
 Tekst w Ursinie rozumie znaczniki w nawiasach ostrych (np. `<red>`, `<scale:…>`) – `use_tags` jest domyślnie
 włączone. `settings.clean_name` ich nie usuwa, więc nick z `<` i `>` może zmienić wygląd napisu nad misiem,
 tabeli wyników, listy zdarzeń i napisów w HUD (nick trafia też do zdarzeń, np. „X porywa flagę”).
 To samo dotyczy nazwy mapy (pasek pobierania mapy, lista serwerów). Propozycja: usuwać `<` i `>` z nicków
 i nazw map po stronie serwera (`free_name`, `GameMap.from_dict`) albo tworzyć te napisy z `use_tags=False`.
 
-### 7. Mapy wczytywane wiele razy
+### 7. ✅ Mapy wczytywane wiele razy – rozwiązane w 0.0.4.11
+- **Zrobione:** spis skrótów map w `mapa.py` (ścieżka + czas zmiany + rozmiar → nazwa i skrót), trzymany
+  w pamięci i w `%APPDATA%\MiskiLL\skroty_map.json`; `scan_maps`/`list_maps`, `cached_map`, `share_download`,
+  `find_map` i lista map w oknie serwera korzystają z niego i wczytują tylko pliki nowe albo zmienione.
+  Klient buduje spis w tle zaraz po starcie. 50 map: `cached_map` ok. 350 ms → poniżej 2 ms.
 - **Gdzie:** `mapa.cached_map`, `mapa.share_download`, `mapa.find_map`, `server.map_choices`/`map_label`.
 - **Problem:** gdy gra nie ma mapy serwera w schowku, `cached_map` wczytuje i sprawdza **wszystkie** mapy
   z folderów (`list_maps` już raz je parsuje, a potem każda jest wczytywana drugi raz), a po pobraniu

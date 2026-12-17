@@ -27,6 +27,7 @@ import glob
 import json
 import os
 import sys
+import threading
 import unicodedata
 
 from common import EMPTY_CHAR, MODE_CTF, WALL_CHARS, GameMap, map_bytes, map_hash, mirror_rows
@@ -161,20 +162,134 @@ def save_file(game_map, path):
         json.dump(game_map.to_dict(), f, ensure_ascii=False, indent=1)
 
 
-def list_maps():
-    """[(ścieżka, nazwa mapy)] z obu folderów map (posortowane po nazwie pliku), a na końcu mapy pobrane."""
-    found = []
-    for folder in maps_dirs() + [downloads_dir()]:
+# --- Skróty map z folderów (od 0.0.4.11) ----------------------------------
+# Gra pamięta, jaką nazwę i jaki skrót (SHA-256) ma każdy plik mapy: ścieżka + czas zmiany + rozmiar
+# pliku -> (nazwa, skrót). Lista map, szukanie mapy po nazwie i po skrócie nie muszą więc wczytywać
+# wszystkich plików od nowa – wczytywane są tylko pliki nowe albo zmienione. Spis leży też na dysku
+# (%APPDATA%\MiskiLL\skroty_map.json), więc gra uruchomiona drugi raz od razu wie, jakie ma mapy.
+# Przy trafieniu po skrócie mapa jest i tak wczytywana i sprawdzana – stary wpis nikogo nie oszuka.
+INDEX_FILE = "skroty_map.json"
+_index = None              # ścieżka -> {"t": czas zmiany w ns, "s": rozmiar, "n": nazwa, "h": skrót} (None = zła mapa)
+_index_dirty = False
+_index_lock = threading.Lock()   # okno serwera i wątek serwera (głosowanie) mogą pytać naraz
+_builtin_sha = None
+
+
+def _index_path():
+    import settings
+    return os.path.join(settings.settings_dir(), INDEX_FILE)
+
+
+def _load_index():
+    global _index
+    if _index is not None:
+        return _index
+    _index = {}
+    try:
+        with open(_index_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        for path, e in (data.get("mapy") or {}).items():
+            if isinstance(e, dict) and isinstance(e.get("t"), int) and isinstance(e.get("s"), int):
+                ok = isinstance(e.get("h"), str) and len(e["h"]) == 64 and isinstance(e.get("n"), str)
+                _index[path] = {"t": e["t"], "s": e["s"], "n": e["n"], "h": e["h"]} if ok else \
+                    {"t": e["t"], "s": e["s"], "n": None, "h": None}
+    except (OSError, ValueError, AttributeError):
+        pass                                       # brak albo zepsuty spis – zbudujemy go od nowa
+    return _index
+
+
+def _save_index():
+    """Zapisuje spis, jeśli się zmienił (bez wpisów plików, których już nie ma)."""
+    global _index_dirty
+    if not _index_dirty:
+        return
+    _index_dirty = False
+    for path in [p for p in _index if not os.path.isfile(p)]:
+        del _index[path]
+    target = _index_path()
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        tmp = f"{target}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"wersja": 1, "mapy": _index}, f, ensure_ascii=False)
+        os.replace(tmp, target)
+    except OSError:
+        pass                                       # bez spisu gra działa tak samo, tylko wolniej
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _info(path, loaded=None):
+    """(nazwa, skrót) mapy z pliku albo None (zła mapa / brak pliku). Wczytuje plik tylko wtedy,
+    gdy go nie zna albo plik się zmienił. loaded – lista, do której trafia świeżo wczytana mapa."""
+    global _index_dirty
+    path = os.path.abspath(path)
+    stamp = _stamp(path)
+    if stamp is None:
+        return None
+    index = _load_index()
+    e = index.get(path)
+    if e is None or (e["t"], e["s"]) != stamp:
+        try:
+            gm = load_file(path)
+            e = {"t": stamp[0], "s": stamp[1], "n": gm.name, "h": map_hash(map_bytes(gm))}
+            if loaded is not None:
+                loaded.append(gm)
+        except (OSError, ValueError) as exc:
+            print(f"Pomijam {os.path.basename(path)}: {exc}")
+            e = {"t": stamp[0], "s": stamp[1], "n": None, "h": None}
+        index[path] = e
+        _index_dirty = True
+    return (e["n"], e["h"]) if e["h"] else None
+
+
+def _remember(path, game_map, sha):
+    """Właśnie zapisany plik mapy: wpis do spisu bez wczytywania go od nowa."""
+    global _index_dirty
+    path = os.path.abspath(path)
+    stamp = _stamp(path)
+    if stamp is not None:
+        _load_index()[path] = {"t": stamp[0], "s": stamp[1], "n": game_map.name, "h": sha}
+        _index_dirty = True
+
+
+def builtin_sha():
+    global _builtin_sha
+    if _builtin_sha is None:
+        _builtin_sha = map_hash(map_bytes(builtin_map()))
+    return _builtin_sha
+
+
+def _map_files(folders):
+    for folder in folders:
         if not os.path.isdir(folder):
             continue
         for fn in sorted(os.listdir(folder)):
             if fn.lower().endswith(".json"):
-                path = os.path.join(folder, fn)
-                try:
-                    found.append((path, load_file(path).name))
-                except (OSError, ValueError) as exc:
-                    print(f"Pomijam {fn}: {exc}")
-    return found
+                yield os.path.join(folder, fn)
+
+
+def scan_maps(folders=None):
+    """[(ścieżka, nazwa, skrót)] dobrych map z folderów (domyślnie: gra, „Moje mapy”, pobrane)."""
+    with _index_lock:
+        found = []
+        for path in _map_files(maps_dirs() + [downloads_dir()] if folders is None else folders):
+            info = _info(path)
+            if info is not None:
+                found.append((path, info[0], info[1]))
+        _save_index()
+        return found
+
+
+def list_maps():
+    """[(ścieżka, nazwa mapy)] z obu folderów map (posortowane po nazwie pliku), a na końcu mapy pobrane."""
+    return [(path, name) for path, name, _sha in scan_maps()]
 
 
 def find_map(name):
@@ -324,15 +439,19 @@ def cached_map(sha):
             return GameMap.from_dict(json.loads(data.decode("utf-8")))
     except (OSError, ValueError):
         pass
-    candidates = [builtin_map()]
-    for path, _name in list_maps():
+    if sha == builtin_sha():
+        return builtin_map()
+    for path, _name, file_sha in scan_maps():     # spis skrótów: bez wczytywania wszystkich map
+        if file_sha != sha:
+            continue
         try:
-            candidates.append(load_file(path))
+            gm = load_file(path)
         except (OSError, ValueError):
-            pass
-    for gm in candidates:
+            continue
         if map_hash(map_bytes(gm)) == sha:
             return gm
+        with _index_lock:                          # wpis nieaktualny (plik zmieniony w tej samej chwili)
+            _load_index().pop(os.path.abspath(path), None)
     return None
 
 
@@ -354,38 +473,31 @@ def save_cached(sha, data):
 
 
 # --- Rozpowszechnianie map pobranych z serwerów --------------------------
-def share_download(game_map):
+def share_download(game_map, sha=None):
     """Kopia pobranej mapy w „Moich mapach\\pobrane”, żeby dało się z nią postawić własny serwer.
 
     Plik nazywa się jak mapa (slug), więc nowsza wersja tej samej mapy (autor ją poprawił)
     zastępuje starszą. Mapy, które już są w folderach gry albo „Moich mapach”, nie są kopiowane.
+    Do sprawdzenia służy spis skrótów – pliki map nie są wczytywane od nowa.
     Zwraca ścieżkę zapisanego pliku albo None."""
-    sha = map_hash(map_bytes(game_map))
-    for folder in maps_dirs():
-        if not os.path.isdir(folder):
-            continue
-        for fn in os.listdir(folder):
-            if fn.lower().endswith(".json"):
-                try:
-                    if map_hash(map_bytes(load_file(os.path.join(folder, fn)))) == sha:
-                        return None              # tę mapę gracz już ma
-                except (OSError, ValueError):
-                    pass
-    if map_hash(map_bytes(builtin_map())) == sha:
-        return None
+    sha = sha or map_hash(map_bytes(game_map))
+    if sha == builtin_sha() or any(file_sha == sha for _p, _n, file_sha in scan_maps(maps_dirs())):
+        return None                              # tę mapę gracz już ma
     path = os.path.join(downloads_dir(), slug(game_map.name) + ".json")
-    try:
-        if os.path.isfile(path) and map_hash(map_bytes(load_file(path))) == sha:
+    with _index_lock:
+        info = _info(path) if os.path.isfile(path) else None
+        if info is not None and info[1] == sha:
+            _save_index()
             return path                          # ta wersja już tam jest
-    except (OSError, ValueError):
-        pass                                     # zepsuty plik – nadpiszemy go
-    try:
-        tmp = path + ".tmp"
-        save_file(game_map, tmp)
-        os.replace(tmp, path)
-    except OSError as exc:
-        print(f"Nie udało się zapisać pobranej mapy w {downloads_dir()}: {exc}", flush=True)
-        return None
+        try:                                     # zepsuty albo starszy plik – nadpiszemy go
+            tmp = path + ".tmp"
+            save_file(game_map, tmp)
+            os.replace(tmp, path)
+        except OSError as exc:
+            print(f"Nie udało się zapisać pobranej mapy w {downloads_dir()}: {exc}", flush=True)
+            return None
+        _remember(path, game_map, sha)
+        _save_index()
     print(f"Pobrana mapa „{game_map.name}” zapisana w: {path}", flush=True)
     return path
 

@@ -14,7 +14,7 @@ import struct
 import sys
 import time
 
-from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, PROTOCOL_VERSION, clock, decode
+from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, PROTOCOL_VERSION, clean_text, clock, decode
 
 BEACON_TYPE = "miski-ll"
 SERVER_GONE = 4.0           # serwer bez beacona dłużej niż tyle sekund znika z listy
@@ -165,7 +165,7 @@ def parse_beacon(msg, addr, now):
     port = msg.get("port", GAME_PORT)
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         return None
-    version = str(msg.get("v") or "?")[:16]
+    version = clean_text(msg.get("v") or "", 16) or "?"
     pv = msg.get("pv")
     if isinstance(pv, bool) or not isinstance(pv, int):
         pv = KNOWN_PROTOCOLS.get(version)      # starszy serwer: wersja protokołu z numeru gry
@@ -175,8 +175,8 @@ def parse_beacon(msg, addr, now):
     return {
         "key": str(msg.get("id") or f"{addr[0]}:{port}")[:32],
         "ip": addr[0], "port": port,
-        "host": str(msg.get("h") or "")[:32],
-        "map": str(msg.get("map") or "?")[:40],
+        "host": clean_text(msg.get("h") or "", 32),
+        "map": clean_text(msg.get("map") or "", 40) or "?",
         "mode": str(msg.get("m") or "")[:8],
         "players": max(0, min(players, 999)),
         "version": version, "pv": pv,

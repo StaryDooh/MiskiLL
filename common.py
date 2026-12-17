@@ -34,7 +34,7 @@ CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
 PROTOCOL_VERSION = 8          # 0.0.4.4: koniec rundy w „każdy na każdego” i głosowanie (7 = 0.0.3.1–0.0.4.3)
-GAME_VERSION = "0.0.4.4"
+GAME_VERSION = "0.0.4.12"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
@@ -643,8 +643,8 @@ class GameMap:
             tiles = ["#" + row[1:-1] + "#" for row in tiles]
             parsed.append({"tiles": tiles, "heights": heights, "floors": floors})
         ground = parsed[0]
-        return cls(ground["tiles"], ground["heights"], str(data.get("name") or "Bez nazwy")[:40],
-                   str(data.get("author") or "")[:40], ground["floors"],
+        return cls(ground["tiles"], ground["heights"], clean_text(data.get("name") or "", 40) or "Bez nazwy",
+                   clean_text(data.get("author") or "", 40), ground["floors"],
                    parsed[1:] or None, modes)
 
 
@@ -718,12 +718,18 @@ class MapPackage:
         return {"t": "mapcz", "sha": self.sha, "i": i, "n": len(self.parts), "d": self.parts[i]}
 
 
+def clean_text(text, limit):
+    """Napis z sieci albo z pliku mapy do pokazania w grze: tylko znaki drukowalne, bez < > (Ursina czyta
+    „<red>”, „<scale:…>” itp. jako znaczniki wyglądu) i przycięty do `limit` znaków."""
+    return "".join(ch for ch in str(text) if ch.isprintable() and ch not in "<>").strip()[:limit]
+
+
 class MapDownload:
     """Pobieranie mapy po stronie klienta (gra i bot.py): pamięta, które kawałki już są,
     mówi, o które poprosić, a na końcu skleja je i sprawdza skrót."""
 
     def __init__(self, info):
-        self.name = str(info.get("name") or "")[:40]
+        self.name = clean_text(info.get("name") or "", 40)
         self.sha = str(info.get("sha") or "")
         self.size = int(info.get("size") or 0)
         self.count = int(info.get("n") or 0)

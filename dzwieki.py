@@ -8,6 +8,7 @@ budowanie gry nie wymaga uruchamiania tego skryptu – tylko po zmianie brzmieni
   strzal.wav     – wesołe „pyk” przy wystrzale kulki z Miodomiotu
   plask.wav      – „plask”, gdy kulka trafia i rozpada się na kawałki
   trafienie.wav  – mokre „chlap” w futro, gdy TWOJA kulka trafi przeciwnika
+  krok1..5.wav   – miękkie tupnięcie łapy misia (kroki innych misiów i własne)
 """
 import math
 import os
@@ -122,6 +123,53 @@ def hit():
     return [math.tanh(2.2 * x / peak) for x in mixed]    # łagodne nasycenie = głośniej, bez trzasków
 
 
+def lowpass(signal, fc):
+    """Prosty filtr dolnoprzepustowy (jednobiegunowy, bez rezonansu – nie „piszczy”)."""
+    a = math.exp(-2 * math.pi * fc / RATE)
+    out, y = [], 0.0
+    for x in signal:
+        y = a * y + (1 - a) * x
+        out.append(y)
+    return out
+
+
+def step(seed):
+    # Miękkie tupnięcie łapy (0.0.4.8). Wcześniejsze wersje (filtry z rezonansem i ton „bum”)
+    # brzmiały sztucznie, więc teraz to sam szum – jak prawdziwe uderzenie: głuchy, przytłumiony
+    # „tup” (różowawy szum przez dwa łagodne filtry dolnoprzepustowe), krótkie „osiadanie” łapy
+    # tuż po nim i ledwie słyszalny szelest futra. Każda odmiana ma trochę inne parametry.
+    rnd = random.Random(seed)
+    n = int(RATE * 0.16)
+    white = [rnd.uniform(-1, 1) for _ in range(n)]
+    pink, acc = [], 0.0
+    for x in white:                         # „różowawy” szum: więcej dołu, mniej syczenia
+        acc = acc * 0.93 + x * 0.3
+        pink.append(acc + x * 0.35)
+    fc = rnd.uniform(800, 1100)
+    body = lowpass(lowpass(pink, fc), fc * 1.4)
+    rumble = lowpass(body, 160)             # bez dudnienia poniżej ok. 150 Hz – w małych głośnikach i tak
+    body = [x - y for x, y in zip(body, rumble)]   # go nie słychać, a w dużych brzmi jak bęben
+    rustle = [x - y for x, y in zip(white, lowpass(white, 2500))]   # górą: szelest futra
+    attack, decay = rnd.uniform(0.004, 0.007), rnd.uniform(0.028, 0.04)
+    settle_at, settle_gain = rnd.uniform(0.022, 0.034), rnd.uniform(0.3, 0.45)
+    out = []
+    for i in range(n):
+        t = i / RATE
+        env = min(1.0, t / attack) * math.exp(-t / decay)
+        ts = t - settle_at                  # „osiadanie” poduszki łapy chwilę po uderzeniu
+        if ts > 0:
+            env += settle_gain * min(1.0, ts / 0.006) * math.exp(-ts / 0.03)
+        fur = min(1.0, t / 0.015) * math.exp(-t / 0.05)
+        out.append(body[i] * env + rustle[i] * fur * 0.035)
+    peak = max(abs(x) for x in out) or 1.0
+    return [math.tanh(1.2 * x / peak) for x in out]
+
+
+STEPS = [("krok%d.wav" % i, 30 + i) for i in range(1, 6)]
+STEP_NAMES = tuple(name[:-4] for name, _ in STEPS)
+
 if __name__ == "__main__":
     for name, make in (("strzal.wav", shot), ("plask.wav", splat), ("trafienie.wav", hit)):
         print(write_wav(name, make()))
+    for name, seed in STEPS:
+        print(write_wav(name, step(seed)))

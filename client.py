@@ -14,8 +14,10 @@ import atexit
 import functools
 import json
 import math
+import random
 import secrets
 import socket
+import threading
 
 import settings
 
@@ -26,7 +28,7 @@ from common import (
     TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, MapDownload, decode, encode,
     clock, keep_apart,
 )
-from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, share_download
+from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, scan_maps, share_download
 from siec import ServerFinder, choose_server, local_addresses, same_server, server_label, server_pref
 
 # Losowy identyfikator tego uruchomienia gry (wysyłany w "hello"). Gdy ta sama gra połączy się
@@ -180,6 +182,8 @@ def main():
     args = ap.parse_args()
 
     ensure_user_maps_dir()                      # „Moje mapy” zakłada gra, nie instalator (od 0.0.4.0)
+    # spis skrótów map w tle: wejście na serwer nie czeka na przeglądanie folderów map (od 0.0.4.11)
+    threading.Thread(target=scan_maps, daemon=True).start()
     cfg = settings.load()
     host, port = args.host, args.port
     auto_pick = False
@@ -507,14 +511,18 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         root.tag = tag
         root.nick = label         # nick na napisie (apply_state zmienia napis, gdy serwer przyśle inny)
         root.walk = 0.0           # faza kroku (rośnie z przebytą drogą)
+        root.was_airborne = False # do wykrycia lądowania po skoku (dźwięk kroku)
         root.speed = 0.0          # wygładzona prędkość pozioma
         root.last = None          # poprzednia pozycja (do liczenia prędkości)
         return root
 
-    STRIDE = 1.25                 # tyle kratek miś przechodzi na jeden pełny cykl kroków
+    STRIDE = 2.0                  # tyle kratek miś przechodzi na jeden pełny cykl kroków (0.0.4.7: było 1.25 –
+                                  # nogi przebierały za szybko; teraz w biegu 4,5 kroku na sekundę)
 
     def animate_bear(bear, dt, alive, airborne, pitch):
-        """Chód i bieg (kończyny wahadłowo, ciało lekko podskakuje), skok (podkulone nogi)."""
+        """Chód i bieg (kończyny wahadłowo, ciało lekko podskakuje), skok (podkulone nogi).
+
+        Zwraca True, gdy w tej klatce łapa misia stanęła na ziemi (krok albo lądowanie po skoku)."""
         pos = bear.position
         if bear.last is None:
             bear.last = Vec3(pos)
@@ -523,14 +531,19 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         if moved > 1.5:                         # odrodzenie / teleport – to nie był krok
             moved = 0.0
         bear.speed += (moved / max(dt, 1e-3) - bear.speed) * min(1.0, dt * 10)
+        landed = bear.was_airborne and not airborne
+        bear.was_airborne = airborne
         if not alive:
             for joint in (*bear.legs, *bear.arms[:1]):
                 joint.rotation_x = 0
             bear.body.rotation_z, bear.body.y = 85, 0.3
-            return
+            return False
         bear.body.rotation_z = 0
         amount = min(1.0, bear.speed / MOVE_SPEED)          # 0 = stoi, 1 = pełny bieg
+        old_foot = math.floor(bear.walk / math.pi)
         bear.walk += moved * 2 * math.pi / STRIDE
+        # „człap” przy każdym postawieniu łapy (raz lewa, raz prawa) – dźwięk w rytm ruchu nóg
+        stepped = math.floor(bear.walk / math.pi) != old_foot and amount > 0.25
         swing = math.sin(bear.walk)
         gun_arm = bear.arms[1]
         gun_arm.rotation_x = -math.degrees(pitch) * 0.8      # celuje w górę i w dół
@@ -539,7 +552,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             bear.arms[0].rotation_x, bear.arms[0].rotation_z = -120, -20
             bear.body.y = 0.0
             bear.neck.rotation_x = 0
-            return
+            return False
         legs_amp = 38 * amount
         bear.legs[0].rotation_x = swing * legs_amp
         bear.legs[1].rotation_x = -swing * legs_amp
@@ -552,6 +565,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         breath = math.sin(clock() * 2.2 + id(bear) % 7)
         bear.neck.rotation_x = breath * 3 * (1 - amount)
         bear.neck.rotation_z = breath * 2 * (1 - amount)
+        return stepped or landed
 
     # --- Flagi i bazy (tryb CTF) -----------------------------------------
     FLAG_CLOTH = [(120, 70, 30), (245, 245, 250)]
@@ -622,6 +636,19 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         sounds.play("plask", 0.8, where=position, listener=camera.world_position)
         if own_hit:
             sounds.play("trafienie", 0.9)        # TWOJA kulka trafiła przeciwnika
+
+    # Ciche człapanie innych misiów: słychać, że ktoś się zbliża, ale nie zagłusza gry.
+    STEP_VOLUME = 0.22         # przy samym misiu (strzał innego misia ma 0.75); 0.0.4.8: o 30% ciszej (było 0.32)
+    STEP_RANGE = 15.0          # dalej niż tyle kratek kroków już nie słychać
+    OWN_STEP_VOLUME = 0.11     # własne kroki: cicho, żeby nie zagłuszały cudzych i nie męczyły (było 0.16)
+    STEP_SOUNDS = ("krok1", "krok2", "krok3", "krok4", "krok5")   # 5 odmian tupnięcia – mniej powtarzalnie
+
+    def footstep(bear):
+        sounds.play(random.choice(STEP_SOUNDS), STEP_VOLUME, where=bear.world_position,
+                    listener=camera.world_position, hear_range=STEP_RANGE, quietest=0.0)
+
+    def own_footstep():
+        sounds.play(random.choice(STEP_SOUNDS), OWN_STEP_VOLUME)
 
     effects = ShotEffects(floor_height=lambda wx, wz, wy: game.map.floor_at(wx, wz, wy), on_burst=ball_burst)
     flash = Entity(parent=gun, model="quad", color=color.rgb32(255, 230, 120), scale=0.22, z=0.33,
@@ -771,6 +798,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.map = builtin_map()   # GameMap; do czasu powitania serwera – mapa wbudowana
             self.x, self.y, self.z, self.vz = self.map.width / 2, self.map.height / 2, 0.0, 0.0
             self.grounded_z = 0.0      # wysokość podłogi, na której stoimy (-1 = w powietrzu)
+            self.step_dist = 0.0       # droga od ostatniego własnego kroku (dźwięk „człap”)
             self.a, self.p = 0.0, 0.0
             self.alive = False
             self.spawn_id = -1
@@ -962,7 +990,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.next_hello = clock() + 3.0
                 return
             save_cached(dl.sha, raw)
-            share_download(m)                          # kopia w „Moich mapach\pobrane” – na własny serwer
+            share_download(m, dl.sha)                  # kopia w „Moich mapach\pobrane” – na własny serwer
             self.download_done = (dl.name, clock())
             self.ready_map, self.map_sha, self.download = m, dl.sha, None
             self.next_hello = 0.0
@@ -1175,6 +1203,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             playing = look.captured
 
             if self.alive:
+                old_x, old_y, was_air = self.x, self.y, self.grounded_z < 0
                 fwd = held_keys["w"] - held_keys["s"]
                 side = held_keys["d"] - held_keys["a"]
                 if playing and (fwd or side):
@@ -1206,6 +1235,17 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     self.z = max(ground, ceiling - BEAR_HEIGHT)    # głową w strop – spada z powrotem
                     self.vz = min(self.vz, 0.0)
                 self.grounded_z = ground if self.z <= ground + 1e-6 else -1.0
+                # własne kroki: „człap” co pół cyklu kroku (jak u innych misiów) i przy lądowaniu po skoku
+                if self.grounded_z >= 0:
+                    moved = math.hypot(self.x - old_x, self.y - old_y)
+                    if was_air:
+                        own_footstep()
+                        self.step_dist = 0.0
+                    elif moved < 1.5:                      # większy skok pozycji = odrodzenie, nie krok
+                        self.step_dist += moved
+                        if self.step_dist >= STRIDE / 2:
+                            self.step_dist -= STRIDE / 2
+                            own_footstep()
                 if playing and held_keys["space"] and self.grounded_z >= 0:
                     self.vz = JUMP_SPEED
                     self.z += 1e-3
@@ -1246,7 +1286,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     bear.position += (target - bear.position) * k
                 bear.rotation_y = angle_to_rot_y(ta)
                 airborne = tz - self.map.floor_at(tx, ty, tz) > 0.12
-                animate_bear(bear, dt, alive, airborne, tp)
+                if animate_bear(bear, dt, alive, airborne, tp):
+                    footstep(bear)
                 bear.tag.enabled = alive
 
             # flagi

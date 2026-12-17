@@ -18,6 +18,12 @@
 ;  --edytor), który najpierw zakłada folder. Instalator nie używa żadnych
 ;  folderów konkretnego użytkownika, więc ostrzeżenie UsedUserAreasWarning
 ;  znów jest włączone – gdyby ktoś je kiedyś dodał, Inno Setup przypomni.
+;
+;  ZAPORA (od 0.0.4.12): zadanie „firewall” dodaje regułę dla sieci prywatnej. Gdy jest
+;  zaznaczone, po kliknięciu „Dalej” na stronie zadań pokazuje się okno z pytaniem, czy
+;  zezwolić na grę także w sieciach PUBLICZNYCH (Windows często tak oznacza nowe Wi-Fi
+;  i wtedy gra nie widzi serwera). „Tak” = reguła profile=private,public, „Nie” (domyślnie,
+;  także przy instalacji cichej) = tylko private. Patrz [Code] i {code:FirewallProfiles}.
 ; =====================================================================
 
 #ifndef AppVersion
@@ -106,10 +112,41 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 [Run]
 ; reguły zapory (najpierw usuwamy stare, żeby się nie dublowały przy aktualizacji)
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; Tasks: firewall
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#ServerExe}"" enable=yes profile=private"; Flags: runhidden; Tasks: firewall
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile=private"; Flags: runhidden; Tasks: firewall
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#ServerExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Tasks: firewall
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Tasks: firewall
 Filename: "{app}\Instrukcja.txt"; Description: "Pokaż instrukcję"; Flags: postinstall shellexec skipifsilent nowait unchecked
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; RunOnceId: "UsunRegulyZapory"; Check: IsAdminInstallMode
+
+[Code]
+var
+  AllowPublic: Boolean;   // odpowiedź z okna „Zezwolić także w sieciach publicznych?”
+
+// Profile dla reguł zapory w [Run]: zawsze sieć prywatna, po „Tak” także publiczna.
+function FirewallProfiles(Param: String): String;
+begin
+  if AllowPublic then
+    Result := 'private,public'
+  else
+    Result := 'private';
+end;
+
+// Po stronie zadań: gdy zaznaczono regułę zapory, pytamy jeszcze o sieci publiczne.
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if CurPageID = wpSelectTasks then
+  begin
+    AllowPublic := False;
+    if WizardIsTaskSelected('firewall') then
+      AllowPublic := MsgBox('Zezwolić na grę w sieci także wtedy, gdy Windows uzna sieć za PUBLICZNĄ?' + #13#10#13#10 +
+        'Windows często oznacza nowe Wi-Fi jako sieć publiczną – wtedy gra nie znajdzie serwera ' +
+        'na innym komputerze, chociaż wszystkie są w tym samym domu.' + #13#10#13#10 +
+        'Tak – gra działa w sieci prywatnej i publicznej.' + #13#10 +
+        'Nie – gra działa tylko w sieci prywatnej (bezpieczniej, gdy laptop bywa w kawiarni, hotelu czy szkole; ' +
+        'sieć domową trzeba wtedy w Windows ustawić jako prywatną).',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+  end;
+end;

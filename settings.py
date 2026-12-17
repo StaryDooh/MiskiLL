@@ -48,7 +48,9 @@ def settings_path():
 
 
 def clean_name(name):
-    name = "".join(ch for ch in str(name) if ch.isprintable()).strip()
+    """Nick bez znaków niedrukowalnych i bez < > – Ursina czyta „<red>”, „<scale:…>” itp. jako znaczniki
+    wyglądu napisu, więc nick z nawiasami ostrymi mógłby zmienić kolor/rozmiar tabeli wyników czy zdarzeń."""
+    name = "".join(ch for ch in str(name) if ch.isprintable() and ch not in "<>").strip()
     return name[:NAME_LIMIT]
 
 

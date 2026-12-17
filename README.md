@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.4.4
+# Miśki LL – wersja 0.0.4.12
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -17,7 +17,9 @@ Najprościej: uruchom **`MiskiLL-Instalator-<wersja>.exe`**. Instalator:
 
 - instaluje grę (domyślnie dla wszystkich użytkowników; w okienku można wybrać „tylko dla mnie”, wtedy bez administratora),
 - dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Aktualizacja** (strona najnowszego wydania na GitHubie), **Moje mapy**, opcjonalnie na pulpicie,
-- może dodać regułę Zapory Windows dla sieci prywatnej (sieć domowa powinna być w Windows ustawiona jako *prywatna*),
+- może dodać regułę Zapory Windows dla sieci prywatnej (sieć domowa powinna być w Windows ustawiona jako *prywatna*);
+  od 0.0.4.12 po zaznaczeniu tej opcji pyta w osobnym oknie, czy zezwolić na grę także w sieciach *publicznych*
+  („Tak” = reguła `profile=private,public`, domyślnie „Nie”; instalacja cicha = tylko prywatna),
 - folderu na własne mapy (`Dokumenty\MiskiLL\mapy`) nie tworzy – zakłada go sama gra albo serwer przy starcie,
   zawsze w Dokumentach osoby, która gra (od 0.0.4.0; ważne, gdy grę instaluje rodzic hasłem administratora
   na koncie dziecka). Skróty „Moje mapy” i „Edytor map” uruchamiają `MiskiLL-Serwer.exe --otworz-mapy` / `--edytor`,
@@ -187,6 +189,9 @@ W czasie pobierania na dole ekranu widać zielony pasek postępu z napisem „Tr
 Skrót liczony jest z zawartości, więc mapa poprawiona w edytorze pod tą samą nazwą to dla gry nowa mapa –
 nikt nie zagra na starej wersji. Do gry (i pod kule botów) miś wchodzi dopiero, gdy ma już mapę.
 W schowku zostaje 100 ostatnio używanych map.
+Żeby nie wczytywać przy tym wszystkich map z folderów, gra pamięta skrót każdego pliku mapy (ścieżka, czas
+zmiany i rozmiar pliku → nazwa i skrót) w `%APPDATA%\MiskiLL\skroty_map.json` (Linux: `~/.config/miskill/`).
+Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usunąć – gra zbuduje go od nowa.
 - Mapy domyślne (także przykłady w edytorze): „Leśna Polana 32-21”, „Miodowe Wzgórza 32-21”,
   duży „Wielki las 64-64” i **„Miodowy Most 32-21” – pierwsza mapa z piętrem** (schody przy obu bazach,
   platformy nad środkiem mapy i most między nimi) oraz **„Miodowa Wieża 32-21” z piętrem 2** (most jest schodami
@@ -285,7 +290,9 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - Strzał jest natychmiastowy, najwyżej ~3 strzały na sekundę. Kolorowa kulka (każda w innym kolorze) pokazuje, dokąd
   poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
 - Dźwięki: „pyk” przy strzale, „plask” przy rozpadzie kulki (cichszy, im dalej), mokre „chlap” w futro, gdy Twoja
-  kulka trafi przeciwnika.
+  kulka trafi przeciwnika, i ciche, miękkie tupnięcie łap misiów przy każdym kroku (w rytm ruchu nóg; cudze kroki
+  słychać do ok. 15 kratek, im bliżej, tym głośniej, zza ściany tak samo jak na otwartej przestrzeni; własne kroki
+  są jeszcze cichsze). Kroki słychać na każdej podłodze: na parterze, na piętrach i na schodach.
 - Po śmierci miś wraca po 6 s w punkcie najdalszym od przeciwników; pasek na środku ekranu
   pokazuje, ile czasu zostało, i znika, gdy miś wraca do gry.
 - Pocisk trafia tylko, jeśli na swojej wysokości przechodzi przez misia,
@@ -333,7 +340,8 @@ albo `d` (deski). `modes` to tryby gry (`dm`, `ctf`). Liczby (obrażenia, prędk
   W środku gry każda kratka to „słupek” z listą pełnych odcinków (podłoga, ściana, strop), więc pod mostem
   da się przejść, a strzały, skoki i boty liczą się tak samo na parterze, na piętrze i pod stropem.
 - **Jedna broń**, bez amunicji, apteczek i power-upów.
-- **Brak dźwięku**.
+- **Dźwięki bez kierunku i bez ścian** – głośność zależy tylko od odległości (nie słychać, z której strony
+  ktoś idzie, a ściana nie tłumi dźwięku).
 - Misie są złożone z kul (bez gotowego modelu 3D); kończyny animuje kod, bez szkieletu i plików animacji.
 - Prosty shader oświetlenia (`basic_lighting_shader`), bo ładniejszy shader z cieniami
   wywracał się na programowym OpenGL; na zwykłych kartach można go później włączyć.

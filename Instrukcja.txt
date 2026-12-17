@@ -120,6 +120,10 @@ Misie są za blisko, za duże? Esc -> "pole widzenia" (więcej = szerzej).
 Obraz za mały albo gra chodzi wolno? Esc -> "Rozdzielczość" (klikaj,
 aż pojawi się właściwa; "natywna" = najlepsza jakość).
 
+NASŁUCHUJ! Gdy inny miś idzie albo biegnie blisko Ciebie, słychać
+ciche "człap, człap" jego łap. Im bliżej, tym głośniej.
+Swoje kroki też usłyszysz, ale jeszcze ciszej.
+
 
 ---------------------------------------------------------------------
 ZASADY (tryb "Zdobądź flagę")
@@ -182,6 +186,10 @@ GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
    Ustawienia -> Sieć i Internet -> Wi-Fi (albo Ethernet) ->
    kliknij swoją sieć -> wybierz "Sieć PRYWATNA".
    W sieci "publicznej" Windows blokuje grę.
+   Albo zainstaluj grę jeszcze raz (dla wszystkich użytkowników)
+   i na pytanie "Zezwolić na grę w sieci także wtedy, gdy Windows
+   uzna sieć za PUBLICZNĄ?" odpowiedz "Tak". Wtedy typ sieci
+   nie ma znaczenia.
 5. Ostatnia deska ratunku - podaj adres serwera ręcznie:
    a) Na pulpicie kliknij prawym przyciskiem ikonę "Miśki LL"
       -> Właściwości.
