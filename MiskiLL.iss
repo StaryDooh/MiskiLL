@@ -134,13 +134,16 @@ begin
 end;
 
 // Po stronie zadań: gdy zaznaczono regułę zapory, pytamy jeszcze o sieci publiczne.
+// Przy instalacji cichej (np. mkAktualizator) pytania NIE ma - zostaje tylko sieć prywatna.
+// (NextButtonClick jest wołane także przy /SILENT i /VERYSILENT, a zwykły MsgBox nie jest
+// wyciszany przez /SUPPRESSMSGBOXES - bez tego warunku instalator czekałby na odpowiedź.)
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
   if CurPageID = wpSelectTasks then
   begin
     AllowPublic := False;
-    if WizardIsTaskSelected('firewall') then
+    if WizardIsTaskSelected('firewall') and not WizardSilent then
       AllowPublic := MsgBox('Zezwolić na grę w sieci także wtedy, gdy Windows uzna sieć za PUBLICZNĄ?' + #13#10#13#10 +
         'Windows często oznacza nowe Wi-Fi jako sieć publiczną – wtedy gra nie znajdzie serwera ' +
         'na innym komputerze, chociaż wszystkie są w tym samym domu.' + #13#10#13#10 +

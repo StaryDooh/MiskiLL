@@ -10,6 +10,32 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.4.14] - 2026-12-18
+
+### Zmieniono
+- **Serwer nie męczy procesora** (problem 10). Pętla serwera nie budzi się już co 2 ms (ok. 500 razy na sekundę),
+  tylko czeka na pakiet od gracza z limitem czasu do następnego ticku (`select()`). Na Windows ostatnie ~16 ms
+  przed tickiem dosypia przez `time.sleep`, bo `select()` odmierza czas tylko co ok. 15,6 ms.
+- **Gdy nikt nie gra, gra stoi.** Bez żadnego człowieka na serwerze boty zatrzymują się w miejscu, serwer nie liczy
+  ticków i budzi się tylko na pakiety oraz raz na sekundę, żeby rozgłosić się w sieci. Pierwszy gracz, który
+  wejdzie, od razu wznawia grę (w dzienniku serwera: „gra wstrzymana” / „gra wznowiona”). Boty nie są usuwane,
+  więc nie ma serii komunikatów „wchodzi do gry” przy każdym wejściu.
+- Pomiar (8 miejsc na boty, Wielki las 64×64, CTF): bez graczy **3,3% → 0,1%** rdzenia, z jednym graczem
+  3,5% → 1,8%, ticki równe co do 0,1 ms (wcześniej rozrzut ok. 1 ms).
+- `Buduj_Instalator.bat` wymaga **Pythona 3.11 lub nowszego** (3.10 na Windows śpi zawsze co najmniej ok. 15,6 ms,
+  więc ticki wychodziły nierówne: 31 albo 47 ms zamiast 33). Skrypt szuka też `py -3.14`.
+- Protokół bez zmian (8).
+
+## [0.0.4.13] - 2026-12-18
+
+### Naprawiono
+- **Cicha instalacja się zatrzymywała** (np. aktualizacja przez mkAktualizator z `/VERYSILENT /TASKS="desktopicon,firewall"`).
+  Okno z pytaniem o sieci publiczne (od 0.0.4.12) pokazywało się też przy instalacji cichej – Inno Setup
+  „klika Dalej” sam, a zwykłe okno z pytaniem nie jest wyciszane przez `/SUPPRESSMSGBOXES`. Okno pojawiało się
+  tam, gdzie nikt go nie widział, i instalator czekał na odpowiedź. Teraz przy instalacji cichej pytania nie ma,
+  a reguła zapory obejmuje tylko sieć prywatną (poprawka od autora: `and not WizardSilent`).
+- Protokół bez zmian (8).
+
 ## [0.0.4.12] - 2026-12-17
 
 ### Zmieniono

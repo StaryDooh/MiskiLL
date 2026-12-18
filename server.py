@@ -37,6 +37,7 @@ import json
 import math
 import os
 import random
+import select
 import socket
 import sys
 import time
@@ -61,6 +62,10 @@ IDLE_TURN = 0.02          # tyle radianów (ok. 1°) trzeba się obrócić, żeb
 FLAG_REACH_Z = 1.2         # flagę podnosi miś stojący na tym samym piętrze (nie przez strop)
 FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
 MAX_CATCH_UP = 5           # najwięcej zaległych ticków liczonych naraz (potem jeden wspólny stan do graczy)
+MAX_WAIT = 0.1             # najdłuższe czekanie na pakiet naraz (tak szybko pętla zauważa zatrzymanie serwera)
+# Windows: select() czeka z dokładnością zegara systemu (ok. 15,6 ms), więc tyle przed tickiem przestajemy
+# czekać na pakiet i dosypiamy resztę przez time.sleep (od Pythona 3.11 dokładny co do milisekundy).
+TIMER_SLACK = 0.016 if sys.platform == "win32" else 0.0
 
 BEAR_NAMES = ["Brunatny", "Polarny", "Panda", "Koala", "Grizzly", "Uszatek", "Baribal", "Malajski"]
 
@@ -543,6 +548,7 @@ class GameServer:
         self.vote_seq = 0
         self.next_map = None       # (skrót, mapa, tryby) wybrane w głosowaniu na mapę
         self.tick = 0
+        self.paused = False        # nikt nie gra: świat stoi (boty też), serwer tylko odbiera pakiety i rozgłasza się
 
     @property
     def ctf(self):
@@ -1273,7 +1279,8 @@ class GameServer:
             if msg:
                 self.handle(msg, addr)
         now = clock()
-        if now >= self.next_tick:
+        self.update_pause(now)
+        if not self.paused and now >= self.next_tick:
             # zaległe ticki (po chwilowym przestoju komputera) liczymy od razu jeden po drugim,
             # ale stan wysyłamy raz – gracze nie dostają serii paczek naraz
             for _ in range(MAX_CATCH_UP):
@@ -1289,9 +1296,45 @@ class GameServer:
             self.send_beacon(now)
             self.next_beacon = now + 1.0
 
+    def update_pause(self, now):
+        """Gdy nie ma żadnego człowieka, gra stoi: boty nie myślą i nie biegają, a serwer nie liczy
+        ticków – budzi się tylko na pakiety i co sekundę na rozgłoszenie w sieci. Pierwszy gracz,
+        który wejdzie, od razu wznawia grę (boty czekają tam, gdzie stały)."""
+        idle = not self.humans()
+        if idle and not self.paused:
+            self.paused = True
+            self.log("Nikt nie gra – gra wstrzymana (boty czekają, serwer oszczędza procesor).")
+        elif not idle and self.paused:
+            self.paused = False
+            self.next_tick = now            # bez nadrabiania ticków z czasu przerwy
+            self.log("Ktoś dołączył – gra wznowiona.")
+
+    def wake_time(self):
+        """Kiedy pętla serwera ma coś do zrobienia bez pakietu: tick gry albo beacon."""
+        return self.next_beacon if self.paused else min(self.next_tick, self.next_beacon)
+
+    def wait(self):
+        """Czeka, aż przyjdzie pakiet albo nadejdzie pora ticku/beaconu (najdłużej MAX_WAIT).
+        Zamiast budzić się co 2 ms, wątek śpi w select() – procesor odpoczywa, gdy nic się nie dzieje."""
+        left = self.wake_time() - clock()
+        if left <= 0:
+            return
+        coarse = min(left - TIMER_SLACK, MAX_WAIT)
+        if coarse > 0:
+            try:
+                ready, _, _ = select.select([self.sock], [], [], coarse)
+            except (OSError, ValueError):     # gniazdo zamknięte przy restarcie – i tak kończymy
+                return
+            if ready:
+                return
+            left = self.wake_time() - clock()
+        if 0 < left <= TIMER_SLACK:
+            time.sleep(left)                  # ostatnie milisekundy do ticku – dokładnie
+
     def run(self, stop=None, lock=None):
         """Pętla serwera. stop – threading.Event kończący pętlę; lock – blokada, którą okno
-        serwera bierze na chwilę, gdy czyta listę graczy albo blokuje nick."""
+        serwera bierze na chwilę, gdy czyta listę graczy albo blokuje nick. Czekanie na pakiet
+        odbywa się bez blokady, żeby okno nie czekało na serwer."""
         self.start(console=stop is None)
         while stop is None or not stop.is_set():
             if lock is None:
@@ -1299,7 +1342,7 @@ class GameServer:
             else:
                 with lock:
                     self.step()
-            time.sleep(0.002)
+            self.wait()
 
     def close(self):
         """Zamyka serwer przed restartem: gracze dostają „restart” i po chwili łączą się z nowym."""

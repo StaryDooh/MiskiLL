@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.4.12
+# Miśki LL – wersja 0.0.4.14
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -44,7 +44,7 @@ Odinstalowanie: „Odinstaluj Miśki LL” w menu Start albo w Ustawieniach Wind
 
 ## Uruchamianie ze źródeł
 
-Potrzebny Python 3.10 lub nowszy.
+Potrzebny Python 3.11 lub nowszy (3.10 na Windows nierówno odmierza ticki serwera).
 
 ```
 pip install -r requirements.txt
@@ -220,6 +220,11 @@ Boty nie skaczą: na podwyższenie wyższe o 2 poziomy nie wejdą. Gdy flaga le�
 aż wróci do bazy. Drogę liczą po grafie mapy, który serwer buduje raz przy starcie, a odległości do celu
 (flagi, bazy) są wspólne dla wszystkich botów – nawet 16 botów na mapie 64×64 zajmuje serwerowi ułamek
 milisekundy na tick.
+
+**Gdy nikt nie gra, gra stoi** (od 0.0.4.14). Bez żadnego człowieka na serwerze boty zatrzymują się tam, gdzie są,
+serwer nie liczy ticków i nie zużywa procesora – budzi się tylko na pakiety i raz na sekundę, żeby rozgłosić się
+w sieci. Pierwszy gracz, który wejdzie, od razu wznawia grę. Między pakietami serwer śpi w `select()` aż do
+następnego ticku (zamiast budzić się co 2 ms).
 
 **Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
 Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.

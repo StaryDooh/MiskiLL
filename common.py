@@ -34,7 +34,7 @@ CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
 PROTOCOL_VERSION = 8          # 0.0.4.4: koniec rundy w „każdy na każdego” i głosowanie (7 = 0.0.3.1–0.0.4.3)
-GAME_VERSION = "0.0.4.12"
+GAME_VERSION = "0.0.4.14"
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100

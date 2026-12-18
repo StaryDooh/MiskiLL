@@ -31,7 +31,7 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 | 7 | ~~Mapy wczytywane wiele razy (przycięcie przy wejściu na serwer, wolna lista map)~~ – **rozwiązane w 0.0.4.11** | ✅ |
 | 8 | Niespójny numer wersji w `edytor_map.html` | 🟢 |
 | 9 | Wersje bibliotek: `requirements.txt` bez górnych granic, skrypt budowania nie sprawdza wersji | 🟢 |
-| 10 | Pętla serwera: ciągłe budzenie co 2 ms i nierówne ticki z Pythonem 3.10 na Windows | 🟢 |
+| 10 | ~~Pętla serwera: ciągłe budzenie co 2 ms i nierówne ticki z Pythonem 3.10 na Windows~~ – **rozwiązane w 0.0.4.14** | ✅ |
 | 11 | Edytor map: brak ostrzeżenia o niezapisanej mapie, sprawdzanie mapy napisane drugi raz w JS | 🟢 |
 | 12 | Drobiazgi (kolejność pakietów, pusta nazwa, Dokumenty na Linuksie, konsola obok gry i inne) | 🟢 |
 | 13 | Okno serwera na Linuksie bez ekranu kończy się błędem zamiast przejść do konsoli | ⏸ |
@@ -39,7 +39,7 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 | 15 | Serwer po 1 s przyjmuje dowolną pozycję klienta (teleport) | ⏸ |
 | 16 | Pakiet stanu przy 16 misiach to ok. 2,5–2,9 KB – 2 fragmenty IP na pakiet | ⏸ |
 
-**Kolejność prac (propozycja):** 1, 2, 3, 4, 6 i 7 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3, 0.0.4.12, 0.0.4.9, 0.0.4.11), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
+**Kolejność prac (propozycja):** 1, 2, 3, 4, 6, 7 i 10 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3, 0.0.4.12, 0.0.4.9, 0.0.4.11, 0.0.4.14), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
 (serwer konsolowy i gra przez internet).
 
 ---
@@ -169,14 +169,15 @@ i nazw map po stronie serwera (`free_name`, `GameMap.from_dict`) albo tworzyć t
 - `tekstury.py` (generator tekstur) potrzebuje Pillow, którego nie ma w `requirements.txt` – wystarczy
   dopisek w komentarzu albo osobny `requirements-narzedzia.txt`.
 
-### 10. Pętla serwera
-- **Gdzie:** `server.GameServer.run` / `step`.
-- **Problem:** pętla śpi po 2 ms (`time.sleep(0.002)`), czyli budzi się ok. 500 razy na sekundę, nawet gdy
-  nikt nie gra – niepotrzebnie zużywa procesor (ważne na laptopie na baterii). Python 3.10 na Windows
-  (skrypt budowania go dopuszcza) śpi zawsze co najmniej ok. 15,6 ms, więc ticki wychodzą nierówne
-  (31 albo 47 ms zamiast 33); Python 3.11+ już tego problemu nie ma.
-- **Propozycja:** czekać na pakiet z limitem czasu do następnego ticku (`select` na gnieździe z `timeout`),
-  a w skrypcie budowania wymagać Pythona 3.11+.
+### 10. ✅ Pętla serwera – rozwiązane w 0.0.4.14
+- **Było:** pętla (`server.GameServer.run`) spała po 2 ms, czyli budziła się ok. 500 razy na sekundę, także gdy
+  nikt nie grał; Python 3.10 na Windows śpi co najmniej ok. 15,6 ms, więc ticki wychodziły nierówne (31/47 ms).
+- **Jest:** serwer czeka na pakiet w `select()` z limitem czasu do następnego ticku albo beaconu (`GameServer.wait`);
+  na Windows ostatnie ~16 ms dosypia przez `time.sleep` (dokładny od Pythona 3.11). Gdy nie ma żadnego człowieka,
+  gra stoi (`update_pause`): boty czekają w miejscu, ticków nie ma, serwer budzi się tylko na pakiety i co sekundę
+  na beacon. Skrypt budowania wymaga Pythona 3.11+.
+- **Pomiar** (Linux, 8 miejsc na boty, Wielki las 64×64, CTF): bez graczy 3,3% → 0,1% rdzenia; z jednym graczem
+  3,5% → 1,8%; odchylenie odstępu ticków 1,0 ms → 0,07 ms.
 
 ### 11. Edytor map
 - **Brak ostrzeżenia o niezapisanej mapie:** zamknięcie karty przeglądarki (albo jej odświeżenie) kasuje
@@ -327,6 +328,43 @@ Uwagi techniczne: apteczki i bronie jako przedmioty do podniesienia, stawiane w 
 kratki), z czasem odnowienia po podniesieniu; serwer pilnuje HP i rodzaju broni. Bronie różnią się
 szybkostrzelnością, obrażeniami i zasięgiem kulek; boty powinny umieć szukać apteczek (kolejne BFS – patrz problem 1).
 
+### 5. Wybór drużyny i balansowanie drużyn
+
+Punkty od autora (zapisane wiernie, 18.12.2026):
+
+> * Możliwość wybierania drużyny (włączana i wyłączana na serwerze, połączona ze zbalansowaniem liczebności drużyn.
+> * Możliwość włączania na serwerze automatycznego balansowania drużyn na podstawie skuteczności graczy mierzonej co 5-20 meczy.
+
+**Uwagi techniczne:**
+- Dziś drużynę przydziela serwer: `choose_team()` w `server.py` daje nowego gracza do mniej licznej drużyny
+  (przy remisie losowo), a `remove_bot()` przy wejściu człowieka usuwa bota z liczniejszej drużyny. Gracz nie ma
+  wpływu na drużynę i drużyny nie są tasowane między rundami.
+- **Wybór drużyny:** nowa opcja serwera (okno, `serwer.json`, opcja w konsoli), domyślnie wyłączona. Po wejściu
+  na serwer w trybie drużynowym gracz widzi okienko „Brązowe / Polarne / Losowo” (Losowo = dzisiejsze
+  `choose_team()`), a w trakcie gry może zmienić drużynę z menu Esc. Zmiana drużyny = śmierć bez punktu karnego
+  i odrodzenie w bazie nowej drużyny; flaga niesiona przez gracza wraca na ziemię.
+- **Połączenie z liczebnością:** serwer nie pozwala wybrać drużyny, która miałaby więcej niż 1 gracza przewagi
+  (przycisk wyszarzony z podpowiedzią). Boty liczą się jako „miejsca”: zamiast odmawiać człowiekowi, serwer
+  przenosi albo usuwa bota z liczniejszej drużyny (rozszerzenie `remove_bot()` / `sync_bots()`). Gdy ktoś
+  wyjdzie i różnica urośnie do 2+, serwer najpierw przenosi bota, a człowieka dopiero na początku następnej rundy
+  (z napisem, kto i dlaczego zmienia drużynę).
+- **Balansowanie wg skuteczności:** osobna opcja serwera (np. „Wyrównuj drużyny co N meczów”, N = 5–20),
+  wyłączona domyślnie; gdy jest włączona, ręczny wybór drużyny jest zablokowany (albo działa tylko do najbliższego
+  tasowania – do decyzji).
+  - Miara skuteczności liczona przez serwer dla każdego gracza z ostatnich N meczów, np. średnia z: fragów na minutę,
+    stosunku fragi/zgony i punktów za flagi (w przyszłości bomba). Trzeba ją wygładzać (minimum rozegranych minut,
+    gracze z małą liczbą meczów dostają średnią serwera), żeby jeden mecz nie przestawiał wszystkiego.
+  - Co N meczów (po głosowaniu, przed startem rundy) serwer dzieli graczy na dwie drużyny o możliwie równej sumie
+    skuteczności przy równej liczebności – dla ≤16 graczy wystarczy proste przypisanie „najlepszy do słabszej
+    drużyny” z poprawką przez zamiany par. Ograniczyć liczbę przenoszonych graczy, żeby dzieci nie miały wrażenia
+    ciągłego tasowania. Boty mają stałą „skuteczność” zależną od poziomu trudności (jeśli powstanie).
+  - Gracza rozpoznaje się po nicku (jak blokady), więc statystyki w pliku obok `serwer.json`
+    (np. `statystyki.json`, ostatnie 20 meczów na nick); po restarcie serwera nie znikają. Zmiana nicku = nowy gracz.
+- Klient: okienko wyboru drużyny, pozycja w menu Esc, komunikat o przeniesieniu do innej drużyny. Zmienia się
+  protokół (prośba o drużynę, informacja o opcjach serwera) – podnieść `PROTOCOL_VERSION`.
+- Ma sens razem z planem 1 (walka drużynowa na wyniszczenie, bomba) – warto, żeby nowe tryby od razu korzystały
+  ze wspólnego przydziału drużyn (np. w klasie trybu z planu 1).
+
 ---
 
 **Kolejność prac (po decyzji z 16.12.2026 i przeglądzie z 17.12.2026):**
@@ -335,4 +373,5 @@ szybkostrzelnością, obrażeniami i zasięgiem kulek; boty powinny umieć szuka
 3. Plan 1 – nowe tryby (bomba, walka drużynowa na wyniszczenie) i lista map według trybu.
 4. ✅ Plan 3 (głosowanie) – zrobione w 0.0.4.4. Plan 4 (apteczki i bronie) oraz pozostałe sprawy 🟢 – na bieżąco,
    przy okazji wersji, które dotykają tych samych plików.
+   Plan 5 (wybór i balansowanie drużyn) – razem z planem 1 albo zaraz po nim, bo dotyczy tych samych trybów drużynowych.
 5. Na końcu (najdalsze plany): plan 2 – serwer konsolowy i gra przez internet razem z problemami 13–16.

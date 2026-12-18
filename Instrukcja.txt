@@ -45,6 +45,7 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    d) BOTY (misie sterowane przez komputer): od 0 do 16.
       Przykład: 6 -> w grze zawsze będzie 6 misiów.
       Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
+      Gdy nikt nie gra, boty stoją i czekają - komputer odpoczywa.
    e) POZIOM BOTÓW: od 1 do 100 - tyle strzałów na 100 bot trafia.
       10 = łatwo wygrać, 30 = średnio, 70 = trudno,
       100 = bot trafia zawsze.
