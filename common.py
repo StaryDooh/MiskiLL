@@ -9,6 +9,7 @@ ruch i kolizje identycznie.
 """
 import base64
 import hashlib
+import random
 import json
 import math
 import time
@@ -33,13 +34,62 @@ TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła 
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
-PROTOCOL_VERSION = 8          # 0.0.4.4: koniec rundy w „każdy na każdego” i głosowanie (7 = 0.0.3.1–0.0.4.3)
-GAME_VERSION = "0.0.4.14"
+PROTOCOL_VERSION = 14         # 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
+GAME_VERSION = "0.0.6.12"
+TEST_BUILD = True             # wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
 MAX_HP = 100
-DAMAGE = 34                # 3 trafienia = koniec misia
+DAMAGE = 7                 # 15 trafień = koniec misia (7 × 15 = 105; 0.0.5.0: było 34, czyli 3 trafienia)
 FIRE_COOLDOWN = 0.30       # sekundy między strzałami
+
+# --- Bronie (plan 4, od 0.0.6.0) ----------------------------------------
+# 1 = pistolecik (każdy miś ma go zawsze), 2 = strzelba na kulki (trzeba ją znaleźć na mapie).
+WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER = 1, 2, 3, 4, 5, 6
+WEAPONS = (WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER)   # klawisze 1–6
+WEAPON_NAMES = {WEAPON_PISTOL: "Psikacz", WEAPON_SHOTGUN: "Pompka", WEAPON_RIFLE: "Szturmak",
+                WEAPON_SMG: "Polewaczka", WEAPON_BAZOOKA: "Bazia", WEAPON_SNIPER: "Sniperka"}   # nazwy od autora
+SHOTGUN_CHAR = "G"         # kratka mapy: podłoga, na której leży strzelba
+RIFLE_CHAR = "K"           # kratka mapy: podłoga, na której leży karabin szturmowy (0.0.6.4)
+RIFLE_COOLDOWN = 0.1       # szturmak: seria – 10 strzałów na sekundę, dopóki trzymasz przycisk
+RIFLE_BURST = 9            # 0.0.6.5: najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
+RIFLE_DAMAGE = 10          # HP za jedno trafienie (0.0.6.6: było 6) – 10 trafień = miś; jedna pełna seria (9) zabiera 90 HP
+RIFLE_SPREAD = 0.022       # losowe odchylenie każdej kulki serii (radiany, ~1,3°): z daleka seria się rozsiewa
+SMG_CHAR = "U"             # kratka mapy: podłoga, na której leży polewaczka (uzi, 0.0.6.7)
+SMG_COOLDOWN = 0.05        # polewaczka: 20 kulek na sekundę – małe różowe kulki lecą jedna za drugą
+SMG_BURST = 20             # najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
+SMG_DAMAGE = 5             # HP za jedną kulkę: cała seria (20) = 100 HP, jeśli wszystko trafi
+SMG_SPREAD = 0.03          # losowe odchylenie kulki (radiany, ~1,7°) – trochę większe niż w szturmaku
+BAZOOKA_CHAR = "Z"         # kratka mapy: podłoga, na której leży bazia (bazooka, 0.0.6.7)
+BAZOOKA_RELOAD = 3.0       # bazia: jeden strzał co 3 sekundy
+BAZOOKA_SPEED = 14.0       # wielka kula leci wolno (kratki na sekundę; kulki innych broni – 38)
+BAZOOKA_RADIUS = 0.1       # promień kuli (wielkość wylotu grubej rury)
+BAZOOKA_DAMAGE = 300       # trafienie prosto w misia: 300 HP (0.0.6.8, było 200; każdy miś odpada)
+BAZOOKA_FRAGMENTS = 8      # po uderzeniu kula pęka na tyle odłamków...
+BAZOOKA_FRAG_DAMAGE = BAZOOKA_DAMAGE // BAZOOKA_FRAGMENTS   # ...każdy zabiera 300 / 8 = 37 HP (reszta z dzielenia przepada)
+BAZOOKA_FRAG_RANGE = 5.0   # odłamki lecą najwyżej tyle kratek
+BAZOOKA_RANGE = 40.0       # dalej kula pęka sama (w powietrzu)
+SNIPER_CHAR = "N"          # kratka mapy: podłoga, na której leży sniperka (karabin snajperski, 0.0.6.10)
+SNIPER_RELOAD = 1.0        # sniperka: po każdym strzale samo przeładowanie 1 s (bez lunety)
+SNIPER_DAMAGE = 1000       # celny strzał = miś od razu odpada
+SNIPER_RANGE = 100.0       # kulka sniperki leci przez całą mapę
+SNIPER_HIP_SPREAD = 0.035  # strzał bez lunety: losowe odchylenie (radiany, ~2°); z lunetą – dokładnie w krzyż
+SHOTGUN_RELOAD = 1.0       # sekundy przeładowania; strzelba nie strzela seriami (każdy strzał = nowe kliknięcie)
+SHOTGUN_PELLETS = 10       # tyle kulek śrutu leci w jednym strzale
+SHOTGUN_PELLET_DAMAGE = 10 # z bliska każda kulka zabiera 10 HP: wszystkie 10 = cały miś (100 HP)
+SHOTGUN_FULL_RANGE = 3.0   # do tej odległości (kratki) kulka ma pełną siłę
+SHOTGUN_FALLOFF_END = 12.0 # stąd kulka zabiera już tylko SHOTGUN_MIN_DAMAGE
+SHOTGUN_MIN_DAMAGE = 1
+SHOTGUN_RANGE = 18.0       # dalej kulki śrutu nie dolatują
+SHOTGUN_SPREAD = 0.0975    # rozrzut (radiany, promień stożka ~5,6°; 0.0.6.2: +30%, było 0.075): kulki rozchodzą się z odległością
+ITEM_RESPAWN = 30.0        # po tylu sekundach podniesiona broń znowu leży na swojej kratce (0.0.6.9: było 15)
+# Amunicja (0.0.6.9): psikacz strzela bez końca; inne bronie mają zapas pocisków (kulek). Podniesienie broni z kratki
+# daje AMMO_PICKUP, a gdy miś już ją ma – dokłada tyle samo (najwyżej do AMMO_MAX). Pusta broń znika z łapy.
+AMMO_PICKUP = {WEAPON_SHOTGUN: 6, WEAPON_RIFLE: 5 * RIFLE_BURST, WEAPON_SMG: 5 * SMG_BURST, WEAPON_BAZOOKA: 6,
+               WEAPON_SNIPER: 6}
+AMMO_MAX = {w: 2 * n for w, n in AMMO_PICKUP.items()}   # najwięcej w zapasie: dwa razy tyle, ile daje broń z podłogi
+DROP_LIFE = 30.0           # tyle sekund leży na ziemi broń po zabitym misiu (z jego pociskami)
+ITEM_TOUCH = 0.7           # z jakiej odległości miś podnosi broń z podłogi
 RESPAWN_TIME = 6.0         # sekundy po śmierci (0.0.1.1: było 2,5)
 MOVE_SPEED = 4.5           # kratki na sekundę (0.0.0.4: szybciej, było 3.6)
 PLAYER_RADIUS = 0.22       # promień kolizji ze ścianą
@@ -74,6 +124,8 @@ MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_DM: "Każdy na każdego"}
 # Znaki: '#' ściana z cegły, 'W' ściana z drewna, 'M' ściana z miodem,
 # '.' podłoga, 'S' wspólny punkt odrodzenia, 'b' / 'p' odrodzenie misiów
 # brunatnych / polarnych, 'B' / 'P' baza z flagą brunatnych / polarnych.
+# 'G' = podłoga, na której leży strzelba do podniesienia (od 0.0.6.0, format mapy 3);
+# 'K' – szturmak (0.0.6.4), 'U' – polewaczka, 'Z' – bazia (0.0.6.7), 'N' – sniperka (0.0.6.10).
 # Na piętrze 1 jest jeszcze '-' = pusto (nie ma tu stropu: widać parter, można spaść,
 # tędy wchodzą schody z parteru).
 # Poziom podłogi 0–6 (cyfra): każdy poziom to LEVEL_HEIGHT w górę. Kratki
@@ -82,7 +134,10 @@ MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_DM: "Każdy na każdego"}
 # Mapy z edytora leżą w folderze "mapy" jako pliki .json (patrz mapa.py).
 WALL_CHARS = "#WM"
 EMPTY_CHAR = "-"           # tylko na piętrze: brak stropu (dziura, otwór na schody)
-TILE_CHARS = "#WM.Sbp" + "BP"
+ITEM_CHARS = SHOTGUN_CHAR + RIFLE_CHAR + SMG_CHAR + BAZOOKA_CHAR + SNIPER_CHAR  # kratki z bronią do podniesienia (później też apteczki)
+ITEM_WEAPONS = {SHOTGUN_CHAR: WEAPON_SHOTGUN, RIFLE_CHAR: WEAPON_RIFLE, SMG_CHAR: WEAPON_SMG,
+                BAZOOKA_CHAR: WEAPON_BAZOOKA, SNIPER_CHAR: WEAPON_SNIPER}    # która broń leży na kratce o danym znaku
+TILE_CHARS = "#WM.Sbp" + "BP" + ITEM_CHARS
 FLOOR_CHARS = "tcd"         # rodzaje podłogi: t = trawa, c = beton, d = deski
 UPPER_FLOOR_CHARS = "cd"    # na piętrze nie ma trawy (domyślnie deski)
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
@@ -93,7 +148,8 @@ STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 
 SLAB = 0.2                 # grubość stropu (podłogi piętra)
 MAX_STORIES = 3            # parter, piętro 1 i piętro 2
 MAP_FORMAT = "miski-ll-mapa"
-MAP_VERSION = 2            # 2 = lista pięter ("stories") i tryby gry ("modes"); 1 = sam parter
+MAP_VERSION = 3            # 3 = mapa z bronią na podłodze ('G'); 2 = lista pięter ("stories") i tryby gry ("modes");
+                           # 1 = sam parter. Mapa bez broni zapisuje się dalej jako 2 (starsze gry ją wczytają).
 MAP_MODES = (MODE_DM, MODE_CTF)   # tryby, które mapa może mieć zaznaczone (każdy na każdego – zawsze)
 HEADROOM = BEAR_HEIGHT + 0.05     # tyle miejsca nad podłogą potrzebuje miś, żeby tam stanąć
 # Na mapie z piętrem ściana (parteru albo piętra 1), nad którą nie ma wyższego piętra, kończy się murkiem
@@ -189,6 +245,9 @@ class GameMap:
             found = self.cells(ch)
             if found:
                 self.flag_bases[team] = found[0]
+        # przedmioty do podniesienia (na razie tylko strzelby): [(x, y, z, znak)] w stałej kolejności –
+        # serwer wysyła w stanie gry, które z nich leżą (lista 0/1 w tej samej kolejności)
+        self.items = [(x, y, z, ch) for ch in ITEM_CHARS for x, y, z in self.cells(ch)]
         if modes is None:                       # stara mapa (wersja 1): tryby wg tego, co na niej jest
             modes = [MODE_DM] + ([MODE_CTF] if len(self.flag_bases) == 2 else [])
         self.modes = [m for m in MAP_MODES if m == MODE_DM or m in modes]
@@ -582,7 +641,8 @@ class GameMap:
         stories = [{"tiles": st.tiles,
                     "heights": ["".join(str(v) for v in row) for row in st.levels],
                     "floors": ["".join(row) for row in st.floors]} for st in self.stories]
-        return {"format": MAP_FORMAT, "version": MAP_VERSION, "name": self.name, "author": self.author,
+        version = MAP_VERSION if self.items else 2    # bez broni – format 2, jak dotąd (ten sam skrót mapy)
+        return {"format": MAP_FORMAT, "version": version, "name": self.name, "author": self.author,
                 "width": self.width, "height": self.height, "modes": list(self.modes), "stories": stories}
 
     @classmethod
@@ -591,6 +651,7 @@ class GameMap:
 
         Wersja 1 (do 0.0.2.7): siatki "tiles"/"heights"/"floors" na wierzchu – sam parter.
         Wersja 2 (od 0.0.3.0): "stories" – lista pięter (parter, piętro 1) i "modes" – tryby gry.
+        Wersja 3 (od 0.0.6.0): jak 2, ale na kratkach może leżeć broń ('G' – strzelba).
         Mapy z wersji nowszej niż ta gra są odrzucane z czytelnym komunikatem, zamiast wczytać je po cichu źle."""
         if not isinstance(data, dict):
             raise ValueError("to nie jest plik mapy")
@@ -675,6 +736,32 @@ def ray_circle_distance(ox, oy, angle, cx, cy, radius):
     if closest_sq > radius * radius:
         return None
     return t - math.sqrt(radius * radius - closest_sq)
+
+
+def pellet_offsets(seed, count=SHOTGUN_PELLETS, spread=SHOTGUN_SPREAD):
+    """Kierunki kulek śrutu jednego strzału: [(odchylenie kąta, odchylenie pochylenia)] w radianach.
+
+    Liczone z numeru strzału (seed), więc serwer i każdy klient dostają te same kierunki, a w stanie
+    gry wystarczy wysłać sam numer i odległości. Pierwsza kulka leci prosto, reszta równo po kole
+    (z odrobiną losowości), więc z bliska trafiają wszystkie, a z daleka coraz mniej."""
+    rng = random.Random(int(seed))
+    out = [(0.0, 0.0)]
+    rest = count - 1
+    for i in range(rest):
+        ang = 2 * math.pi * (i + rng.uniform(-0.3, 0.3)) / max(rest, 1)
+        r = spread * math.sqrt(rng.uniform(0.15, 1.0))
+        out.append((r * math.cos(ang), r * math.sin(ang)))
+    return out[:count]
+
+
+def pellet_damage(dist):
+    """Obrażenia jednej kulki śrutu na danej odległości: pełne z bliska, potem mocno spadają."""
+    if dist <= SHOTGUN_FULL_RANGE:
+        return SHOTGUN_PELLET_DAMAGE
+    if dist >= SHOTGUN_FALLOFF_END:
+        return SHOTGUN_MIN_DAMAGE
+    k = (dist - SHOTGUN_FULL_RANGE) / (SHOTGUN_FALLOFF_END - SHOTGUN_FULL_RANGE)
+    return max(SHOTGUN_MIN_DAMAGE, int(round(SHOTGUN_PELLET_DAMAGE - k * (SHOTGUN_PELLET_DAMAGE - SHOTGUN_MIN_DAMAGE))))
 
 
 # --- Mapa przez sieć: skrót, kawałki, pobieranie ------------------------

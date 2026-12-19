@@ -28,7 +28,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import GAME_VERSION, MODE_CTF, MODE_DM, TEAM_NAMES
+from common import GAME_VERSION, MODE_CTF, MODE_DM, TEAM_NAMES, TEST_BUILD
 import mapa
 import server
 
@@ -57,7 +57,7 @@ class ServerWindow(ctk.CTk):
         self.ban_window = None
         self.ip_window = None
 
-        self.title(f"{WINDOW_TITLE} {GAME_VERSION}")
+        self.title(f"{WINDOW_TITLE} {GAME_VERSION}" + (" – WERSJA TESTOWA" if TEST_BUILD else ""))
         self.geometry("1000x640")
         self.minsize(860, 520)
         icon = os.path.join(base_dir(), "miski.ico")

@@ -138,7 +138,12 @@ void main() {
 """, geometry="", default_input={"tile_size": 1.0, "aging": 1.0, "moss_at": 0.29})
 
 BALL_SPEED = 38.0          # jednostki mapy na sekundę
-BALL_SIZE = 0.16
+BALL_SIZE = 0.08           # 0.0.5.0: kulki o połowę mniejsze (było 0.16)
+RIFLE_BALL_SIZE = 0.06     # 0.0.6.4: kulki karabinu szturmowego (serie – trochę mniejsze)
+PELLET_SIZE = 0.045        # 0.0.6.0: kulki śrutu ze strzelby – jeszcze mniejsze
+SMG_BALL_SIZE = 0.045      # 0.0.6.7: małe jaskrawo-różowe kulki polewaczki
+BAZOOKA_BALL_SIZE = 0.2    # 0.0.6.7: wielka kula bazi (wielkości wylotu grubej rury)
+FRAGMENT_SIZE = 0.07       # odłamki kuli bazi
 PIECES = 9                 # na ile kawałków rozpada się kulka
 PIECE_LIFE = 0.75          # sekundy życia kawałka
 PIECE_GRAVITY = 14.0
@@ -169,9 +174,10 @@ def _shade(rgb, k):
 
 
 class _Ball:
-    __slots__ = ("entity", "start", "direction", "length", "travelled", "rgb", "burst", "tag")
+    __slots__ = ("entity", "start", "direction", "length", "travelled", "rgb", "burst", "tag", "size", "pieces", "speed")
 
-    def __init__(self, start, end, rgb, burst, tag=None):
+    def __init__(self, start, end, rgb, burst, tag=None, size=BALL_SIZE, pieces=PIECES, speed=BALL_SPEED):
+        self.size, self.pieces, self.speed = size, pieces, speed
         self.tag = tag
         self.start = start
         delta = end - start
@@ -180,7 +186,7 @@ class _Ball:
         self.travelled = 0.0
         self.rgb = rgb
         self.burst = burst
-        self.entity = Entity(model="sphere", color=color.rgb32(*rgb), scale=BALL_SIZE,
+        self.entity = Entity(model="sphere", color=color.rgb32(*rgb), scale=size,
                              position=start, shader=KOLOR_SHADER)
         # jasny "połysk", żeby kulka wyglądała na okrągłą także bez cieniowania
         Entity(parent=self.entity, model="sphere", color=_shade(rgb, 1.3), scale=0.45,
@@ -212,27 +218,49 @@ class ShotEffects:
         # floor_height(x_mapy, y_mapy, wysokość) -> podłoga pod tym punktem; kawałki odbijają się od niej
         self.floor_height = floor_height
 
-    def shoot(self, start, end, burst=True, rgb=None, tag=None):
+    def shoot(self, start, end, burst=True, rgb=None, tag=None, size=BALL_SIZE, pieces=PIECES, speed=BALL_SPEED):
         """Nowa kulka od start do end (Vec3 w świecie Ursiny). burst – czy na końcu się rozpada,
-        tag – dowolna informacja przekazywana do on_burst."""
-        self.balls.append(_Ball(Vec3(start), Vec3(end), rgb or vivid_color(), burst, tag))
+        tag – dowolna informacja przekazywana do on_burst; size – średnica kulki, pieces – na ile kawałków się rozpada,
+        speed – prędkość (kula bazi leci wolno). Zwraca kulkę (do remove)."""
+        ball = _Ball(Vec3(start), Vec3(end), rgb or vivid_color(), burst, tag, size, pieces, speed)
+        self.balls.append(ball)
+        return ball
 
-    def explode(self, position, rgb, back):
+    def remove(self, ball):
+        """Kulka znika w locie (np. kula bazi pękła na misiu wcześniej, niż doleciała do ściany).
+        Zwraca jej obecną pozycję albo None, gdy już jej nie ma."""
+        if ball not in self.balls:
+            return None
+        pos = Vec3(ball.entity.position)
+        destroy(ball.entity)
+        self.balls.remove(ball)
+        return pos
+
+    def blast(self, position, rgb, count=44, size=BAZOOKA_BALL_SIZE):
+        """Wybuch kuli bazi: dużo kolorowych kawałków na wszystkie strony (głównie w górę)."""
+        room = MAX_PIECES - len(self.pieces)
+        for _ in range(min(count, room)):
+            direction = Vec3(random.uniform(-1, 1), random.uniform(-0.2, 1.3), random.uniform(-1, 1))
+            velocity = direction * random.uniform(2.5, 6.0)
+            piece_rgb = rgb if random.random() < 0.6 else vivid_color()
+            self.pieces.append(_Piece(Vec3(position), velocity, piece_rgb, size * random.uniform(0.35, 0.7)))
+
+    def explode(self, position, rgb, back, count=PIECES, ball_size=BALL_SIZE):
         """Rozpad kulki: kawałki lecą głównie w stronę, z której przyleciała (odbicie)."""
         room = MAX_PIECES - len(self.pieces)
-        for _ in range(min(PIECES, room)):
+        for _ in range(min(count, room)):
             spread = Vec3(random.uniform(-1, 1), random.uniform(-0.3, 1.2), random.uniform(-1, 1))
             velocity = (back * random.uniform(1.0, 3.0) + spread * random.uniform(1.5, 3.5))
-            size = BALL_SIZE * random.uniform(0.35, 0.6)
+            size = ball_size * random.uniform(0.35, 0.6)
             self.pieces.append(_Piece(position + back * 0.05, velocity, rgb, size))
 
     def update(self, dt):
         for ball in list(self.balls):
-            ball.travelled += BALL_SPEED * dt
+            ball.travelled += ball.speed * dt
             if ball.travelled >= ball.length:
                 end = ball.start + ball.direction * ball.length
                 if ball.burst:
-                    self.explode(end, ball.rgb, -ball.direction)
+                    self.explode(end, ball.rgb, -ball.direction, ball.pieces, ball.size)
                     if self.on_burst:
                         self.on_burst(end, ball.tag)
                 destroy(ball.entity)

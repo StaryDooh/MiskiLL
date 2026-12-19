@@ -18,8 +18,9 @@ misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 traf
 import math
 import random
 
-from common import (BEAR_HEIGHT, EYE_HEIGHT, FIRE_COOLDOWN, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEED, STORY_HEIGHT,
-                    keep_apart)
+from common import (BEAR_HEIGHT, EYE_HEIGHT, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEED, STORY_HEIGHT, WEAPON_PISTOL,
+                    RIFLE_BURST, RIFLE_COOLDOWN, WEAPON_RIFLE, WEAPON_SHOTGUN, keep_apart,
+                    BAZOOKA_RELOAD, SMG_BURST, SMG_COOLDOWN, WEAPON_BAZOOKA, WEAPON_SMG, SNIPER_RELOAD, WEAPON_SNIPER)
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
              "Gawron", "Bury", "Śnieżek", "Kłapouch"]
@@ -29,7 +30,13 @@ REACTION_TIME = 0.35       # ile sekund bot musi widzieć cel, zanim strzeli
 AIM_WOBBLE = 0.06          # bujanie się celownika bota (tylko wygląd, o trafieniu decyduje poziom)
 DEFAULT_LEVEL = 30         # domyślna celność botów w procentach
 LEVEL_MIN, LEVEL_MAX = 1, 100
+RIFLE_PAUSE = (0.35, 0.8)  # przerwa bota między seriami ze szturmaka
 FIRE_DELAY = (0.45, 0.85)  # przerwa między strzałami bota (wolniej niż człowiek)
+SMG_PAUSE = (0.3, 0.7)     # przerwa bota między seriami z polewaczki
+BAZOOKA_BOT_RANGE = (2.5, 14.0)   # z bazi bot strzela tylko z takiej odległości (z bliska – odłamki, z daleka – pudło)
+SNIPER_BOT_RANGE = 6.0     # ze sniperki bot strzela do celów dalszych niż tyle kratek
+SNIPER_AIM_TIME = 0.9      # ...i dopiero gdy celuje w ten sam cel tyle sekund (jak człowiek z lunetą)
+SHOTGUN_BOT_RANGE = 7.0    # do tej odległości bot ze strzelbą strzela z niej (dalej – z pistoleciku)
 REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę (też gdy wyszło, że do celu nie dojdzie)
 # tryb każdy na każdego: walka w ruchu
 FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
@@ -238,10 +245,28 @@ class BotBrain:
                 self.target_id, self.seen_since = target.id, now
             me.a = ang + random.uniform(-AIM_WOBBLE, AIM_WOBBLE)
             me.p = pitch + random.uniform(-AIM_WOBBLE, AIM_WOBBLE) * 0.5
-            if now - self.seen_since >= REACTION_TIME and now >= self.next_shot \
-                    and now - me.last_shot >= FIRE_COOLDOWN:
-                me.last_shot = now
-                self.next_shot = now + random.uniform(*FIRE_DELAY)
+            # strzelba (jeśli bot ją podniósł) z bliska, z daleka pistolecik – śrut daleko prawie nie boli
+            me.weapon = pick_weapon(me, seen[0], now)
+            me.zoom = me.weapon == WEAPON_SNIPER
+            ready = REACTION_TIME if me.weapon != WEAPON_SNIPER else max(REACTION_TIME, SNIPER_AIM_TIME)
+            if now - self.seen_since >= ready and now >= self.next_shot and server.can_fire(me, now):
+                if me.weapon == WEAPON_SMG:
+                    self.burst = getattr(self, "burst", 0) + 1
+                    if self.burst >= random.randint(8, SMG_BURST):
+                        self.burst = 0
+                        self.next_shot = now + random.uniform(*SMG_PAUSE)
+                    else:
+                        self.next_shot = now + SMG_COOLDOWN
+                elif me.weapon == WEAPON_RIFLE:
+                    # szturmak: serie najwyżej RIFLE_BURST kulek, potem krótka przerwa (jak człowiek – nowe kliknięcie)
+                    self.burst = getattr(self, "burst", 0) + 1
+                    if self.burst >= random.randint(4, RIFLE_BURST):
+                        self.burst = 0
+                        self.next_shot = now + random.uniform(*RIFLE_PAUSE)
+                    else:
+                        self.next_shot = now + RIFLE_COOLDOWN
+                else:
+                    self.next_shot = now + random.uniform(*FIRE_DELAY)
                 level = getattr(server, "bot_level", DEFAULT_LEVEL)
                 me.a, me.p = aim(ang, pitch, seen[0], random.random() * 100 < level)
                 server.fire(me)
@@ -249,3 +274,20 @@ class BotBrain:
             self.target_id = None
             if move_ang is not None:
                 me.a = move_ang
+
+
+def pick_weapon(me, dist, now):
+    """Broń bota na cel w odległości dist: bazia ze średniej odległości (gdy naładowana), pompka z bliska,
+    potem polewaczka, szturmak, a gdy nic nie podniósł – psikacz."""
+    lo, hi = BAZOOKA_BOT_RANGE
+    if me.owns(WEAPON_BAZOOKA) and lo <= dist <= hi and now - me.last_fire.get(WEAPON_BAZOOKA, -10.0) >= BAZOOKA_RELOAD:
+        return WEAPON_BAZOOKA
+    if me.owns(WEAPON_SNIPER) and dist >= SNIPER_BOT_RANGE and \
+            now - me.last_fire.get(WEAPON_SNIPER, -10.0) >= SNIPER_RELOAD:
+        return WEAPON_SNIPER
+    if me.owns(WEAPON_SHOTGUN) and dist <= SHOTGUN_BOT_RANGE:
+        return WEAPON_SHOTGUN
+    for weapon in (WEAPON_SMG, WEAPON_RIFLE):
+        if me.owns(weapon):
+            return weapon
+    return WEAPON_PISTOL

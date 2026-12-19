@@ -46,9 +46,14 @@ from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_l
 from common import (
     BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, DAMAGE, DISCOVERY_PORT, EYE_HEIGHT, FIRE_COOLDOWN,
     FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
-    MAP_REQUEST_PARTS, MODE_CTF, MODE_DM, MODE_NAMES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
+    TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MODE_CTF, MODE_DM, MODE_NAMES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
     FRAG_LIMIT, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
-    MapPackage, clock, decode, encode, map_bytes, map_hash, ray_circle_distance,
+    ITEM_RESPAWN, ITEM_TOUCH, ITEM_WEAPONS, AMMO_PICKUP, AMMO_MAX, DROP_LIFE, RIFLE_COOLDOWN, RIFLE_DAMAGE, RIFLE_SPREAD, SHOTGUN_RANGE,
+    SHOTGUN_RELOAD, WEAPON_PISTOL, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_BAZOOKA,
+    SMG_COOLDOWN, SMG_DAMAGE, SMG_SPREAD, BAZOOKA_RELOAD, BAZOOKA_SPEED, BAZOOKA_RADIUS, BAZOOKA_DAMAGE,
+    BAZOOKA_FRAGMENTS, BAZOOKA_FRAG_DAMAGE, BAZOOKA_FRAG_RANGE, BAZOOKA_RANGE,
+    WEAPON_SNIPER, SNIPER_RELOAD, SNIPER_DAMAGE, SNIPER_RANGE, SNIPER_HIP_SPREAD, MapPackage, clock, decode, encode, map_bytes, map_hash, pellet_damage, pellet_offsets,
+    ray_circle_distance,
 )
 import mapa
 import settings
@@ -303,6 +308,12 @@ class Player:
         self.captures = 0          # przechwycone flagi
         self.last_seen = clock()
         self.last_shot = 0.0
+        self.weapon = WEAPON_PISTOL   # broń w łapie: 1 psikacz, 2 pompka, 3 szturmak, 4 polewaczka, 5 bazia
+        self.owned = set()            # bronie podniesione z podłogi (psikacz jest zawsze); giną razem z misiem
+        self.ammo = {}                # broń -> ile pocisków (kulek) zostało; pusta broń znika (0.0.6.9)
+        self.zoom = False             # patrzy przez lunetę sniperki (z "input"; boty – gdy celują ze sniperki)
+        self.last_fire = {}           # broń -> kiedy ostatnio z niej strzelił (przeładowanie / szybkostrzelność)
+        self.smg_ready = 0.0          # polewaczka: od kiedy może strzelić znowu (z zapasem na nierówne pakiety)
         self.shot_seq = None       # licznik strzałów od klienta (odporny na zgubione pakiety); None = nieznany
         self.last_move = clock()
         self.behind_since = None    # od kiedy serwer nie nadąża za pozycją klienta
@@ -319,13 +330,62 @@ class Player:
             "z": round(self.z, 3), "p": round(self.p, 3), "hp": self.hp, "al": self.alive,
             "sp": self.spawn_id, "s": self.score, "d": self.deaths, "c": self.captures,
             "b": 1 if self.is_bot else 0,
+            "w": self.weapon, "ow": sorted(self.owned), "am": [self.ammo.get(w, 0) for w in sorted(self.owned)],
             # ile sekund do odrodzenia (tylko gdy miś nie żyje) – klient rysuje z tego pasek
             "rs": 0.0 if self.alive else round(max(0.0, self.respawn_at - clock()), 2),
         }
 
+    def owns(self, weapon):
+        return weapon == WEAPON_PISTOL or weapon in self.owned
+
+    def give(self, weapon, count):
+        """Dokłada pociski (najwyżej do AMMO_MAX); zwraca, ile naprawdę dołożył (0 = zapas pełny)."""
+        have = self.ammo.get(weapon, 0) if weapon in self.owned else 0
+        added = max(0, min(count, AMMO_MAX[weapon] - have))
+        if added:
+            self.owned.add(weapon)
+            self.ammo[weapon] = have + added
+        return added
+
+    def spend(self, weapon):
+        """Jeden strzał (kulka) z broni; pusta broń znika, a w łapie zostaje psikacz."""
+        if weapon == WEAPON_PISTOL:
+            return
+        self.ammo[weapon] = self.ammo.get(weapon, 0) - 1
+        if self.ammo[weapon] <= 0:
+            self.ammo.pop(weapon, None)
+            self.owned.discard(weapon)
+            if self.weapon == weapon:
+                self.weapon = WEAPON_PISTOL
+
+    def lose_weapons(self):
+        self.weapon, self.owned, self.ammo = WEAPON_PISTOL, set(), {}
+
     @property
     def is_bot(self):
         return self.brain is not None
+
+
+class Rocket:
+    """Kula bazi w locie: start (x, y, wysokość oczu), kierunek, odległość do ściany, przebyta droga (w poziomie)."""
+
+    def __init__(self, rid, owner, x, y, h, a, pitch, wall, t0):
+        self.id, self.owner = rid, owner
+        self.x, self.y, self.h, self.a, self.pitch = x, y, h, a, pitch
+        self.wall, self.t0, self.d = wall, t0, 0.0
+        self.speed_h = BAZOOKA_SPEED * math.cos(pitch)         # prędkość w poziomie (odległości liczymy w poziomie)
+        self.slope = math.tan(pitch)
+
+    def point(self, d):
+        return self.x + math.cos(self.a) * d, self.y + math.sin(self.a) * d, self.h + self.slope * d
+
+
+class Drop:
+    """Broń po zabitym misiu: leży do until, podnieść ją można od ready (żeby nie wróciła od razu do zabitego)."""
+
+    def __init__(self, did, x, y, z, weapon, ammo, until, ready):
+        self.id, self.x, self.y, self.z = did, x, y, z
+        self.weapon, self.ammo, self.until, self.ready = weapon, ammo, until, ready
 
 
 class Flag:
@@ -536,6 +596,12 @@ class GameServer:
         self.next_id = 1
         self.events = []           # [(czas, tekst)] – feed zdarzeń
         self.shots = []            # [(czas, dict)] – smugi strzałów do narysowania przez klientów
+        self.shot_counter = 0      # numer strzału strzelby: z niego klienci liczą kierunki kulek śrutu
+        self.items_back = [0.0] * len(game_map.items)   # kiedy przedmiot znowu leży (0 = leży teraz)
+        self.rockets = []          # lecące kule bazi (Rocket)
+        self.drops = []            # broń po zabitych misiach: Drop (leży DROP_LIFE s)
+        self.drop_counter = 0
+        self.rocket_counter = 0
         self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
         self.team_score = [0, 0]
         self.winner = -1           # drużyna, która wygrała rundę (CTF, w trakcie przerwy)
@@ -595,6 +661,7 @@ class GameServer:
         return max(points, key=score)
 
     def respawn(self, p):
+        p.lose_weapons()                                       # nowe życie – tylko psikacz
         p.x, p.y, spawn_z = self.pick_spawn(p)
         p.a = random.uniform(-math.pi, math.pi)
         p.z, p.p = self.map.ground_height(p.x, p.y, spawn_z), 0.0
@@ -857,6 +924,9 @@ class GameServer:
         self.map_package = MapPackage(game_map)
         game_map.nav_graph()
         self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
+        self.items_back = [0.0] * len(game_map.items)
+        self.rockets = []
+        self.drops = []
         for p in self.players.values():
             if p.is_bot:
                 p.brain = BotBrain(p, game_map=game_map)
@@ -871,6 +941,9 @@ class GameServer:
         self.team_score = [0, 0]
         for flag in self.flags.values():
             flag.reset()
+        self.items_back = [0.0] * len(self.map.items)
+        self.rockets = []
+        self.drops = []
         for p in self.players.values():
             p.score = p.deaths = p.captures = 0
             if not p.waiting_map:
@@ -1076,12 +1149,17 @@ class GameServer:
             x, y, a = float(msg["x"]), float(msg["y"]), float(msg["a"])
             z, pitch = float(msg.get("z", 0.0)), float(msg.get("p", 0.0))
             sp, seq = int(msg["sp"]), int(msg["shot"])
+            weapon = int(msg.get("w", WEAPON_PISTOL))
+            zoom = bool(msg.get("zm", 0))
         except (KeyError, TypeError, ValueError):
             return
         if not all(math.isfinite(v) for v in (x, y, a, z, pitch)):
             return
         p.a = a
         p.p = max(-1.4, min(1.4, pitch))
+        if p.owns(weapon):
+            p.weapon = weapon
+        p.zoom = zoom and p.weapon == WEAPON_SNIPER
         if p.alive:
             self.note_activity(p, now)
         if not p.alive or p.shot_seq is None:      # martwy albo pierwsza wiadomość: tylko zapamiętaj licznik
@@ -1097,11 +1175,13 @@ class GameServer:
             p.last_move = now
         # Nowe strzały: różnica liczników (maks. 1 na raz, kontrola szybkostrzelności).
         if seq > p.shot_seq:
+            # polewaczka strzela 20 razy na sekundę, a pakiety przychodzą 30 razy – czasem w jednym są dwa strzały
+            new = min(seq - p.shot_seq, 2 if p.weapon == WEAPON_SMG else 1)
             p.shot_seq = seq
             p.last_active = now                   # strzał to też aktywność
-            if now - p.last_shot >= FIRE_COOLDOWN * 0.9 and not self.round_over:
-                p.last_shot = now
-                self.fire(p)
+            for _ in range(new):
+                if self.can_fire(p, now) and not self.round_over:
+                    self.fire(p)
 
     def follow_client(self, p, x, y, z, now):
         """Przyjmuje pozycję od klienta, ale nie szybciej niż miś może biec.
@@ -1131,8 +1211,44 @@ class GameServer:
                 k = max_step / gap
                 p.x, p.y = self.map.move_with_collision(p.x, p.y, (x - p.x) * k, (y - p.y) * k, p.z)
 
+    @staticmethod
+    def can_fire(p, now):
+        """Czy broń w łapie jest gotowa (psikacz co FIRE_COOLDOWN, pompka i bazia po przeładowaniu...)."""
+        last = p.last_fire.get(p.weapon, -10.0)
+        if p.weapon == WEAPON_SMG:
+            # 20 strzałów na sekundę przy 30 pakietach na sekundę: odstępy między pakietami są nierówne,
+            # więc liczymy średnie tempo (smg_ready rośnie o SMG_COOLDOWN na strzał) z zapasem pół strzału
+            return now >= p.smg_ready - SMG_COOLDOWN * 0.6
+        if p.weapon == WEAPON_BAZOOKA:
+            return now - last >= BAZOOKA_RELOAD * 0.9
+        if p.weapon == WEAPON_SNIPER:
+            return now - last >= SNIPER_RELOAD * 0.9
+        if p.weapon == WEAPON_RIFLE:
+            return now - last >= RIFLE_COOLDOWN * 0.8
+        if p.weapon == WEAPON_SHOTGUN:
+            return now - last >= SHOTGUN_RELOAD * 0.9
+        return now - p.last_shot >= FIRE_COOLDOWN * 0.9
+
+    def trace_bullet(self, shooter, eye, angle, pitch, max_dist, origin=None, skip=None):
+        """Lot jednej kulki: (trafiony miś albo None, odległość w poziomie do trafienia / ściany).
+        origin – (x, y) startu, gdy nie leci od strzelca (odłamki bazi); skip – miś, którego kulka nie rani."""
+        ox, oy = origin if origin is not None else (shooter.x, shooter.y)
+        wall_dist = self.map.trace_shot(ox, oy, eye, angle, pitch, max_dist)
+        slope = math.tan(pitch)
+        best, best_d = None, wall_dist
+        for p in self.players.values():
+            if not self.enemies(shooter, p) or not p.alive or p is skip:
+                continue
+            d = ray_circle_distance(ox, oy, angle, p.x, p.y, HIT_RADIUS)
+            if d is None or d >= best_d:
+                continue
+            h = eye + slope * max(d, 0.0)
+            if p.z <= h <= p.z + BEAR_HEIGHT:
+                best, best_d = p, d
+        return best, best_d
+
     def fire(self, shooter):
-        """Strzał natychmiastowy (hitscan) w 3D.
+        """Strzał natychmiastowy (hitscan) w 3D z broni, którą miś trzyma w łapie.
 
         Odległości liczymy w poziomie (rzut na mapę), a wysokość pocisku na
         danym dystansie to: oczy strzelca + tan(pochylenie) * dystans.
@@ -1140,27 +1256,154 @@ class GameServer:
         """
         if self.round_over:
             return
+        now = clock()
+        weapon = shooter.weapon if shooter.owns(shooter.weapon) else WEAPON_PISTOL
+        if weapon != WEAPON_PISTOL:
+            shooter.last_fire[weapon] = now
+            shooter.spend(weapon)                 # każdy strzał (kulka serii) zużywa pocisk
+        if weapon == WEAPON_SHOTGUN:
+            self.fire_shotgun(shooter)
+            return
+        if weapon == WEAPON_RIFLE:
+            self.fire_spray(shooter, WEAPON_RIFLE, RIFLE_SPREAD, RIFLE_DAMAGE)
+            return
+        if weapon == WEAPON_SMG:
+            shooter.smg_ready = max(shooter.smg_ready, now - SMG_COOLDOWN * 0.6) + SMG_COOLDOWN
+            self.fire_spray(shooter, WEAPON_SMG, SMG_SPREAD, SMG_DAMAGE)
+            return
+        if weapon == WEAPON_BAZOOKA:
+            self.fire_bazooka(shooter, now)
+            return
+        if weapon == WEAPON_SNIPER:
+            # z lunety kulka leci dokładnie w krzyż, bez lunety (z biodra) – z losowym odchyleniem
+            self.fire_spray(shooter, WEAPON_SNIPER, 0.0 if shooter.zoom else SNIPER_HIP_SPREAD, SNIPER_DAMAGE,
+                            SNIPER_RANGE)
+            return
+        shooter.last_shot = now
         eye = shooter.z + EYE_HEIGHT
-        wall_dist = self.map.trace_shot(shooter.x, shooter.y, eye, shooter.a, shooter.p)
-        slope = math.tan(shooter.p)
-        best, best_d = None, wall_dist
-        for p in self.players.values():
-            if not self.enemies(shooter, p) or not p.alive:
-                continue
-            d = ray_circle_distance(shooter.x, shooter.y, shooter.a, p.x, p.y, HIT_RADIUS)
-            if d is None or d >= best_d:
-                continue
-            h = eye + slope * max(d, 0.0)
-            if p.z <= h <= p.z + BEAR_HEIGHT:
-                best, best_d = p, d
-        self.shots.append((clock(), {
+        best, best_d = self.trace_bullet(shooter, eye, shooter.a, shooter.p, MAX_SHOT_RANGE)
+        self.shots.append((now, {
             "o": shooter.id, "x": round(shooter.x, 2), "y": round(shooter.y, 2), "z": round(eye, 2),
             "a": round(shooter.a, 3), "p": round(shooter.p, 3), "d": round(best_d, 2),
             "h": best.id if best else 0,
         }))
-        if best is None:
+        if best is not None:
+            self.hurt(shooter, best, DAMAGE)
+
+    def fire_spray(self, shooter, weapon, spread, damage, max_range=MAX_SHOT_RANGE):
+        """Szturmak i polewaczka: jedna kulka z małym losowym odchyleniem (seria z daleka się rozsiewa)."""
+        now = clock()
+        eye = shooter.z + EYE_HEIGHT
+        a = shooter.a + random.gauss(0.0, spread * 0.6)
+        pitch = max(-1.5, min(1.5, shooter.p + random.gauss(0.0, spread * 0.6)))
+        best, best_d = self.trace_bullet(shooter, eye, a, pitch, max_range)
+        self.shots.append((now, {
+            "o": shooter.id, "x": round(shooter.x, 2), "y": round(shooter.y, 2), "z": round(eye, 2),
+            "a": round(a, 4), "p": round(pitch, 4), "d": round(best_d, 2),
+            "h": best.id if best else 0, "w": weapon,
+        }))
+        if best is not None:
+            self.hurt(shooter, best, damage)
+
+    # --- bazia (bazooka): wolna kula, która po uderzeniu pęka na odłamki ---------------------
+    def fire_bazooka(self, shooter, now):
+        """Wystrzał z bazi: kula leci wolno (BAZOOKA_SPEED) po prostej; serwer przesuwa ją co tick."""
+        self.rocket_counter = (self.rocket_counter + 1) % 1000000
+        eye = shooter.z + EYE_HEIGHT
+        a, pitch = shooter.a, max(-1.5, min(1.5, shooter.p))
+        wall = self.map.trace_shot(shooter.x, shooter.y, eye, a, pitch, BAZOOKA_RANGE)
+        rocket = Rocket(self.rocket_counter, shooter, shooter.x, shooter.y, eye, a, pitch, wall, now)
+        self.rockets.append(rocket)
+        self.shots.append((now, {
+            "o": shooter.id, "x": round(shooter.x, 2), "y": round(shooter.y, 2), "z": round(eye, 2),
+            "a": round(a, 3), "p": round(pitch, 3), "d": round(wall, 2), "h": 0,
+            "w": WEAPON_BAZOOKA, "r": rocket.id,
+        }))
+
+    def update_rockets(self, now):
+        """Lot kul bazi: trafienie misia (BAZOOKA_DAMAGE), ściany, podłogi albo koniec zasięgu = wybuch."""
+        for rocket in list(self.rockets):
+            new_d = min(rocket.wall, (now - rocket.t0) * rocket.speed_h)
+            victim, hit_d = self.rocket_victim(rocket, rocket.d, new_d)
+            if victim is not None:
+                self.explode_rocket(rocket, hit_d, victim)
+            elif new_d >= rocket.wall - 1e-6:
+                self.explode_rocket(rocket, max(0.0, rocket.wall - 0.12), None)
+            else:
+                rocket.d = new_d
+
+    def rocket_victim(self, rocket, d0, d1):
+        """Pierwszy miś, którego kula dotknie na odcinku lotu d0..d1 (odległości w poziomie)."""
+        steps = max(1, int(math.ceil((d1 - d0) / 0.1)))
+        reach = HIT_RADIUS + BAZOOKA_RADIUS
+        for i in range(1, steps + 1):
+            d = d0 + (d1 - d0) * i / steps
+            x, y, h = rocket.point(d)
+            for p in self.players.values():
+                if not p.alive or not self.enemies(rocket.owner, p):
+                    continue
+                if math.hypot(p.x - x, p.y - y) <= reach and p.z - BAZOOKA_RADIUS <= h <= p.z + BEAR_HEIGHT + BAZOOKA_RADIUS:
+                    return p, d
+        return None, d1
+
+    def explode_rocket(self, rocket, d, victim):
+        """Wybuch kuli: trafiony prosto miś traci BAZOOKA_DAMAGE, a BAZOOKA_FRAGMENTS odłamków leci dookoła
+        (prawie poziomo, lekko w górę) i każdy zabiera BAZOOKA_FRAG_DAMAGE. Własne odłamki nie ranią strzelca."""
+        self.rockets.remove(rocket)
+        shooter = rocket.owner
+        x, y, h = rocket.point(d)
+        h = max(h, self.map.ground_height(x, y, h) + 0.3)       # odłamki z podłogi lecą nad nią, nie w nią
+        base = random.uniform(0.0, 2 * math.pi)
+        angles, pitches, dists, total = [], [], [], {}
+        for i in range(BAZOOKA_FRAGMENTS):
+            a = base + 2 * math.pi * i / BAZOOKA_FRAGMENTS + random.uniform(-0.15, 0.15)
+            pitch = random.uniform(0.0, 0.4)
+            hit, hd = self.trace_bullet(shooter, h, a, pitch, BAZOOKA_FRAG_RANGE, origin=(x, y), skip=victim)
+            angles.append(round(a, 3))
+            pitches.append(round(pitch, 3))
+            dists.append(round(hd, 2))
+            if hit is not None:
+                total[hit.id] = (hit, total.get(hit.id, (hit, 0))[1] + BAZOOKA_FRAG_DAMAGE)
+        self.shots.append((clock(), {
+            "o": shooter.id, "x": round(x, 2), "y": round(y, 2), "z": round(h, 2), "a": round(base, 3), "p": 0.0,
+            "d": 0.0, "h": victim.id if victim else (next(iter(total.values()))[0].id if total else 0),
+            "w": WEAPON_BAZOOKA, "r": rocket.id, "e": 1, "fa": angles, "fp": pitches, "fd": dists,
+        }))
+        if victim is not None:
+            self.hurt(shooter, victim, BAZOOKA_DAMAGE)
+        for hit, damage in total.values():
+            if hit.alive:
+                self.hurt(shooter, hit, damage)
+
+    def fire_shotgun(self, shooter):
+        """Strzelba: SHOTGUN_PELLETS kulek śrutu rozchodzących się stożkiem. Każda kulka liczy się osobno;
+        z bliska trafiają wszystkie i każda ma pełną siłę, z daleka trafia mniej i każda zabiera mniej HP."""
+        self.shot_counter = (self.shot_counter + 1) % 1000000
+        seed = self.shot_counter
+        eye = shooter.z + EYE_HEIGHT
+        dists, hits, total = [], [], {}
+        for da, dp in pellet_offsets(seed):
+            victim, d = self.trace_bullet(shooter, eye, shooter.a + da, max(-1.5, min(1.5, shooter.p + dp)), SHOTGUN_RANGE)
+            dists.append(round(d, 2))
+            hits.append(1 if victim else 0)
+            if victim is not None:
+                total[victim.id] = total.get(victim.id, (victim, 0))
+                total[victim.id] = (victim, total[victim.id][1] + pellet_damage(d))
+        first = next((v for v, _ in total.values()), None)
+        self.shots.append((clock(), {
+            "o": shooter.id, "x": round(shooter.x, 2), "y": round(shooter.y, 2), "z": round(eye, 2),
+            "a": round(shooter.a, 3), "p": round(shooter.p, 3), "d": max(dists),
+            "h": first.id if first else 0, "w": WEAPON_SHOTGUN, "s": seed, "ds": dists, "hs": hits,
+        }))
+        for victim, damage in total.values():
+            if victim.alive:
+                self.hurt(shooter, victim, damage)
+
+    def hurt(self, shooter, best, damage):
+        """Odejmuje HP; gdy miś odpada – punkt dla strzelca, flaga na ziemię, może koniec rundy."""
+        if self.round_over or not best.alive:
             return
-        best.hp -= DAMAGE
+        best.hp -= damage
         if best.hp <= 0:
             best.hp = 0
             best.alive = False
@@ -1169,6 +1412,7 @@ class GameServer:
             shooter.score += 1
             self.add_event(f"{shooter.name} rozprawił się z {best.name}")
             self.drop_flag_of(best)
+            self.drop_weapons_of(best)
             if not self.ctf and shooter.score >= self.frag_limit:
                 self.end_round(f"{shooter.name} wygrywa rundę! "
                                f"({count_word(shooter.score, 'frag', 'fragi', 'fragów')})")
@@ -1193,8 +1437,76 @@ class GameServer:
             self.update_round_end(now)
         if self.ctf:
             self.update_flags(now)
+        self.update_items(now)
+        self.update_drops(now)
+        self.update_rockets(now)
         self.shots = [(t, s) for t, s in self.shots if now - t < 0.3]
         self.events = [(t, e) for t, e in self.events if now - t < 6]
+
+    def update_items(self, now):
+        """Broń na podłodze: miś, który przez nią przejdzie, podnosi ją (jeśli jeszcze takiej nie ma);
+        po ITEM_RESPAWN s na kratce leży nowa."""
+        for i, (x, y, z, kind) in enumerate(self.map.items):
+            if self.items_back[i] > now:
+                continue
+            self.items_back[i] = 0.0
+            weapon = ITEM_WEAPONS.get(kind)
+            if weapon is None:
+                continue
+            for p in self.players.values():
+                if not p.alive or p.waiting_map or abs(p.z - z) > 1.0:
+                    continue
+                if math.hypot(p.x - x, p.y - y) <= ITEM_TOUCH:
+                    new = weapon not in p.owned
+                    if not p.give(weapon, AMMO_PICKUP[weapon]):
+                        continue                          # zapas pełny – broń zostaje na kratce dla innych
+                    if new:
+                        p.weapon = weapon                 # nowa broń od razu w łapie i gotowa do strzału
+                        p.last_fire.pop(weapon, None)
+                    self.items_back[i] = now + ITEM_RESPAWN
+                    break
+
+    def drop_weapons_of(self, p):
+        """Zabity miś zostawia na ziemi każdą broń, w której ma jeszcze pociski (leży DROP_LIFE s)."""
+        now = clock()
+        weapons = [w for w in sorted(p.owned) if p.ammo.get(w, 0) > 0]
+        for k, weapon in enumerate(weapons):
+            ang = 2 * math.pi * k / max(1, len(weapons)) + p.a
+            off = 0.0 if len(weapons) == 1 else 0.35
+            x, y = p.x + math.cos(ang) * off, p.y + math.sin(ang) * off
+            if self.map._cell_blocked(int(math.floor(x)), int(math.floor(y)), p.z):
+                x, y = p.x, p.y                   # obok jest ściana – broń leży tam, gdzie miś
+            self.drop_counter = (self.drop_counter + 1) % 1000000
+            z = self.map.ground_height(x, y, p.z)
+            self.drops.append(Drop(self.drop_counter, x, y, z, weapon, p.ammo[weapon], now + DROP_LIFE, now + 0.6))
+        p.lose_weapons()
+
+    def update_drops(self, now):
+        """Broń po zabitych misiach: kto przez nią przejdzie, dostaje jej pociski (najwyżej do AMMO_MAX)."""
+        kept = []
+        for d in self.drops:
+            if now >= d.until:
+                continue
+            if now >= d.ready:
+                for p in self.players.values():
+                    if not p.alive or p.waiting_map or abs(p.z - d.z) > 1.0 or math.hypot(p.x - d.x, p.y - d.y) > ITEM_TOUCH:
+                        continue
+                    new = d.weapon not in p.owned
+                    taken = p.give(d.weapon, d.ammo)
+                    if taken:
+                        d.ammo -= taken
+                        if new:
+                            p.weapon = d.weapon
+                            p.last_fire.pop(d.weapon, None)
+                    if d.ammo <= 0:
+                        break
+            if d.ammo > 0:
+                kept.append(d)
+        self.drops = kept
+
+    def items_state(self, now):
+        """Które przedmioty leżą teraz na mapie: lista 0/1 w kolejności GameMap.items."""
+        return [0 if back > now else 1 for back in self.items_back]
 
     def idle_too_long(self, p, now):
         """Czy człowiek stoi bez ruchu dłużej niż idle_timeout. Czas, gdy miś leży (czeka na odrodzenie)
@@ -1215,6 +1527,10 @@ class GameServer:
             "sh": [s for _, s in self.shots],
             "rw": self.round_text,
         }
+        if self.map.items:
+            msg["it"] = self.items_state(clock())
+        if self.drops:
+            msg["dr"] = [[d.id, round(d.x, 2), round(d.y, 2), round(d.z, 2), d.weapon] for d in self.drops]
         if not self.ctf:
             msg["flim"] = self.frag_limit
         if self.vote is not None:
@@ -1252,7 +1568,7 @@ class GameServer:
         """Wypisuje powitanie i wpuszcza boty; potem wołaj step() w pętli (robi to run())."""
         mode = "CTF (brunatne kontra polarne)" if self.ctf else "każdy na każdego"
         end = " Ctrl+C kończy." if console else ""
-        self.log(f"Serwer Miśki LL {GAME_VERSION}, tryb: {mode}, UDP {self.port}.{end}")
+        self.log(f"Serwer Miśki LL {GAME_VERSION}{' (wersja testowa)' if TEST_BUILD else ''}, tryb: {mode}, UDP {self.port}.{end}")
         self.log(f"Mapa: {self.map.name} ({self.map.width}x{self.map.height}{', pięter nad parterem: ' + str(len(self.map.stories) - 1) if self.map.has_upper else ''}, "
                  f"skrót {self.map_package.sha[:8]})")
         self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "

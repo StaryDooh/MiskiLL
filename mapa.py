@@ -403,7 +403,9 @@ def build_editor(examples):
     with open(os.path.join(here, "edytor_map_zrodlo.html"), encoding="utf-8") as f:
         html = f.read()
     data = json.dumps([m.to_dict() for m in examples], ensure_ascii=False)
-    html = html.replace("/*EXAMPLES*/[]", data).replace("/*VERSION*/", GAME_VERSION)
+    from common import TEST_BUILD
+    version = GAME_VERSION + (" (wersja testowa)" if TEST_BUILD else "")
+    html = html.replace("/*EXAMPLES*/[]", data).replace("/*VERSION*/", version)
     out = os.path.join(here, "edytor_map.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)

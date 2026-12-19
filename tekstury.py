@@ -16,10 +16,15 @@ Gotowe pliki .png leżą w repozytorium – budowanie gry nie wymaga tego skrypt
               zasklepione woskiem albo puste, z kroplami miodu spływającymi w dół. Bezszwowa.
   beton.png – betonowa płyta (1 płyta = 1 kratka) z fugami, przebarwieniami, porami, kruszywem
               i rysami – na betonową podłogę, podwyższenia i schody.
+  luneta.png – widok przez lunetę sniperki (0.0.6.10): przezroczyste okrągłe okno z cienkim krzyżem,
+              kreskami podziałki i lekkim przyciemnieniem brzegu, dookoła czarno.
+
+`python tekstury.py luneta` zapisuje tylko lunetę (reszta plików zostaje bez zmian).
 """
 import math
 import os
 import random
+import sys
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -484,9 +489,46 @@ def concrete():
     return img.filter(ImageFilter.SMOOTH)
 
 
+def scope(size=1024):
+    """Luneta: czarny kwadrat z przezroczystym kołem (promień 0,47), cienki czarny krzyż z przerwą
+    w środku i grubszymi końcówkami, kreski podziałki, przyciemniony brzeg koła."""
+    big = size * 2                                     # rysujemy w 2× i zmniejszamy (gładkie krawędzie)
+    img = Image.new("RGBA", (big, big), (0, 0, 0, 255))
+    alpha = Image.new("L", (big, big), 255)
+    da = ImageDraw.Draw(alpha)
+    c, r = big / 2, big * 0.47
+    for k in range(40):                                # brzeg koła: od czarnego do przezroczystego
+        rr = r - k * big * 0.0015
+        da.ellipse((c - rr, c - rr, c + rr, c + rr), fill=int(255 * (1 - (k + 1) / 40) ** 2.2))
+    img.putalpha(alpha)
+    d = ImageDraw.Draw(img)
+    thin, thick, gap = max(2, big // 700), big // 110, big * 0.012
+    col = (10, 10, 10, 255)
+    for sx, sy in ((1, 0), (0, 1)):                    # krzyż: cienkie linie przy środku, grube przy brzegu
+        for sign in (-1, 1):
+            a0, a1, a2 = gap, r * 0.55, r
+            for (u0, u1, w) in ((a0, a1, thin), (a1, a2, thick)):
+                x0, y0 = c + sign * u0 * sx, c + sign * u0 * sy
+                x1, y1 = c + sign * u1 * sx, c + sign * u1 * sy
+                d.rectangle((min(x0, x1) - w * sy, min(y0, y1) - w * sx, max(x0, x1) + w * sy, max(y0, y1) + w * sx), fill=col)
+            for i in range(1, 6):                      # podziałka
+                u = gap + i * (a1 - gap) / 6
+                L = big * (0.012 if i % 2 else 0.02)
+                x, y = c + sign * u * sx, c + sign * u * sy
+                d.rectangle((x - L * sy - thin * sx, y - L * sx - thin * sy, x + L * sy + thin * sx, y + L * sx + thin * sy), fill=col)
+    d.ellipse((c - thin * 1.5, c - thin * 1.5, c + thin * 1.5, c + thin * 1.5), fill=(200, 20, 20, 255))   # czerwona kropka
+    return img.resize((size, size), Image.LANCZOS)
+
+
 if __name__ == "__main__":
     os.makedirs(FOLDER, exist_ok=True)
-    for name, make in (("trawa.png", grass), ("cegly.png", bricks), ("deski.png", planks), ("miod.png", honeycomb), ("beton.png", concrete)):
+    if sys.argv[1:] == ["luneta"]:
+        path = os.path.join(FOLDER, "luneta.png")
+        scope().save(path)
+        print(path)
+        sys.exit()
+    for name, make in (("trawa.png", grass), ("cegly.png", bricks), ("deski.png", planks), ("miod.png", honeycomb), ("beton.png", concrete),
+                       ("luneta.png", scope)):
         path = os.path.join(FOLDER, name)
         make().save(path)
         print(path)

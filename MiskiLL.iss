@@ -90,9 +90,9 @@ Type: filesandordirs; Name: "{app}\_internal"
 ; skróty o starych nazwach (do 0.0.0.6)
 Type: files; Name: "{group}\{#AppName} – serwer.lnk"
 Type: files; Name: "{group}\{#AppName} – edytor map.lnk"
-; mapy domyślne o starych nazwach plików (do 0.0.0.10) – zastąpione przez *_32_21.json
-Type: files; Name: "{app}\mapy\lesna_polana.json"
-Type: files; Name: "{app}\mapy\miodowe_wzgorza.json"
+; 0.0.6.12: wszystkie stare mapy w folderze gry są usuwane przed instalacją (mapy przerobione pod nowe bronie);
+; instalator kopiuje potem tylko nowe. Mapy w Dokumenty\MiskiLL\mapy zostają nietknięte.
+Type: filesandordirs; Name: "{app}\mapy"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

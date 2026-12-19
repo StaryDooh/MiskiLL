@@ -10,6 +10,221 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.6.12] - 2026-12-19 – WERSJA TESTOWA
+
+Wersja testowa do publikacji na GitHub: sześć broni (psikacz, pompka, szturmak, polewaczka, bazia, sniperka),
+amunicja i broń zostawiana przez zabitego misia (szczegóły – wersje 0.0.6.0–0.0.6.11 niżej).
+
+### Zmieniono
+- **Mapy przerobione przez autora pod nowe bronie** – w grze zostają tylko one (format 3, bronie na podłodze):
+  „Biegajnik” (64×64), „Leśna polana” (32×21), „Miodowa wieża” (32×21, piętra 1 i 2), „Miodowe pola” (50×40),
+  „Miodowe wzgórza” (32×21), „Miodowy most” (32×21, piętro 1), „Podniesienie” (32×21, piętra 1 i 2),
+  „Smaczne popołudnie” (41×41, piętro 1) i „Wielki las” (64×64). Każda ma tryby „każdy na każdego” i flagi.
+
+### Usunięto
+- Mapa „Testowa” i stara mapa „Smaczne popołudnie II” (zastąpiona przez „Smaczne popołudnie”).
+- **Instalator usuwa cały folder `mapy` w folderze gry przed skopiowaniem nowych map**, więc po aktualizacji
+  nie zostaje żadna stara mapa. Własne mapy w `Dokumenty\MiskiLL\mapy` zostają.
+
+## [0.0.6.11] - 2026-12-19 – WERSJA TESTOWA
+
+### Zmieniono
+- **Luneta sniperki włącza się kliknięciem prawego przycisku myszy, a wyłącza następnym kliknięciem**
+  (nie trzeba już trzymać przycisku). Po strzale luneta znika na czas przeładowania (1 s) i sama wraca.
+  Zmiana broni albo śmierć wyłącza lunetę.
+- **W lunecie lufa sama „ucieka”**: celownik płynnie i nieregularnie kołysze się w różne strony
+  (do ok. 1,6° w poziomie i 1,2° w pionie, kilka nałożonych wolnych ruchów), więc przed strzałem trzeba
+  go poprawiać myszą. Kula leci tam, gdzie krzyż jest w chwili strzału. Protokół bez zmian (14).
+
+## [0.0.6.10] - 2026-12-19 – WERSJA TESTOWA
+
+### Dodano
+- **Sniperka – karabin snajperski (broń nr 6, klawisz `6`)** według obrazka autora, bez dwójnogu i bez pasa:
+  długa lufa, zamek z rączką, duża luneta na obejmach, kolba z chwytem pistoletowym. Kolory **szary
+  i ciemnobrązowy, w łaty**.
+- **Luneta pod prawym przyciskiem myszy:** obraz przybliżony 5 razy, widok przez okrągłą lunetę z krzyżem
+  i podziałką, dookoła czarno. W lunecie celownik przesuwa się wolno (mysz obraca ok. 8 razy wolniej niż zwykle).
+- **Celny strzał = przeciwnik od razu odpada** (1000 HP). Z lunety kulka leci dokładnie w środek krzyża;
+  bez lunety (z biodra) ma losowe odchylenie ok. 2°, więc z daleka łatwo spudłować.
+- **Bez lunety nie ma krzyżyka** na środku ekranu, gdy w łapie jest sniperka.
+- **Przeładowanie po każdym strzale – samo, 1 s, bez lunety** (luneta wraca sama po przeładowaniu, jeśli
+  trzymasz prawy przycisk; szary pasek na dole ekranu).
+- **6 kul** (doładowanie z kratki do 12, jak inne bronie). Leży na podłodze na kratkach **`N`**
+  (edytor: Bronie → Sniperka); na mapie „Testowa” – dwie, przy górnej i dolnej ścianie.
+- Dźwięk `sniperka.wav` (ostry trzask z pogłosem), po nim dźwięk zamka. Tekstura `tekstury/luneta.png`
+  (`python tekstury.py luneta`).
+- Boty strzelają ze sniperki do celów dalszych niż 6 kratek, gdy celują w nie co najmniej 0,9 s.
+
+### Zmieniono
+- **Protokół 14** (sniperka i luneta – `"zm"` w danych od gracza): gra i serwer muszą być w wersji 0.0.6.10.
+
+## [0.0.6.9] - 2026-12-18 – WERSJA TESTOWA
+
+### Dodano
+- **Amunicja.** Psikacz (1) strzela bez końca. Pozostałe bronie mają zapas pocisków:
+  **pompka 6 strzałów**, **szturmak 5 magazynków = 45 kulek** (magazynek = pełna seria 9 kulek),
+  **polewaczka 5 magazynków = 100 kulek** (magazynek = pełna seria 20 kulek), **bazia 6 kul**.
+  Zapas widać przy nazwie broni na dole ekranu, np. „4 Polewaczka (80)”. Gdy pociski się skończą, pusta broń
+  znika z łapy (napis „… – koniec pocisków!”) i miś wraca do psikacza.
+- **Doładowanie:** gdy miś ma już daną broń i wejdzie na kratkę z taką samą bronią, dostaje drugi taki zapas
+  (napis np. „Pompka: +6 (masz 12)”). Najwięcej można mieć **dwa razy tyle, ile daje broń z podłogi**
+  (pompka 12, szturmak 90, polewaczka 200, bazia 12). Z pełnym zapasem kratki się nie zbiera – broń zostaje dla innych.
+- **Broń po zabitym misiu:** zabity miś zostawia na ziemi każdą broń, w której miał jeszcze pociski (nad mniejszym,
+  białym kółkiem), razem z tymi pociskami. Leży **30 sekund**. Kto przez nią przejdzie, bierze ją albo doładowuje nią
+  własną broń tego samego rodzaju (do limitu; jeśli się wszystko nie zmieści, reszta leży dalej). Przez pierwsze 0,6 s
+  nikt jej nie podniesie. Boty też ją zbierają, gdy przez nią przechodzą.
+
+### Zmieniono
+- **Broń na kratce odnawia się po 30 sekundach** (było 15).
+- **Protokół 13** (zapas pocisków `"am"` w stanie gracza, broń na ziemi `"dr"`) – gra i serwer muszą być w wersji 0.0.6.9.
+
+## [0.0.6.8] - 2026-12-18 – WERSJA TESTOWA
+
+### Zmieniono
+- **Bazia mocniejsza: trafienie prosto w misia zabiera 300 HP** (było 200). Odłamki dzielą 300 HP między siebie:
+  8 odłamków po **37 HP** (było 25). Obrażenia liczy serwer – serwer musi być w wersji 0.0.6.8. Protokół bez zmian (12).
+
+## [0.0.6.7] - 2026-12-18 – WERSJA TESTOWA
+
+### Dodano
+- **Polewaczka (broń nr 4, klawisz `4`)** – czerwony pistolet maszynowy (uzi) wg obrazka autora: kanciasta komora,
+  krótka gwintowana lufa, kolimator, magazynek w chwycie, składana ażurowa kolba, limonkowe dodatki.
+  Bardzo szybkostrzelna: **20 kulek na sekundę**, małe **jaskraworóżowe** kulki lecą jedna za drugą,
+  **5 HP za kulkę**, **seria najwyżej 20 kulek** (potem nowe kliknięcie; pełna seria w cel = 100 HP).
+  **Odrzut łukiem w górę i w lewo:** na początku serii celownik idzie głównie w górę, potem coraz bardziej w lewo
+  (cała seria ≈ 5° w górę i 6° w lewo); broń w widoku też podskakuje w górę i w lewo.
+- **Bazia (broń nr 5, klawisz `5`, nazwa od autora)** – niebieska bazooka wg obrazka autora: gruba rura z rozszerzonym
+  wylotem, luneta, dwie obejmy, przedni chwyt, chwyt ze spustem, kolba i okienko z kolorowymi kulami (bez butli z gazem).
+  Strzela **jedną wielką kulą co 3 sekundy** (niebieski pasek przeładowania). Kula jest wielkości wylotu rury i leci
+  **wolno** (14 kratek/s, kulki innych broni – 38), więc można przed nią uskoczyć. **Trafienie prosto w misia – 200 HP.**
+  Po uderzeniu (w misia, ścianę, podłogę albo na końcu zasięgu 40 kratek) kula **pęka na 8 odłamków**, które lecą
+  dookoła do 5 kratek; **każdy odłamek zabiera 200 / 8 = 25 HP**. Własne odłamki nie ranią strzelca (ani kolegów w CTF).
+  Wybuch: dużo kolorowych kawałków i głośne „plaś-bum”.
+- Obie bronie leżą na podłodze jak pompka i szturmak: kratki **`U` (polewaczka)** i **`Z` (bazia)**, w edytorze map
+  w grupie **„Bronie”**. Na mapie „Testowa”: dwie polewaczki na górze środka mapy i dwie bazie na dole.
+- Dźwięki `polewaczka.wav` (krótkie, wysokie „pyk”), `bazia.wav` (głębokie „fuuum”), `wybuch.wav`.
+- Boty: bazia z 2,5–14 kratek (gdy naładowana), pompka z bliska, potem polewaczka (serie 8–20 kulek), szturmak, psikacz.
+
+### Zmieniono
+- Serwer zapamiętuje podniesione bronie jako listę (`"ow"` w stanie gracza zamiast `"hw"`/`"hr"`).
+  **Protokół 12** – gra i serwer muszą być w wersji 0.0.6.7.
+- Polewaczka: serwer przyjmuje do 2 strzałów w jednym pakiecie i liczy średnie tempo (pakiety przychodzą 30 razy
+  na sekundę, a strzały 20 razy – przy nierównych odstępach żaden strzał serii nie ginie).
+
+## [0.0.6.6] - 2026-12-18 – WERSJA TESTOWA
+
+### Zmieniono
+- **Szturmak mocniejszy: 10 HP za kulkę** (było 6). 10 trafień = miś; pełna seria 9 kulek w cel zabiera 90 HP.
+  Dotyczy też botów. Obrażenia liczy serwer – serwer musi być w wersji 0.0.6.6. Protokół bez zmian (11).
+
+## [0.0.6.5] - 2026-12-18 – WERSJA TESTOWA
+
+### Zmieniono
+- **Bronie rozróżnia się po kolorze:** psikacz (1) zostaje różnokolorowy, **pompka (2) jest zielona**
+  (ciemnozielona kolba, zielony zamek, zielona lufa i rura, zielona pompka), **szturmak (3) jest pomarańczowy**
+  (z żółtymi dodatkami i brązowymi paskami). Także w łapach misiów, na podłodze i w edytorze map.
+- Broń nr 3 nazywa się teraz **„Szturmak”**.
+- **Szturmak strzela serią najwyżej 9 kulek**, potem trzeba puścić przycisk i kliknąć jeszcze raz.
+  Boty też strzelają seriami do 9 kulek z krótką przerwą.
+- **Odrzut szturmaka:** w czasie serii celownik idzie w górę i w prawo (każda kulka ≈ 0,7° w górę i 0,35° w prawo,
+  cała seria ≈ 6° i 3°), a broń w widoku podskakuje w górę i w prawo. Długą serię trzeba prowadzić myszą w dół i w lewo.
+- **Psikacz jeszcze o 15% mniejszy i o 20% bliżej gracza.**
+- Protokół bez zmian (11) – gra 0.0.6.5 dogada się z serwerem 0.0.6.4 (boty strzelają seriami tylko na serwerze 0.0.6.5).
+
+## [0.0.6.4] - 2026-12-18 – WERSJA TESTOWA
+
+### Dodano
+- **Karabin szturmowy** („Karabin”, klawisz **3**) – wzorowany na obrazku od autora: niebiesko-fioletowy
+  „kamuflaż” w różowe i pomarańczowe chlapnięcia, żółte dodatki, kolimator na górze, różowe łoże z otworami,
+  pionowy chwyt, długi magazynek, ażurowa kolba, różowy tłumik płomienia. Inne misie i boty też go noszą.
+  - **Strzela seriami:** trzymasz lewy przycisk – 10 kulek na sekundę (kulki trochę mniejsze niż z psikacza).
+  - 6 HP za trafienie (17 trafień = miś, ok. 1,7 s ciągłej serii). Każda kulka ma małe losowe odchylenie (~1,3°),
+    więc z daleka seria się rozsiewa (15 kratek – ok. 78% trafień).
+  - Leży na podłodze jak pompka (kratka `K`, w edytorze „Bronie” → „Karabin”), po podniesieniu od razu w łapie,
+    po 15 s leży nowy, ginie razem z misiem. Boty strzelają z niego krótkimi seriami.
+  - Nowy dźwięk krótkiego, suchego „tak” (`dzwieki/karabin.wav`).
+  - Mapa „Testowa”: 2 karabiny na środku (w rzędzie z flagami).
+- Kółko myszy przełącza po kolei wszystkie bronie, które miś ma.
+
+### Zmieniono
+- **Psikacz o 40% mniejszy** (w widoku z pierwszej osoby i w łapach misiów) – był wielki jak karabin.
+- Protokół 11 – gra i serwer muszą być w wersji 0.0.6.4.
+
+## [0.0.6.3] - 2026-12-18 – WERSJA TESTOWA
+
+### Zmieniono
+- **Nowe nazwy broni:** pierwsza (kolorowy pistolecik) to **„Psikacz”**, druga (strzelba) to **„Pompka”** –
+  na dole ekranu, w napisie po podniesieniu („Masz pompkę!”), w edytorze map (grupa „Bronie” → „Pompka”) i w Instrukcji.
+- **Na próbę:** psikacz nie ma już przezroczystego zasobnika z kolorowymi kulkami na górze (także w łapach
+  innych misiów), a w widoku z pierwszej osoby nie widać łapek misia przy broni.
+- **Broń bliżej gracza:** psikacz i pompka są cofnięte w stronę gracza tak, że widać ok. 2/3 broni (tył chowa się
+  za krawędzią ekranu). Kulki dalej wylatują z wylotu lufy.
+- Protokół bez zmian (10) – gra 0.0.6.3 dogada się z serwerem 0.0.6.2.
+
+## [0.0.6.2] - 2026-12-18 – WERSJA TESTOWA
+
+### Zmieniono
+- **Strzelba ma grubszą lufę** (średnica o ok. 30% większa, razem z hamulcem wylotowym).
+- **Rozrzut śrutu większy o 30%** (promień stożka ~4,3° → ~5,6°). Z bliska (do 3 kratek) dalej zabiera całego
+  misia, dalej trafia mniej kulek. Średnio (200 strzałów): 3 kratki – 99 HP, 4 – 73, 6 – 33, 8 – 17, 10 – 8, 12 – 2
+  (było 100, 88, 47, 24, 10, 3).
+- Protokół 10: gra i serwer liczą kierunki kulek tak samo, więc obie strony muszą być w wersji 0.0.6.2.
+
+## [0.0.6.1] - 2026-12-18 – WERSJA TESTOWA
+
+### Zmieniono
+- **Nowy wygląd strzelby** wg drugiego obrazka od autora i **krótsza** (ok. 0,82 zamiast 1,08 długości): czarna kolba
+  z chwytem pistoletowym, ciemny zamek w kolorowe chlapnięcia farby z czarną ząbkowaną szyną, bez magazynka;
+  lufa fioletowo-turkusowa z otworami, fioletowym hamulcem wylotowym i muszką; rura pod lufą turkusowo-złota
+  z fioletową zaślepką i obejmą; pompka zielono-turkusowo-niebieska.
+- **Bez błysku ognia przy wystrzale** z pistoleciku i ze strzelby – widać tylko kulki.
+- Protokół bez zmian (9), gra w 0.0.6.1 dogada się z serwerem 0.0.6.0.
+
+## [0.0.6.0] - 2026-12-18 – WERSJA TESTOWA
+
+Wersja testowa: próba nowych broni (plan 4 „Apteczki i zróżnicowane bronie”). W grze, w oknie serwera
+i w edytorze map widać napis „wersja testowa”. Po testach mapy zostaną przerobione i dodane od nowa.
+
+### Dodano
+- **Strzelba na kulki** – kolorowa strzelba z pompką, wzorowana na obrazku od autora (bez butli z gazem):
+  niebieska kolba w kolorowe chlapnięcia z różowym grzbietem, jasny zamek z „graffiti”, czarny magazynek,
+  niebiesko-pomarańczowa rączka, fioletowa lufa z różowo-turkusową dziurkowaną osłoną i fioletowym hamulcem
+  wylotowym, a pod nią rura z zielono-niebieską pompką. Inne misie i boty też ją noszą.
+  - **Klawisz 2** – strzelba, **klawisz 1** – pistolecik (także kółko myszy). Na dole ekranu widać, która broń
+    jest w łapie.
+  - Strzał to **10 małych kulek**, które rozchodzą się coraz szerzej (stożek o promieniu ~4,3°).
+    **Z bliska (do 3 kratek) trafiają wszystkie i zabierają całe 100 HP.** Dalej każda kulka boli coraz mniej
+    (10 HP → 1 HP na 12 kratkach), a i trafia ich mniej. Średnio: 4 kratki – 88 HP, 6 – 47, 8 – 24, 10 – 10, 12 – 3.
+    Kulki lecą najwyżej 18 kratek.
+  - **Bez serii:** każdy strzał to osobne kliknięcie, potem **1 s przeładowania** (łapa przeciąga pompkę,
+    zielony pasek na dole ekranu). Kliknięcie w czasie przeładowania przepada.
+  - Nowe dźwięki: „pfump” strzelby, „szczęk-szczęk” pompki, „dzyń-dzyń” przy podniesieniu
+    (`python dzwieki.py nowe` tworzy tylko je – stare pliki zostają bez zmian).
+- **Broń na podłodze.** Strzelba leży na kratce (obraca się nad złotym kółkiem). Miś, który przez nią przejdzie,
+  podnosi ją i od razu bierze do łapy (napis „Masz strzelbę!”). Po 15 s na kratce leży nowa. Gdy miś padnie,
+  traci strzelbę. Boty też ją podnoszą i strzelają z niej z bliska (do 7 kratek).
+- **Edytor map: nowa grupa narzędzi „Bronie”** z kratką **Strzelba** (`G`), na mapie 2D i w podglądzie 3D,
+  w sprawdzeniu mapy (liczba strzelb, czy miś się tam zmieści). Mapa ze strzelbą zapisuje się w formacie 3;
+  mapa bez broni dalej w formacie 2 (starsze wersje gry ją wczytają).
+- **Mapa „Testowa”** (24×15, flaga i każdy na każdego) z 4 strzelbami – na razie jedyna mapa z bronią.
+
+### Zmieniono
+- Protokół 9 (stan gry niesie broń w łapie, czy miś ma strzelbę, które strzelby leżą i kulki śrutu).
+  Gra i serwer muszą być w wersji 0.0.6.0.
+
+## [0.0.5.0] - 2026-12-18
+
+### Zmieniono
+- **Nowy wygląd broni: kolorowy pistolecik na kulki** (zamiast kanciastego Miodomiotu), wzorowany na obrazku
+  od autora. Ma grafitowy korpus z szyną na górze, turkusowy przód i turkusową rączkę z pomarańczowymi okładkami
+  i stopką, okrągłą lufę z pomarańczowym pierścieniem, różowe pokrętła, kabłąk z pomarańczowym spustem
+  i **przezroczysty zasobnik pełen kolorowych kulek** na górze. Taki sam pistolecik (trochę mniejszy) trzymają
+  w łapach inne misie i boty.
+- **Kulki są o połowę mniejsze** (także kawałki, na które się rozpadają).
+- **Trafienie jest dużo słabsze:** zabiera 7 HP zamiast 34, więc miś odpada po 15 trafieniach (było 3).
+  Dotyczy też botów.
+- Tempo strzałów bez zmian. Protokół bez zmian (8), ale obrażenia liczy serwer – grać razem z serwerem 0.0.5.0.
+
 ## [0.0.4.14] - 2026-12-18
 
 ### Zmieniono

@@ -9,7 +9,18 @@ budowanie gry nie wymaga uruchamiania tego skryptu – tylko po zmianie brzmieni
   plask.wav      – „plask”, gdy kulka trafia i rozpada się na kawałki
   trafienie.wav  – mokre „chlap” w futro, gdy TWOJA kulka trafi przeciwnika
   krok1..5.wav   – miękkie tupnięcie łapy misia (kroki innych misiów i własne)
+  strzelba.wav   – mocne „pfump” strzelby na kulki (0.0.6.0)
+  przeladowanie.wav – „szczęk-szczęk” pompki przy przeładowaniu strzelby
+  podniesienie.wav  – wesołe „dzyń-dzyń”, gdy miś podniesie broń z podłogi
+  karabin.wav    – krótkie, suche „tak” karabinu szturmowego (seria, 0.0.6.4)
+  polewaczka.wav – bardzo krótkie, wysokie „pyk” polewaczki (20 na sekundę, 0.0.6.7)
+  bazia.wav      – głębokie „fuuum” wystrzału z bazi (0.0.6.7)
+  wybuch.wav     – „plaś-bum” pękającej kuli bazi (0.0.6.7)
+  sniperka.wav   – ostry, głośny „trzask” sniperki z krótkim pogłosem (0.0.6.10)
+
+Uruchom:  python dzwieki.py nowe   – zapisuje tylko dźwięki nowych broni (stare pliki zostają bit w bit).
 """
+import sys
 import math
 import os
 import random
@@ -165,11 +176,114 @@ def step(seed):
     return [math.tanh(1.2 * x / peak) for x in out]
 
 
+def shotgun():
+    # „pfump”: głośny podmuch sprężonego powietrza (szum przez filtr opadający 2800 -> 600 Hz),
+    # pod nim krótki opadający ton (cięższy niż „pyk” pistoleciku) i mechaniczny klik na początku.
+    blast = bandpass_sweep(noise(0.32, 11, smooth=0.0, seed=21), 2800, 600, 0.9, 9)
+    blast_peak = max(abs(x) for x in blast) or 1.0
+    body = sweep(0.26, 820, 190, 13)
+    click = noise(0.01, 500, smooth=0.2, seed=22)
+    mixed = mix(([x / blast_peak for x in blast], 1.0), (body, 0.55), (click, 0.4))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(2.0 * x / peak) for x in mixed]
+
+
+def reload_pump():
+    # „szczęk-szczęk”: pompka do tyłu i do przodu – dwa krótkie metaliczno-plastikowe kliki (1,5–3 kHz)
+    # połączone cichym szuraniem.
+    def clack(seed, f):
+        return mix((bandpass_sweep(noise(0.05, 80, seed=seed), f, f * 0.7, 4.0, 40), 1.0),
+                   (sweep(0.03, f * 0.9, f * 0.6, 120), 0.25))
+    slide = lowpass(noise(0.16, 6, seed=23), 1800)
+    first, second = clack(24, 2600), clack(25, 2100)
+    out = mix((first, 1.0), ([0.0] * int(RATE * 0.03) + slide, 0.25),
+              ([0.0] * int(RATE * 0.2) + second, 1.0))
+    peak = max(abs(x) for x in out) or 1.0
+    return [math.tanh(1.6 * x / peak) for x in out]
+
+
+def pickup():
+    # „dzyń-dzyń”: dwa krótkie, wesołe tony w górę (jak w grach przy podniesieniu czegoś)
+    one = sweep(0.12, 900, 880, 18)
+    two = [0.0] * int(RATE * 0.09) + sweep(0.18, 1350, 1320, 14)
+    return mix((one, 0.8), (two, 1.0))
+
+
+def rifle():
+    # „tak”: krótki, suchy strzał serii – szybki ton 1500 -> 500 Hz i trzask szumu w paśmie 1–3 kHz.
+    # Krótki (0,09 s), żeby 10 strzałów na sekundę nie zlewało się w jeden szum.
+    body = sweep(0.09, 1500, 500, 45)
+    crack = bandpass_sweep(noise(0.06, 70, seed=41), 3000, 1200, 1.5, 30)
+    crack_peak = max(abs(x) for x in crack) or 1.0
+    mixed = mix((body, 0.8), ([x / crack_peak for x in crack], 0.7))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(1.8 * x / peak) for x in mixed]
+
+
+def smg():
+    # polewaczka: bardzo krótkie, wysokie „pyk” (0,05 s) – 20 na sekundę nie może się zlewać w jeden szum
+    body = sweep(0.05, 2100, 900, 70)
+    crack = bandpass_sweep(noise(0.04, 110, seed=51), 3200, 1600, 1.8, 40)
+    crack_peak = max(abs(x) for x in crack) or 1.0
+    mixed = mix((body, 0.8), ([x / crack_peak for x in crack], 0.6))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(1.8 * x / peak) for x in mixed]
+
+
+def bazooka():
+    # bazia: głębokie „fuuum” – długi podmuch powietrza (szum 1800 -> 450 Hz) i opadający ton,
+    # na początku stuknięcie (kula wylatuje z rury)
+    blast = bandpass_sweep(noise(0.5, 6, seed=61), 1800, 450, 0.8, 5)
+    blast_peak = max(abs(x) for x in blast) or 1.0
+    body = sweep(0.4, 650, 170, 8)
+    click = noise(0.012, 400, smooth=0.2, seed=62)
+    mixed = mix(([x / blast_peak for x in blast], 1.0), (body, 0.6), (click, 0.5))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(2.2 * x / peak) for x in mixed]
+
+
+def explosion():
+    # wybuch kuli bazi: mokre, głośne „PLAŚ-bum” – szeroki szum opadający 2500 -> 400 Hz, dudnienie
+    # i kilka mniejszych chlapnięć odłamków po chwili
+    blast = bandpass_sweep(noise(0.7, 5, seed=71), 2500, 400, 0.7, 4)
+    blast_peak = max(abs(x) for x in blast) or 1.0
+    boom = sweep(0.5, 300, 90, 7)
+    tracks = [([x / blast_peak for x in blast], 1.0), (boom, 0.5)]
+    for i, delay in enumerate((0.08, 0.15, 0.23)):
+        drop = bandpass_sweep(noise(0.08, 50, seed=72 + i), 1800 - i * 300, 900, 2.0, 25)
+        drop_peak = max(abs(x) for x in drop) or 1.0
+        tracks.append(([0.0] * int(RATE * delay) + [x / drop_peak for x in drop], 0.35))
+    mixed = mix(*tracks)
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(2.4 * x / peak) for x in mixed]
+
+
+def sniper():
+    # sniperka: ostry trzask (szum 3000 -> 1200 Hz, bardzo szybki atak) i opadający ton, potem krótki pogłos
+    crack = bandpass_sweep(noise(0.12, 30, seed=81), 3000, 1200, 1.2, 20)
+    crack_peak = max(abs(x) for x in crack) or 1.0
+    body = sweep(0.16, 1400, 380, 22)
+    tail = lowpass(noise(0.45, 7, seed=82), 1500)
+    tail_peak = max(abs(x) for x in tail) or 1.0
+    mixed = mix(([x / crack_peak for x in crack], 1.0), (body, 0.6),
+                ([0.0] * int(RATE * 0.05) + [x / tail_peak for x in tail], 0.25))
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(2.2 * x / peak) for x in mixed]
+
+
+NEW_SOUNDS = (("strzelba.wav", shotgun), ("przeladowanie.wav", reload_pump), ("podniesienie.wav", pickup),
+              ("karabin.wav", rifle), ("polewaczka.wav", smg), ("bazia.wav", bazooka), ("wybuch.wav", explosion),
+              ("sniperka.wav", sniper))
+
 STEPS = [("krok%d.wav" % i, 30 + i) for i in range(1, 6)]
 STEP_NAMES = tuple(name[:-4] for name, _ in STEPS)
 
 if __name__ == "__main__":
-    for name, make in (("strzal.wav", shot), ("plask.wav", splat), ("trafienie.wav", hit)):
+    if sys.argv[1:] == ["nowe"]:
+        for name, make in NEW_SOUNDS:
+            print(write_wav(name, make()))
+        sys.exit()
+    for name, make in (("strzal.wav", shot), ("plask.wav", splat), ("trafienie.wav", hit)) + NEW_SOUNDS:
         print(write_wav(name, make()))
     for name, seed in STEPS:
         print(write_wav(name, step(seed)))

@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.4.14
+# Miśki LL – wersja 0.0.5.0
 
 Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
 
@@ -144,6 +144,9 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 
 - Wybierz narzędzie po lewej (albo klawisz 1–9, 0) i maluj lewym przyciskiem myszy; prawy przywraca podłogę.
+- **Bronie** (od 0.0.6.0) – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Sniperka** (`N`) to podłoga, na której leży ta broń do podniesienia.
+  Mapa z bronią zapisuje się w formacie 3 (starsze wersje gry jej nie wczytają, napiszą, że jest z nowszej wersji);
+  mapa bez broni – dalej w formacie 2.
 - **Parter, Piętro 1 i Piętro 2** – zakładki nad siatką (albo klawisz `P`). Każde piętro maluje się osobno.
   Piętro 1 leży na wysokości poziomu 6 parteru, piętro 2 – na wysokości poziomu 6 piętra 1. Na piętrze jest dodatkowe narzędzie **Pusto (dziura)** –
   tam nie ma stropu: widać parter i można spaść. W pustych kratkach piętra edytor pokazuje tylko
@@ -192,12 +195,11 @@ W schowku zostaje 100 ostatnio używanych map.
 Żeby nie wczytywać przy tym wszystkich map z folderów, gra pamięta skrót każdego pliku mapy (ścieżka, czas
 zmiany i rozmiar pliku → nazwa i skrót) w `%APPDATA%\MiskiLL\skroty_map.json` (Linux: `~/.config/miskill/`).
 Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usunąć – gra zbuduje go od nowa.
-- Mapy domyślne (także przykłady w edytorze): „Leśna Polana 32-21”, „Miodowe Wzgórza 32-21”,
-  duży „Wielki las 64-64” i **„Miodowy Most 32-21” – pierwsza mapa z piętrem** (schody przy obu bazach,
-  platformy nad środkiem mapy i most między nimi) oraz **„Miodowa Wieża 32-21” z piętrem 2** (most jest schodami
-  na piętro 2, a z czterech „gniazd” na miodowych filarach widać bazy). Od 0.0.3.8 także mapy autora gry:
-  „Biegajnik 64-64”, „Miodowe pola 50-40” i „Podniesienie 32-21” (z piętrami 1 i 2), a od 0.0.4.1
-  „Smaczne popołudnie II 41-41” (z piętrem 1).
+- Mapy domyślne (także przykłady w edytorze) – od 0.0.6.12 przerobione przez autora pod nowe bronie
+  (bronie leżą na podłodze): „Biegajnik” 64×64, „Leśna polana” 32×21, „Miodowa wieża” 32×21 (piętra 1 i 2),
+  „Miodowe pola” 50×40, „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Podniesienie” 32×21
+  (piętra 1 i 2), „Smaczne popołudnie” 41×41 (piętro 1) i „Wielki las” 64×64. Instalator przed kopiowaniem
+  usuwa cały folder `mapy` w folderze gry, więc stare mapy nie zostają.
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
 (wstawia przykładowe mapy i numer wersji). Format pliku mapy jest opisany w `mapa.py`.
@@ -238,7 +240,9 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | Klawisz | Akcja |
 |---|---|
 | Mysz | rozglądanie się (także w górę i w dół); kliknij w okno, żeby przechwycić mysz |
-| Lewy przycisk myszy | strzał z Miodomiotu |
+| Lewy przycisk myszy | strzał (psikacz: trzymanie = seria; szturmak: seria do 9 kulek, polewaczka: seria do 20 kulek, potem nowe kliknięcie; pompka, bazia i sniperka: każdy strzał to osobne kliknięcie) |
+| Prawy przycisk myszy | luneta sniperki: kliknięcie włącza, następne wyłącza (przybliżenie, wolne celowanie, lufa się kołysze) |
+| 1–6, kółko myszy | broń: 1 psikacz (różnokolorowy), 2 pompka (zielona), 3 szturmak (pomarańczowy), 4 polewaczka (czerwona), 5 bazia (niebieska), 6 sniperka (szaro-brązowa); bronie 2–6 trzeba podnieść z podłogi |
 | W A S D | ruch |
 | Spacja | skok |
 | Tab (przytrzymaj) | tabela wyników |
@@ -291,7 +295,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ## Zasady walki
 
-- Każdy miś ma 100 HP, trafienie zabiera 34 HP (3 trafienia = frag).
+- Każdy miś ma 100 HP, trafienie zabiera 7 HP (15 trafień = frag).
 - Strzał jest natychmiastowy, najwyżej ~3 strzały na sekundę. Kolorowa kulka (każda w innym kolorze) pokazuje, dokąd
   poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
 - Dźwięki: „pyk” przy strzale, „plask” przy rozpadzie kulki (cichszy, im dalej), mokre „chlap” w futro, gdy Twoja
@@ -302,6 +306,60 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
   pokazuje, ile czasu zostało, i znika, gdy miś wraca do gry.
 - Pocisk trafia tylko, jeśli na swojej wysokości przechodzi przez misia,
   więc skok potrafi uratować życie.
+
+### Polewaczka i bazia (od 0.0.6.7, wersja testowa)
+
+- **Polewaczka** (uzi, czerwona, klawisz `4`, kratka `U`): 20 kulek na sekundę (`SMG_COOLDOWN` 0,05 s), małe jaskraworóżowe
+  kulki, 5 HP za kulkę, seria najwyżej 20 kulek (`SMG_BURST`), losowe odchylenie ~1,7°. Odrzut łukiem: kulka nr k serii
+  podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad (cała seria ≈ 5° w górę i 6° w lewo).
+  Trafia: 3–6 kratek ~100%, 10 kratek ~86%, 15 kratek ~60%.
+- **Bazia** (bazooka, niebieska, klawisz `5`, kratka `Z`): jedna wielka kula co 3 s (`BAZOOKA_RELOAD`), leci wolno
+  (`BAZOOKA_SPEED` 14 kratek/s) – serwer przesuwa ją co tick i sprawdza zderzenie z misiem (promień kuli 0,1).
+  Trafienie prosto: 300 HP (od 0.0.6.8; było 200). Po uderzeniu (miś, ściana, podłoga, koniec zasięgu 40) – 8 odłamków (`BAZOOKA_FRAGMENTS`)
+  prawie poziomo dookoła, do 5 kratek, po 37 HP (300 / 8, reszta przepada). Odłamki nie ranią strzelca ani kolegów z drużyny.
+  Klient dostaje dwa wpisy strzału: wystrzał (`"r"` – numer kuli) i wybuch (`"e":1`, kierunki i odległości odłamków).
+- Obie leżą na podłodze i odnawiają się po 30 s jak pompka; giną z misiem. Protokół 12.
+
+### Sniperka (od 0.0.6.10, wersja testowa)
+
+- Klawisz `6`, kratka `N`, 6 kul (`AMMO_PICKUP`), szara i ciemnobrązowa w łaty. Celny strzał: `SNIPER_DAMAGE` 1000 HP,
+  zasięg 100 kratek. Po strzale samo przeładowanie `SNIPER_RELOAD` 1 s; w tym czasie bez lunety.
+- Prawy przycisk myszy = luneta (od 0.0.6.11 przełącznik: kliknięcie włącza, następne wyłącza; w lunecie celownik sam się kołysze – `SNIPER_SWAY`, suma trzech sinusów do ~0,028 rad): pole widzenia / 5 (`SNIPER_ZOOM`), czułość myszy × 0,6 / 5, widok z `tekstury/luneta.png`.
+  Gra wysyła `"zm": 1`; z lunety kulka leci dokładnie w krzyż, bez niej – odchylenie `SNIPER_HIP_SPREAD` (~2°;
+  trafienie bez lunety: 10 kratek ~75%, 18 kratek ~43%). Z sniperką w łapie i bez lunety nie ma krzyżyka.
+- Boty: sniperka na cele dalsze niż 6 kratek po 0,9 s celowania. Protokół 14.
+
+### Amunicja i broń po zabitym misiu (od 0.0.6.9, wersja testowa)
+
+- Psikacz strzela bez końca. Broń z kratki daje zapas `AMMO_PICKUP`: pompka 6, szturmak 45 (5 × 9), polewaczka 100 (5 × 20),
+  bazia 6, sniperka 6 (od 0.0.6.10). Każda kulka serii zużywa jeden pocisk. Pusta broń znika z łapy (wraca psikacz).
+- Kratka z bronią, którą miś już ma, dokłada drugi taki zapas; limit `AMMO_MAX` = 2 × zapas z kratki. Z pełnym zapasem
+  kratka zostaje dla innych. Broń na kratce odnawia się po 30 s (`ITEM_RESPAWN`, wcześniej 15 s).
+- Zabity miś zostawia każdą broń z pociskami (`Drop`, białe kółko) na `DROP_LIFE` = 30 s; podnieść ją można po 0,6 s.
+  Podniesienie bierze tyle pocisków, ile się zmieści, reszta leży dalej. Protokół 13 (`"am"`, `"dr"`).
+
+### Szturmak – karabin szturmowy (od 0.0.6.4, wersja testowa; nazwa i kolory od 0.0.6.5)
+
+- Leży na podłodze na kratkach `K` (edytor: **Bronie** → **Szturmak**), podnoszony i odnawiany tak jak pompka. Klawisz `3`.
+- Seria: 10 strzałów na sekundę, dopóki trzymasz lewy przycisk, ale najwyżej 9 kulek (`RIFLE_BURST`) – potem nowe kliknięcie.
+  Odrzut: każda kulka serii podbija celownik o 0,012 rad w górę i 0,006 rad w prawo (9 kulek ≈ 6° i 3°), broń w widoku też idzie w górę i w prawo; 10 HP za trafienie (od 0.0.6.6; 10 trafień = miś, pełna seria 9 kulek = 90 HP).
+  Każda kulka ma losowe odchylenie ~1,3° (z daleka seria się rozsiewa: na 15 kratkach trafia ~78%). Zasięg jak psikacz.
+- Boty z karabinem strzelają krótkimi seriami; pompkę wolą z bliska (do 7 kratek).
+- Kolory, po których rozróżnia się bronie (0.0.6.5): psikacz różnokolorowy, pompka zielona, szturmak pomarańczowy.
+- Psikacz od 0.0.6.4 jest o 40% mniejszy, od 0.0.6.5 jeszcze o 15% mniejszy i bliżej gracza.
+
+### Pompka – strzelba (od 0.0.6.0, wersja testowa; nazwy „psikacz” i „pompka” od 0.0.6.3)
+
+- Leży na podłodze na kratkach `G` (w edytorze: grupa **Bronie** → **Pompka**). Miś podnosi ją, przechodząc
+  przez kratkę (do 0,7 kratki od środka), i od razu bierze do łapy. Po 30 s (od 0.0.6.9) na kratce leży nowa. Śmierć = utrata pompki (zostaje na ziemi, jeśli miała pociski).
+- Klawisz `2` (albo kółko myszy) – pompka, `1` – psikacz. Inne misie i boty widać z pompką w łapach.
+- Strzał to 10 kulek śrutu w stożku o promieniu ~5,6° (od 0.0.6.2; wcześniej ~4,3°). Każda kulka liczy się osobno (hitscan na serwerze):
+  do 3 kratek zabiera 10 HP (wszystkie 10 kulek = cały miś), dalej coraz mniej (liniowo do 1 HP na 12 kratkach),
+  a kulki lecą najwyżej 18 kratek. Średnio (pomiar 200 strzałów): 3 kratki – 99 HP, 4 – 73, 6 – 33, 8 – 17, 10 – 8, 12 – 2.
+- Bez serii: każdy strzał wymaga nowego kliknięcia, przeładowanie (pompka) trwa 1 s – kliknięcie w trakcie przepada.
+- Boty, które podniosą pompkę, strzelają z niej do celu bliżej niż 7 kratek, dalej – z psikacza.
+- Kierunki kulek liczy serwer i klienci z numeru strzału (`pellet_offsets` w `common.py`), więc w stanie gry idzie tylko
+  numer strzału i odległości kulek. Protokół 10.
 
 ## Pliki
 

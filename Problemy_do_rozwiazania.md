@@ -38,8 +38,9 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 | 14 | Brak limitu graczy i ochrony przed zalewem pakietów | ⏸ |
 | 15 | Serwer po 1 s przyjmuje dowolną pozycję klienta (teleport) | ⏸ |
 | 16 | Pakiet stanu przy 16 misiach to ok. 2,5–2,9 KB – 2 fragmenty IP na pakiet | ⏸ |
+| 17 | Na niektórych komputerach pełny ekran nie mieści się na monitorze (nie widać całego obrazu) | 🟠 |
 
-**Kolejność prac (propozycja):** 1, 2, 3, 4, 6, 7 i 10 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3, 0.0.4.12, 0.0.4.9, 0.0.4.11, 0.0.4.14), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
+**Kolejność prac (propozycja):** 1, 2, 3, 4, 6, 7 i 10 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3, 0.0.4.12, 0.0.4.9, 0.0.4.11, 0.0.4.14), potem 17 (pełny ekran), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
 (serwer konsolowy i gra przez internet).
 
 ---
@@ -74,9 +75,36 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 - **Zrobione:** miś pamięta nick z napisu (`bear.nick`), a `apply_state` przy innym `pl["n"]` ustawia
   `bear.tag.text` – tylko przy zmianie, nie w każdym stanie gry (patrz problem 5).
 
+### 17. Pełny ekran nie mieści się na monitorze
+
+Zgłoszenie autora (zapisane wiernie, 18.12.2026):
+
+> * Na niektórych komputerach w trybie pełnoekranowym obraz nie mieści się na całym monitorze (nie widać całego obrazu).
+
+**Uwagi techniczne (do sprawdzenia, przyczyna jeszcze nieznana):**
+- Pełny ekran z rozdzielczością „natywna” to dziś okno bez ramek na cały monitor (`apply_display()` w `client.py`:
+  `borderless` + `fullscreen` Ursiny). Rozmiar monitora Ursina bierze z `window.main_monitor` przy starcie;
+  jeśli zwróci zły rozmiar albo zły monitor, okno wyjdzie poza ekran.
+- **Najbardziej podejrzane: powiększenie ekranu w Windows (125%, 150%).** `enable_dpi_awareness()` włącza
+  świadomość DPI przed Ursiną, ale gdy się nie uda (albo `MiskiLL.exe` ma inne ustawienia zgodności, np. ręcznie
+  ustawione „Zastąp skalowanie DPI”), Ursina dostaje rozmiar „logiczny” (np. 1536x864 przy 1920x1080 i 125%)
+  i obraz jest przycięty albo przesunięty. Dodatkowo skala myszy liczona jest z `GetDpiForSystem()` – przy
+  dwóch monitorach o różnym powiększeniu może się nie zgadzać z monitorem, na którym jest gra.
+- **Kilka monitorów:** gra może ustawić rozmiar głównego monitora, a pojawić się na drugim (inny rozmiar/pozycja).
+- **Telewizor przez HDMI (overscan):** telewizor sam przycina brzegi obrazu – wtedy to nie błąd gry, ale gracz widzi
+  to samo. Pomaga ustawienie w telewizorze („Dopasuj do ekranu”, „Just Scan”) albo w sterowniku karty.
+- **Prawdziwy pełny ekran (mniejsza rozdzielczość):** `window.size` + `requestProperties`; niektóre sterowniki
+  odmawiają trybu albo zostawiają stary rozmiar okna, a Ursina liczy ekran dla nowego.
+- Co zebrać od gracza, u którego to występuje: rozdzielczość i powiększenie w Windows, liczba monitorów
+  (czy to telewizor), ustawienie „Rozdzielczość” w menu Esc, zrzut ekranu. Warto dopisać do dziennika gry przy starcie:
+  rozmiar monitora wg Ursiny, `app.win.getXSize()/getYSize()`, wynik `enable_dpi_awareness()` i DPI systemu.
+- Możliwe poprawki: po przejściu na pełny ekran porównać rzeczywisty rozmiar okna (`app.win`) z rozmiarem monitora
+  i poprawić go; pozycja okna jawnie (0, 0) monitora, na którym jest gra; DPI czytać dla monitora gry
+  (`GetDpiForWindow`); w razie kłopotów przełącznik „tryb zgodności pełnego ekranu” w menu Esc.
+
 ---
 
-## 🟢 Niski priorytet
+## 🟢 Niski priorytet Niski priorytet
 
 ### 3. ✅ Powrót do gry po awarii: „duch” i nick z numerem – rozwiązane w 0.0.4.3
 - **Zrobione:** klient losuje przy starcie identyfikator sesji (`SESSION_ID`) i wysyła go w `hello` jako
@@ -327,6 +355,17 @@ Punkty od autora (zapisane wiernie, 17.12.2026):
 Uwagi techniczne: apteczki i bronie jako przedmioty do podniesienia, stawiane w edytorze map (nowy rodzaj
 kratki), z czasem odnowienia po podniesieniu; serwer pilnuje HP i rodzaju broni. Bronie różnią się
 szybkostrzelnością, obrażeniami i zasięgiem kulek; boty powinny umieć szukać apteczek (kolejne BFS – patrz problem 1).
+
+**Postęp:** 0.0.5.0 – pierwszy krok: kolorowy pistolecik jako broń domyślna (klawisz 1, bez końca pocisków,
+strzał co 0,6 s, kulki o połowę mniejsze, 24 HP) i spis broni `WEAPONS` w `common.py`. Dalej: kolejne bronie i apteczki.
+0.0.6.0 (wersja testowa) – **strzelba** pod klawiszem 2: 10 kulek śrutu z rozrzutem, z bliska cały miś, dalej obrażenia
+mocno spadają, bez serii, przeładowanie 1 s; leży na podłodze (kratka `G`, w edytorze grupa „Bronie”), odnawia się po 15 s,
+ginie z misiem; boty jej używają z bliska. Mapa „Testowa”. Po testach: przerobić i dodać od nowa wszystkie mapy (życzenie
+autora). 0.0.6.3: nazwy „Psikacz” (1) i „Pompka” (2). 0.0.6.4: **karabin szturmowy** (3, kratka `K`, seria 10/s, 6 HP),
+psikacz o 40% mniejszy. 0.0.6.5: kolory (psikacz różnokolorowy, pompka zielona, szturmak pomarańczowy), nazwa „Szturmak”,
+seria do 9 kulek, odrzut w górę i w prawo. 0.0.6.6: szturmak 10 HP/kulkę. 0.0.6.7: **polewaczka** (4, uzi, kratka `U`, 20 kulek/s po 5 HP, seria do 20,
+odrzut łukiem w górę i w lewo) i **bazia** (5, bazooka, kratka `Z`, wolna kula co 3 s, 200 HP prosto, 8 odłamków po 25 HP). 0.0.6.8: bazia 300 HP prosto, odłamki po 37 HP. 0.0.6.9: amunicja (pompka 6, szturmak 45, polewaczka 100, bazia 6; doładowanie z kratki do 2× zapasu), broń zabitego misia leży 30 s, odnowa broni na kratce 30 s. 0.0.6.10: **sniperka** (6, kratka `N`, luneta pod prawym przyciskiem, celny strzał = eliminacja, 6 kul, przeładowanie 1 s). 0.0.6.11: luneta jako przełącznik (prawy przycisk), kołysanie lufy w lunecie. 0.0.6.12: autor przerobił wszystkie mapy pod nowe bronie (9 map), mapa „Testowa” i „Smaczne popołudnie II” usunięte, instalator kasuje stary folder `mapy` – wersja testowa do publikacji na GitHub.
+Dalej: apteczki (np. kratka `+`), boty szukające broni.
 
 ### 5. Wybór drużyny i balansowanie drużyn
 

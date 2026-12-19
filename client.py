@@ -26,7 +26,12 @@ from common import (
     JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MAX_SHOT_RANGE, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
     EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
     TEAM_FUR, TEAM_NAMES, WALL_CHARS, GameMap, MapDownload, decode, encode,
-    clock, keep_apart,
+    clock, keep_apart, pellet_offsets,
+    SHOTGUN_PELLETS, SHOTGUN_RANGE, SHOTGUN_RELOAD, TEST_BUILD, WEAPON_NAMES, WEAPON_PISTOL, WEAPON_SHOTGUN,
+    RIFLE_BURST, RIFLE_COOLDOWN, WEAPON_RIFLE, RIFLE_CHAR, SHOTGUN_CHAR,
+    WEAPONS, WEAPON_SMG, WEAPON_BAZOOKA, SMG_CHAR, BAZOOKA_CHAR, SMG_BURST, SMG_COOLDOWN, BAZOOKA_RELOAD,
+    BAZOOKA_SPEED, BAZOOKA_FRAGMENTS, BAZOOKA_RANGE, ITEM_WEAPONS, WEAPON_SNIPER, SNIPER_CHAR, SNIPER_RELOAD,
+    SNIPER_RANGE,
 )
 from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, scan_maps, share_download
 from siec import ServerFinder, choose_server, local_addresses, same_server, server_label, server_pref
@@ -37,7 +42,64 @@ SESSION_ID = secrets.token_hex(8)
 
 SERVER_ROWS = 3             # ile serwerów z sieci mieści się w menu Esc
 SEND_RATE = 30              # wysyłki pozycji na sekundę
-MUZZLE_OFFSET = (0.32, -0.3, 0.98)   # wylot lufy względem oczu: w prawo, w górę, do przodu (broń + błysk)
+# 0.0.6.3: obie bronie cofnięte w stronę gracza – widać ok. 2/3 broni (tył jest już za krawędzią ekranu)
+PISTOL_VIEW_Z = 0.37                 # psikacz w widoku z pierwszej osoby (było 0.65, potem 0.47)
+PISTOL_SCALE = 0.51                  # 0.0.6.4: -40% (był wielki jak karabin), 0.0.6.5: jeszcze -15%
+MUZZLE_OFFSET = (0.24, -0.22, PISTOL_VIEW_Z + 0.33 * PISTOL_SCALE)   # wylot lufy względem oczu: w prawo, w górę, do przodu
+RIFLE_VIEW_POS = (0.25, -0.31, 0.44)  # szturmak (karabin szturmowy) w widoku z pierwszej osoby
+RIFLE_KICK_UP = 0.012                 # odrzut szturmaka: tyle radianów w górę na każdą kulkę serii (9 kulek ≈ 6°)
+RIFLE_KICK_RIGHT = 0.006              # ...i w prawo (9 kulek ≈ 3°)
+RIFLE_VIEW_SCALE = 0.8
+RIFLE_MUZZLE_Z = 0.56                 # wylot lufy karabinu w jego własnym układzie
+RIFLE_BARREL_Y = 0.045
+RIFLE_MUZZLE_OFFSET = (RIFLE_VIEW_POS[0], RIFLE_VIEW_POS[1] + RIFLE_BARREL_Y * RIFLE_VIEW_SCALE,
+                       RIFLE_VIEW_POS[2] + RIFLE_MUZZLE_Z * RIFLE_VIEW_SCALE)
+SHOTGUN_VIEW_POS = (0.27, -0.3, 0.47)  # było 0.72  # strzelba w widoku z pierwszej osoby (względem kamery)
+SHOTGUN_MUZZLE_Z = 0.42               # wylot lufy strzelby w jej własnym układzie (z do przodu)
+SHOTGUN_BARREL_Y = 0.032
+SHOTGUN_VIEW_SCALE = 0.9
+SHOTGUN_MUZZLE_OFFSET = (SHOTGUN_VIEW_POS[0], SHOTGUN_VIEW_POS[1] + SHOTGUN_BARREL_Y * SHOTGUN_VIEW_SCALE,
+                         SHOTGUN_VIEW_POS[2] + SHOTGUN_MUZZLE_Z * SHOTGUN_VIEW_SCALE)
+# 0.0.6.7: polewaczka (uzi) – krótka, w serii bije w górę i w lewo (łukiem)
+SMG_VIEW_POS = (0.24, -0.27, 0.42)
+SMG_VIEW_SCALE = 0.85
+SMG_MUZZLE_Z = 0.33                   # wylot lufy polewaczki w jej własnym układzie
+SMG_BARREL_Y = 0.015
+SMG_MUZZLE_OFFSET = (SMG_VIEW_POS[0], SMG_VIEW_POS[1] + SMG_BARREL_Y * SMG_VIEW_SCALE,
+                     SMG_VIEW_POS[2] + SMG_MUZZLE_Z * SMG_VIEW_SCALE)
+SMG_KICK_UP = 0.006                   # odrzut na kulkę: w górę (słabnie w czasie serii)...
+SMG_KICK_LEFT = 0.005                 # ...i w lewo (rośnie w czasie serii) – razem łuk w górę i w lewo
+SMG_PINK = (255, 45, 175)             # jaskraworóżowe kulki polewaczki
+# 0.0.6.7: bazia (bazooka) – gruba rura na prawym ramieniu
+BAZOOKA_VIEW_POS = (0.33, -0.27, 0.3)
+BAZOOKA_VIEW_SCALE = 0.85
+BAZOOKA_TUBE = 0.17                   # średnica rury (kula bazi ma podobną wielkość)
+BAZOOKA_MUZZLE_Z = 0.42
+BAZOOKA_MUZZLE_OFFSET = (BAZOOKA_VIEW_POS[0], BAZOOKA_VIEW_POS[1], BAZOOKA_VIEW_POS[2] + BAZOOKA_MUZZLE_Z * BAZOOKA_VIEW_SCALE)
+# 0.0.6.10: sniperka – długa, szaro-brązowa; luneta pod prawym przyciskiem myszy
+SNIPER_VIEW_POS = (0.25, -0.29, 0.42)
+SNIPER_VIEW_SCALE = 0.85
+SNIPER_MUZZLE_Z = 0.7
+SNIPER_BARREL_Y = 0.0
+SNIPER_MUZZLE_OFFSET = (SNIPER_VIEW_POS[0], SNIPER_VIEW_POS[1] + SNIPER_BARREL_Y * SNIPER_VIEW_SCALE,
+                        SNIPER_VIEW_POS[2] + SNIPER_MUZZLE_Z * SNIPER_VIEW_SCALE)
+SNIPER_ZOOM = 5.0                     # przybliżenie lunety (pole widzenia 5 razy węższe)
+SNIPER_AIM_SLOW = 0.6                 # w lunecie mysz obraca jeszcze wolniej (ponad zwykłe 1/SNIPER_ZOOM)
+# 0.0.6.11: w lunecie lufa sama „ucieka” (życzenie autora) – płynne, nieregularne kołysanie celownika
+# (suma kilku sinusów o różnych częstotliwościach); trzeba je poprawiać myszą. Wychylenie w radianach
+# (miś 20 kratek dalej ma ok. 0,033 rad szerokości).
+SNIPER_SWAY = ((0.014, 0.23), (0.009, 0.41), (0.005, 0.83))   # (wychylenie w poziomie, częstotliwość Hz)
+SNIPER_SWAY_Y = 0.75                  # w pionie trochę mniej niż w poziomie
+SNIPER_BALL_SIZE = 0.05
+SNIPER_BALL_SPEED = 120.0             # kulka sniperki leci bardzo szybko
+RELOAD_TIMES = {WEAPON_SHOTGUN: SHOTGUN_RELOAD, WEAPON_BAZOOKA: BAZOOKA_RELOAD, WEAPON_SNIPER: SNIPER_RELOAD}   # bronie z paskiem przeładowania
+PICKUP_MESSAGES = {
+    WEAPON_SHOTGUN: "Masz pompkę! Klawisz 2 – pompka, 1 – psikacz",
+    WEAPON_RIFLE: "Masz szturmak! Klawisz 3 – szturmak (seria do 9 kulek), 1 – psikacz",
+    WEAPON_SMG: "Masz polewaczkę! Klawisz 4 – polewaczka (seria do 20 kulek), 1 – psikacz",
+    WEAPON_BAZOOKA: "Masz bazię! Klawisz 5 – bazia (strzał co 3 sekundy), 1 – psikacz",
+    WEAPON_SNIPER: "Masz sniperkę! Klawisz 6, prawy przycisk myszy – luneta, 1 – psikacz",
+}
 
 BEAR_COLORS = [
     (139, 90, 43), (240, 240, 235), (60, 60, 60), (205, 133, 63),
@@ -96,6 +158,12 @@ def clean_player(pl):
         "hp": int(_num(pl["hp"], -10 ** 6, 10 ** 6)), "al": bool(pl["al"]),
         "sp": _int(pl["sp"]), "s": _int(pl.get("s", 0)), "d": _int(pl.get("d", 0)), "c": _int(pl.get("c", 0)),
         "rs": _num(pl.get("rs", 0.0), 0.0, 3600.0),
+        "w": pl.get("w") if pl.get("w") in WEAPONS else WEAPON_PISTOL,
+        "ow": {w for w in _list(pl.get("ow", [])) if w in WEAPONS and w != WEAPON_PISTOL},   # podniesione bronie
+        # zapas pocisków każdej podniesionej broni (lista w kolejności rosnących numerów broni z "ow")
+        "am": {w: _int(n, 0, 10 ** 6) for w, n in zip(sorted(w for w in _list(pl.get("ow", []))
+                                                             if w in WEAPONS and w != WEAPON_PISTOL),
+                                                      _list(pl.get("am", [])))},
     }
 
 
@@ -107,9 +175,25 @@ def clean_flag(f):
 
 
 def clean_shot(sh):
-    return {"o": _int(sh["o"]), "x": _num(sh["x"]), "y": _num(sh["y"]), "z": _num(sh["z"]),
-            "a": _num(sh["a"]), "p": _num(sh["p"], -2.0, 2.0), "d": _num(sh["d"], 0.0, MAX_COORD),
-            "h": _int(sh.get("h", 0))}
+    out = {"o": _int(sh["o"]), "x": _num(sh["x"]), "y": _num(sh["y"]), "z": _num(sh["z"]),
+           "a": _num(sh["a"]), "p": _num(sh["p"], -2.0, 2.0), "d": _num(sh["d"], 0.0, MAX_COORD),
+           "h": _int(sh.get("h", 0)),
+           "w": sh["w"] if sh.get("w") in (WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER) else WEAPON_PISTOL}
+    if out["w"] == WEAPON_BAZOOKA:                 # bazia: numer kuli; wybuch – kierunki i odległości odłamków
+        out["r"] = _int(sh.get("r", 0))
+        out["e"] = bool(sh.get("e", 0))
+        if out["e"]:
+            fa = [_num(v, -100.0, 100.0) for v in _list(sh["fa"])][:BAZOOKA_FRAGMENTS * 2]
+            fp = [_num(v, -2.0, 2.0) for v in _list(sh["fp"])][:len(fa)]
+            fd = [_num(v, 0.0, MAX_COORD) for v in _list(sh["fd"])][:len(fa)]
+            if not len(fa) == len(fp) == len(fd):
+                raise ValueError("złe odłamki")
+            out.update({"fa": fa, "fp": fp, "fd": fd})
+    if sh.get("w") == WEAPON_SHOTGUN:              # strzelba: numer strzału, odległości i trafienia kulek śrutu
+        ds = [_num(d, 0.0, MAX_COORD) for d in _list(sh["ds"])][:SHOTGUN_PELLETS]
+        hs = [bool(h) for h in _list(sh.get("hs", []))][:len(ds)]
+        out.update({"w": WEAPON_SHOTGUN, "s": _int(sh["s"], 0, 10 ** 9), "ds": ds, "hs": hs + [False] * (len(ds) - len(hs))})
+    return out
 
 
 def clean_vote(v):
@@ -139,6 +223,10 @@ def clean_state(msg):
         "rw": str(msg.get("rw", ""))[:120],         # kto wygrał rundę ("" – runda trwa)
         "flim": _int(msg.get("flim", 0), 0, 1000),  # „każdy na każdego”: fragi do wygranej
         "vote": clean_vote(msg["vote"]) if msg.get("vote") is not None else None,
+        "it": [bool(v) for v in _list(msg.get("it", []))][:4096],   # które bronie leżą na mapie
+        # broń po zabitych misiach: (numer, x, y, z, broń)
+        "dr": [(_int(d[0]), _num(d[1]), _num(d[2]), _num(d[3]), d[4]) for d in _list(msg.get("dr", []))[:200]
+               if isinstance(d, list) and len(d) == 5 and d[4] in WEAPONS and d[4] != WEAPON_PISTOL],
     }
     if mode == MODE_CTF:
         ts = _list(msg.get("ts", [0, 0]))
@@ -260,14 +348,14 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     configure_frozen_panda()
     from panda3d.core import WindowProperties
     from ursina import (
-        Button, Entity, InputField, Sky, Slider, Text, Texture, Ursina, Vec3, application, camera, color, destroy,
+        Button, Entity, InputField, Mesh, Sky, Slider, Text, Texture, Ursina, Vec3, application, camera, color, destroy,
         held_keys, invoke, time as utime, window,
     )
     from pathlib import Path
 
     from ursina.shaders import basic_lighting_shader
 
-    from efekty import KOLOR_SHADER, MUR_SHADER, TRAWA_SHADER, Bees, ShotEffects, Sounds   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
+    from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, vivid_color   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
     import os
@@ -440,6 +528,488 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 raised(cells, st.base, st.base + lvl * LEVEL_HEIGHT, lvl)
         return root
 
+    # --- Rurki (lufa, szyjka zasobnika) ----------------------------------
+
+    def tube_mesh(sides=20):
+        """Rura o średnicy 1 i długości 1 wzdłuż osi z (od -0.5 do 0.5), z gładkimi normalnymi
+        (bez numpy – Mesh.generate_normals go wymaga, a gra go nie ma)."""
+        verts, norms, tris = [], [], []
+        for i in range(sides + 1):
+            ang = 2 * math.pi * i / sides
+            nx, ny = math.cos(ang), math.sin(ang)
+            for z in (-0.5, 0.5):
+                verts.append(Vec3(nx * 0.5, ny * 0.5, z))
+                norms.append(Vec3(nx, ny, 0))
+        for i in range(sides):
+            a, b, c, d = 2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3
+            tris += [a, b, c, b, d, c]
+        return Mesh(vertices=verts, triangles=tris, normals=norms)
+
+    # --- Kolorowy pistolecik na kulki (0.0.5.0) ----------------------------
+    # Wzór od autora: pistolet do paintballa – grafitowy korpus, turkusowe wstawki, pomarańczowe dodatki,
+    # przezroczysty zasobnik pełen kolorowych kulek na górze. Tylko wygląd: strzela jak dawny Miodomiot.
+    GRAFIT = (62, 64, 72)
+    TURKUS = (40, 185, 205)
+    POMARANCZ = (255, 130, 30)
+    PISTOL_MUZZLE_Z = 0.31        # wylot lufy w układzie pistoletu (z do przodu)
+    def make_pistol(parent, **kw):
+        """Pistolecik z prostych brył; z = do przodu, y = w górę. Zwraca całość (Entity)."""
+        root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+
+        def box(col, scale, **pos):
+            return Entity(parent=root, model="cube", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def ball(col, scale, **pos):
+            return Entity(parent=root, model="sphere", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def tube(col, diameter, length, **pos):
+            # każda rurka ma własną siatkę (jedną wspólną Ursina przepięłaby tylko do ostatniej)
+            return Entity(parent=root, model=tube_mesh(), color=color.rgb32(*col), scale=(diameter, diameter, length),
+                          shader=KOLOR_SHADER, **pos)
+
+        # korpus: grafitowy zamek z szyną na górze, turkusowy przód, pomarańczowy tył
+        box(GRAFIT, (0.085, 0.085, 0.3), z=-0.06)
+        box((40, 42, 48), (0.05, 0.018, 0.27), y=0.05, z=-0.06)                  # szyna
+        box(TURKUS, (0.095, 0.095, 0.1), z=0.12)                                 # turkusowy przód
+        box(TURKUS, (0.09, 0.03, 0.18), y=-0.045, z=0.02)                         # turkusowy spód zamka
+        box(POMARANCZ, (0.092, 0.07, 0.035), z=-0.22)                             # pomarańczowy tył
+        box(POMARANCZ, (0.1, 0.035, 0.04), y=0.005, z=0.03)                       # pomarańczowa płytka z boku
+        for side in (-1, 1):
+            ball((210, 40, 160), 0.028, x=0.047 * side, y=0.015, z=-0.1)         # różowe pokrętła
+        # lufa: okrągła, z pomarańczowym pierścieniem i ciemnym wylotem
+        tube(POMARANCZ, 0.07, 0.03, z=0.18)
+        tube(GRAFIT, 0.055, 0.14, z=0.24)
+        tube((30, 30, 34), 0.065, 0.03, z=PISTOL_MUZZLE_Z - 0.015)
+        # rączka: turkusowa, pochylona do tyłu, z pomarańczowymi okładkami i pomarańczową stopką
+        grip = Entity(parent=root, y=-0.04, z=-0.15, rotation_x=-14)
+        Entity(parent=grip, model="cube", color=color.rgb32(*TURKUS), scale=(0.075, 0.2, 0.09), y=-0.1,
+               shader=KOLOR_SHADER)
+        Entity(parent=grip, model="cube", color=color.rgb32(*POMARANCZ), scale=(0.082, 0.12, 0.04), y=-0.1,
+               z=-0.015, shader=KOLOR_SHADER)
+        Entity(parent=grip, model="cube", color=color.rgb32(*POMARANCZ), scale=(0.085, 0.025, 0.1), y=-0.205,
+               shader=KOLOR_SHADER)
+        Entity(parent=grip, model="sphere", color=color.rgb32(30, 30, 34), scale=(0.045, 0.045, 0.06), y=-0.205,
+               z=-0.065, shader=KOLOR_SHADER)                                     # czarny zbiorniczek powietrza
+        # kabłąk i spust
+        box(GRAFIT, (0.025, 0.014, 0.1), y=-0.13, z=-0.04)
+        box(GRAFIT, (0.025, 0.08, 0.014), y=-0.09, z=0.01)
+        box(POMARANCZ, (0.018, 0.05, 0.016), y=-0.085, z=-0.05, rotation_x=15)  # spust
+        # 0.0.6.3: bez zasobnika z kolorowymi kulkami na górze (próba autora)
+        return root
+
+    # --- Strzelba na kulki (0.0.6.1) ----------------------------------------
+    # Wzór od autora (drugi obrazek, 0.0.6.1 – krótsza niż w 0.0.6.0): czarna kolba z chwytem pistoletowym,
+    # ciemny zamek w kolorowe chlapnięcia farby z czarną szyną na górze, lufa i rura pod nią mieniące się
+    # fioletem, turkusem i złotem, fioletowy hamulec wylotowy z muszką i zielono-turkusowo-niebieska pompka.
+    # 0.0.6.5: dominujący kolor ZIELONY (życzenie autora – bronie rozróżnia się po kolorze)
+    FIOLET = (40, 165, 70)        # lufa, hamulec, obejma (dawniej fioletowe)
+    TURKUS2 = (125, 215, 75)      # jasnozielony środek lufy i rury
+    ZLOTO = (75, 125, 40)         # oliwkowy przód rury
+    LIMONKA = (150, 225, 40)
+    NIEBIESKI = (30, 115, 55)     # ciemnozielony przód pompki
+    CZARNY = (30, 56, 34)         # kolba i drobne części: bardzo ciemna zieleń
+    SPLASH = [(255, 70, 90), (255, 210, 40), (60, 210, 90), (60, 150, 255), (255, 130, 30), (200, 80, 230),
+              (40, 215, 215), (255, 90, 170), (150, 230, 60)]
+
+    def make_shotgun(parent, detail=True, **kw):
+        """Strzelba z prostych brył; z = do przodu, y = w górę. Zwraca całość (Entity) z polem .pump
+        (pompka, przesuwana przy przeładowaniu). detail=False – mniej szczegółów (misie, broń na podłodze)."""
+        root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+        rng = random.Random(12)
+
+        def box(col, scale, parent=root, **pos):
+            return Entity(parent=parent, model="cube", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def tube(col, diameter, length, parent=root, **pos):
+            return Entity(parent=parent, model=tube_mesh(), color=color.rgb32(*col),
+                          scale=(diameter, diameter, length), shader=KOLOR_SHADER, **pos)
+
+        # kolba: czarna, z gumową stopką i chwytem pistoletowym
+        box(CZARNY, (0.07, 0.15, 0.03), y=-0.045, z=-0.385)
+        box(CZARNY, (0.064, 0.09, 0.2), y=-0.03, z=-0.28, rotation_x=-7)
+        box((55, 100, 60), (0.066, 0.035, 0.12), y=-0.05, z=-0.31, rotation_x=-7)       # wgłębienie kolby
+        box(CZARNY, (0.06, 0.15, 0.075), y=-0.09, z=-0.175, rotation_x=-24)            # chwyt
+        # zamek: ciemny, w kolorowe chlapnięcia, z czarną szyną i okienkiem wyrzutnika
+        box((45, 95, 50), (0.08, 0.095, 0.2), z=-0.055)
+        box(CZARNY, (0.034, 0.016, 0.19), y=0.055, z=-0.055)
+        if detail:
+            for i in range(7):                                                         # ząbki szyny
+                box((20, 20, 24), (0.04, 0.008, 0.01), y=0.064, z=-0.14 + i * 0.028)
+        box((20, 20, 24), (0.004, 0.03, 0.08), x=0.04, y=0.015, z=-0.02)              # okienko wyrzutnika
+        box((185, 185, 195), (0.005, 0.012, 0.05), x=0.041, y=0.015, z=-0.02)        # zamek (srebrny)
+        for _ in range(16 if detail else 6):                                          # chlapnięcia farby
+            side = rng.choice((-1, 1))
+            sz = rng.uniform(0.009, 0.024)
+            Entity(parent=root, model="sphere", color=color.rgb32(*rng.choice(SPLASH)), shader=KOLOR_SHADER,
+                   scale=(0.004, sz, sz * rng.uniform(1.0, 1.8)), x=side * 0.041, y=rng.uniform(-0.04, 0.04),
+                   z=rng.uniform(-0.15, 0.04), rotation_x=rng.uniform(-40, 40))
+        star = Entity(parent=root, x=-0.0425, y=0.0, z=-0.09)                         # „graffiti”
+        for i, col in enumerate(((255, 210, 40), (255, 90, 170), (60, 150, 255))):
+            box(col, (0.003, 0.05 - i * 0.012, 0.012), parent=star, rotation_x=i * 60)
+            box(col, (0.003, 0.012, 0.07 - i * 0.015), parent=star, rotation_x=i * 60 + 30)
+        # kabłąk i spust
+        box(CZARNY, (0.02, 0.012, 0.09), y=-0.095, z=-0.085)
+        box(CZARNY, (0.02, 0.05, 0.012), y=-0.072, z=-0.04)
+        box((20, 20, 24), (0.014, 0.04, 0.012), y=-0.065, z=-0.09, rotation_x=15)
+        # lufa: fiolet -> turkus -> fiolet, z otworami z przodu, hamulcem wylotowym i muszką
+        y = SHOTGUN_BARREL_Y
+        tube(FIOLET, 0.054, 0.11, y=y, z=0.1)             # 0.0.6.2: grubsza lufa (było 0.042)
+        tube(TURKUS2, 0.054, 0.13, y=y, z=0.22)
+        tube(FIOLET, 0.054, 0.12, y=y, z=0.345)
+        if detail:
+            for i in range(3):
+                for side in (-1, 1):
+                    box(CZARNY, (0.004, 0.014, 0.03), x=0.027 * side, y=y, z=0.3 + i * 0.035)
+        tube(FIOLET, 0.068, 0.06, y=y, z=SHOTGUN_MUZZLE_Z - 0.03)                     # hamulec wylotowy
+        for side in (-1, 1):
+            box(CZARNY, (0.004, 0.022, 0.035), x=0.034 * side, y=y, z=SHOTGUN_MUZZLE_Z - 0.03)
+        box(CZARNY, (0.01, 0.03, 0.018), y=y + 0.042, z=SHOTGUN_MUZZLE_Z - 0.03)    # muszka
+        # rura pod lufą (turkus -> złoto) z fioletowym obejmą i fioletową radełkowaną zaślepką
+        tube(CZARNY, 0.036, 0.08, y=-0.03, z=0.08)
+        tube(TURKUS2, 0.036, 0.13, y=-0.03, z=0.24)
+        tube(ZLOTO, 0.036, 0.08, y=-0.03, z=0.345)
+        tube(FIOLET, 0.044, 0.04, y=-0.03, z=0.405)
+        box(FIOLET, (0.022, 0.075, 0.025), y=0.0, z=0.37)                              # obejma lufy i rury
+        # pompka: zielona -> turkusowa -> niebieska, karbowana (ruchoma)
+        pump = Entity(parent=root, y=-0.03, z=0.0)
+        tube(LIMONKA, 0.066, 0.08, parent=pump, z=0.12)
+        tube((95, 200, 90), 0.066, 0.04, parent=pump, z=0.18)
+        tube(NIEBIESKI, 0.066, 0.05, parent=pump, z=0.225)
+        if detail:
+            for i in range(4):
+                tube((110, 180, 30), 0.072, 0.008, parent=pump, z=0.092 + i * 0.019)
+        root.pump = pump
+        return root
+
+    # --- Karabin szturmowy (0.0.6.4) -----------------------------------------
+    # Wzór od autora: karabin w kolorowy „kamuflaż” z farby – niebieski i fioletowy z różowymi i pomarańczowymi
+    # chlapnięciami, żółte dodatki (rączka napinacza, przyciski), kolimator na górze, długie łoże z otworami,
+    # pionowy chwyt pod łożem, długi magazynek, ażurowa kolba.
+    # 0.0.6.5: dominujący kolor POMARAŃCZOWY (życzenie autora), dodatki żółte i brązowe
+    K_NIEB = (255, 140, 30)       # górna komora, kolba (dawniej niebieskie)
+    K_FIOL = (215, 95, 20)        # ciemniejszy pomarańcz: dolna komora, chwyty, magazynek
+    K_ROZ = (255, 175, 70)        # jasny pomarańcz: łoże, tłumik
+    K_POM = (110, 55, 20)         # brązowe paski i pierścień lufy
+    K_ZOLTY = (245, 230, 50)
+    K_CIEMNY = (36, 30, 28)
+    K_PLAMY = [(255, 220, 60), (200, 60, 30), (255, 205, 130), (120, 60, 20), (255, 110, 0), (250, 240, 120)]
+
+    def make_rifle(parent, detail=True, **kw):
+        """Karabin z prostych brył; z = do przodu, y = w górę. Wylot lufy: z = RIFLE_MUZZLE_Z, y = RIFLE_BARREL_Y."""
+        root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+        rng = random.Random(33)
+
+        def box(col, scale, parent=root, **pos):
+            return Entity(parent=parent, model="cube", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def tube(col, diameter, length, parent=root, **pos):
+            return Entity(parent=parent, model=tube_mesh(), color=color.rgb32(*col),
+                          scale=(diameter, diameter, length), shader=KOLOR_SHADER, **pos)
+
+        def splats(cx, cy, cz, half_x, size_y, size_z, count):
+            for _ in range(count if detail else max(2, count // 3)):
+                side = rng.choice((-1, 1))
+                sz = rng.uniform(0.01, 0.026)
+                Entity(parent=root, model="sphere", color=color.rgb32(*rng.choice(K_PLAMY)), shader=KOLOR_SHADER,
+                       scale=(0.004, sz, sz * rng.uniform(1.0, 2.0)), x=cx + side * (half_x + 0.001),
+                       y=cy + rng.uniform(-size_y, size_y) / 2, z=cz + rng.uniform(-size_z, size_z) / 2,
+                       rotation_x=rng.uniform(-50, 50))
+
+        # kolba: ażurowa (dwa ramiona), niebiesko-fioletowa, z ciemną stopką
+        box(K_NIEB, (0.05, 0.035, 0.17), y=0.03, z=-0.38)                                 # górne ramię
+        box(K_FIOL, (0.045, 0.03, 0.19), y=-0.035, z=-0.36, rotation_x=-22)                # dolne ramię (skos)
+        box(K_NIEB, (0.055, 0.14, 0.035), y=-0.01, z=-0.47)                                # tył kolby
+        box(K_CIEMNY, (0.06, 0.15, 0.012), y=-0.01, z=-0.492)                              # stopka
+        tube(K_FIOL, 0.04, 0.14, y=0.03, z=-0.25)                                         # rura kolby
+        splats(0, 0.0, -0.4, 0.027, 0.1, 0.12, 6)
+        # komora: dolna fioletowa, górna niebieska; żółte przyciski i rączka napinacza
+        box(K_FIOL, (0.066, 0.07, 0.24), y=0.0, z=-0.06)
+        box(K_NIEB, (0.064, 0.055, 0.26), y=0.06, z=-0.05)
+        box(K_CIEMNY, (0.03, 0.014, 0.25), y=0.094, z=-0.05)                              # szyna
+        box(K_ZOLTY, (0.05, 0.016, 0.03), y=0.08, z=-0.175)                               # rączka napinacza
+        for zz, yy in ((-0.15, 0.0), (-0.07, -0.02), (0.03, 0.03)):
+            box(K_ZOLTY, (0.072, 0.015, 0.015), y=yy, z=zz)                                # żółte przyciski
+        splats(0, 0.02, -0.06, 0.033, 0.11, 0.24, 14)
+        # kolimator na górze
+        box(K_NIEB, (0.05, 0.055, 0.075), y=0.13, z=-0.07)
+        box(K_CIEMNY, (0.036, 0.034, 0.08), y=0.135, z=-0.07)                              # okienko
+        tube(K_CIEMNY, 0.03, 0.02, x=0.032, y=0.125, z=-0.05, rotation_y=90)               # pokrętło
+        # chwyt pistoletowy, kabłąk, spust
+        grip = Entity(parent=root, y=-0.04, z=-0.13, rotation_x=-18)
+        box(K_FIOL, (0.052, 0.14, 0.06), parent=grip, y=-0.07)
+        box(K_NIEB, (0.054, 0.06, 0.03), parent=grip, y=-0.08, z=-0.012)
+        box(K_CIEMNY, (0.02, 0.012, 0.08), y=-0.075, z=-0.06)
+        box(K_ROZ, (0.014, 0.035, 0.012), y=-0.052, z=-0.075, rotation_x=15)               # różowy spust
+        # długi magazynek (lekko wygięty do przodu)
+        mag = Entity(parent=root, y=-0.04, z=0.03, rotation_x=10)
+        box(K_FIOL, (0.045, 0.17, 0.07), parent=mag, y=-0.085)
+        box(K_NIEB, (0.047, 0.05, 0.072), parent=mag, y=-0.12)
+        box(K_POM, (0.048, 0.018, 0.073), parent=mag, y=-0.05)
+        # łoże: różowo-fioletowe z otworami, szyną i przednią muszką
+        box(K_ROZ, (0.066, 0.07, 0.3), y=0.045, z=0.22)
+        box(K_FIOL, (0.067, 0.025, 0.12), y=0.03, z=0.26)
+        box(K_CIEMNY, (0.03, 0.014, 0.3), y=0.087, z=0.22)
+        if detail:
+            for i in range(5):                                                              # otwory w łożu
+                for side in (-1, 1):
+                    box(K_CIEMNY, (0.004, 0.014, 0.035), x=0.034 * side, y=0.055, z=0.11 + i * 0.05)
+        box(K_POM, (0.068, 0.008, 0.05), y=0.07, z=0.13, rotation_x=30)                    # pomarańczowe pasy
+        box(K_POM, (0.068, 0.008, 0.05), y=0.07, z=0.17, rotation_x=30)
+        box(K_CIEMNY, (0.012, 0.035, 0.02), y=0.11, z=0.35)                                # muszka
+        box(K_CIEMNY, (0.012, 0.03, 0.02), y=0.11, z=-0.16)                                # szczerbinka
+        splats(0, 0.045, 0.22, 0.033, 0.06, 0.28, 10)
+        # pionowy chwyt pod łożem
+        box(K_FIOL, (0.04, 0.1, 0.045), y=-0.035, z=0.25)
+        # lufa: niebieska z plamkami, na końcu różowo-fioletowy tłumik płomienia
+        tube(K_NIEB, 0.03, 0.16, y=RIFLE_BARREL_Y, z=0.44)
+        tube(K_POM, 0.032, 0.02, y=RIFLE_BARREL_Y, z=0.43)
+        tube(K_ROZ, 0.042, 0.05, y=RIFLE_BARREL_Y, z=RIFLE_MUZZLE_Z - 0.025)
+        if detail:
+            for side in (-1, 1):
+                box(K_CIEMNY, (0.004, 0.008, 0.02), x=0.021 * side, y=RIFLE_BARREL_Y, z=RIFLE_MUZZLE_Z - 0.025)
+        return root
+
+    # --- Polewaczka (uzi, 0.0.6.7) -------------------------------------------
+    # Wzór od autora: krótki pistolet maszynowy w kolorowe chlapnięcia – kanciasta komora z rowkami, krótka
+    # gwintowana lufa, kolimator na górze, magazynek w chwycie, składana ażurowa kolba, limonkowe dodatki.
+    # Dominujący kolor CZERWONY (życzenie autora), dodatki limonkowe i różowe (różowe kulki).
+    U_CZER = (225, 35, 45)        # komora, chwyt
+    U_JASNY = (255, 95, 80)       # pokrywa komory, łoże
+    U_BORDO = (135, 15, 35)       # kolba, rowki, dół
+    U_ROZ = (255, 60, 170)        # różowe pasy (kulki polewaczki też są różowe)
+    U_LIMONKA = (185, 235, 40)
+    U_CIEMNY = (36, 30, 28)
+    U_PLAMY = [(255, 230, 60), (255, 60, 170), (255, 140, 30), (185, 235, 40), (255, 200, 200), (120, 10, 30)]
+
+    def make_smg(parent, detail=True, **kw):
+        """Polewaczka z prostych brył; z = do przodu, y = w górę. Wylot lufy: z = SMG_MUZZLE_Z, y = SMG_BARREL_Y."""
+        root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+        rng = random.Random(44)
+
+        def box(col, scale, parent=root, **pos):
+            return Entity(parent=parent, model="cube", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def tube(col, diameter, length, parent=root, **pos):
+            return Entity(parent=parent, model=tube_mesh(), color=color.rgb32(*col),
+                          scale=(diameter, diameter, length), shader=KOLOR_SHADER, **pos)
+
+        def splats(cy, cz, half_x, size_y, size_z, count):
+            for _ in range(count if detail else max(2, count // 3)):
+                side = rng.choice((-1, 1))
+                sz = rng.uniform(0.008, 0.022)
+                Entity(parent=root, model="sphere", color=color.rgb32(*rng.choice(U_PLAMY)), shader=KOLOR_SHADER,
+                       scale=(0.004, sz, sz * rng.uniform(1.0, 2.0)), x=side * (half_x + 0.001),
+                       y=cy + rng.uniform(-size_y, size_y) / 2, z=cz + rng.uniform(-size_z, size_z) / 2,
+                       rotation_x=rng.uniform(-50, 50))
+
+        # komora: kanciasta, czerwona, z jaśniejszą pokrywą i rowkami po bokach
+        box(U_CZER, (0.072, 0.075, 0.3), y=-0.005, z=0.0)
+        box(U_JASNY, (0.068, 0.03, 0.29), y=0.047, z=0.0)
+        box(U_ROZ, (0.074, 0.012, 0.26), y=0.026, z=0.0)                                   # różowy pas
+        if detail:
+            for i in range(3):                                                              # rowki
+                for side in (-1, 1):
+                    box(U_BORDO, (0.004, 0.008, 0.11), x=0.037 * side, y=-0.005 - i * 0.017, z=0.06)
+        box(U_CIEMNY, (0.026, 0.01, 0.22), y=0.066, z=0.0)                                # szyna
+        splats(0.01, 0.0, 0.036, 0.08, 0.28, 14)
+        # kolimator (ciemny, z turkusową szybką) i limonkowe pokrętło napinacza
+        box(U_CIEMNY, (0.04, 0.012, 0.06), y=0.077, z=-0.01)
+        box(U_CIEMNY, (0.046, 0.044, 0.055), y=0.105, z=-0.01)
+        box((90, 220, 200), (0.034, 0.03, 0.004), y=0.108, z=0.018)
+        tube(U_LIMONKA, 0.034, 0.022, x=-0.012, y=0.075, z=-0.115, rotation_x=90)
+        # przyrządy celownicze (przód i tył)
+        box(U_CZER, (0.05, 0.04, 0.02), y=0.075, z=0.135)
+        box(U_CZER, (0.05, 0.035, 0.02), y=0.072, z=-0.14)
+        # łoże z przodu i krótka gwintowana lufa
+        box(U_JASNY, (0.074, 0.066, 0.06), y=-0.01, z=0.175)
+        tube(U_CZER, 0.052, 0.05, y=SMG_BARREL_Y, z=0.225)
+        tube(U_ROZ, 0.04, 0.05, y=SMG_BARREL_Y, z=0.265)
+        tube(U_CIEMNY, 0.028, 0.06, y=SMG_BARREL_Y, z=SMG_MUZZLE_Z - 0.03)
+        if detail:
+            for i in range(4):                                                              # gwint
+                tube((80, 70, 70), 0.031, 0.004, y=SMG_BARREL_Y, z=SMG_MUZZLE_Z - 0.052 + i * 0.013)
+        # limonkowe ucho na pasek z boku
+        tube(U_LIMONKA, 0.026, 0.008, x=-0.04, y=0.0, z=0.12, rotation_y=90)
+        # chwyt z magazynkiem (w środku broni), kabłąk i limonkowy spust
+        grip = Entity(parent=root, y=-0.04, z=-0.035, rotation_x=-10)
+        box(U_CZER, (0.05, 0.16, 0.062), parent=grip, y=-0.08)
+        box(U_BORDO, (0.052, 0.1, 0.035), parent=grip, y=-0.08, z=-0.02)                  # okładzina
+        box(U_LIMONKA, (0.054, 0.022, 0.064), parent=grip, y=-0.165)                       # stopka magazynka
+        box(U_LIMONKA, (0.012, 0.03, 0.01), parent=grip, y=-0.02, z=-0.034)                # bezpiecznik chwytu
+        box(U_CIEMNY, (0.018, 0.012, 0.075), y=-0.088, z=0.045)
+        box(U_CIEMNY, (0.018, 0.045, 0.012), y=-0.068, z=0.082)
+        box(U_LIMONKA, (0.014, 0.032, 0.012), y=-0.06, z=0.035, rotation_x=15)
+        # składana ażurowa kolba: dwa ramiona, zawias, stopka
+        tube(U_LIMONKA, 0.03, 0.08, y=0.0, z=-0.155, rotation_y=90)                        # zawias
+        for side in (-1, 1):
+            box(U_BORDO, (0.008, 0.024, 0.22), x=0.028 * side, y=-0.008, z=-0.26, rotation_x=-6)
+            box(U_CZER, (0.008, 0.02, 0.15), x=0.028 * side, y=-0.05, z=-0.29, rotation_x=-28)
+        box(U_BORDO, (0.064, 0.11, 0.018), y=-0.045, z=-0.37)
+        box(U_CIEMNY, (0.066, 0.115, 0.008), y=-0.045, z=-0.382)
+        return root
+
+    # --- Bazia (bazooka, 0.0.6.7) --------------------------------------------
+    # Wzór od autora: gruba rura w chlapnięcia z rozszerzonym wylotem, luneta na górze, dwie obejmy,
+    # przedni chwyt i chwyt ze spustem, kolba z tyłu, a z boku okienko z kolorowymi kulami (bez butli z gazem).
+    # Dominujący kolor NIEBIESKI (życzenie autora), dodatki żółte i turkusowe.
+    Z_NIEB = (40, 110, 235)       # rura
+    Z_JASNY = (95, 175, 255)      # wylot, tył
+    Z_GRANAT = (25, 45, 140)      # pierścienie, kolba
+    Z_TURKUS = (40, 205, 230)     # chwyty
+    Z_ZOLTY = (250, 220, 40)      # obejmy
+    Z_CIEMNY = (30, 32, 40)
+    Z_PLAMY = [(255, 60, 170), (185, 235, 40), (255, 140, 30), (250, 220, 40), (150, 230, 255), (120, 60, 200)]
+
+    def make_bazooka(parent, detail=True, **kw):
+        """Bazia z prostych brył; z = do przodu, y = w górę. Wylot: z = BAZOOKA_MUZZLE_Z, oś rury y = 0."""
+        root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+        rng = random.Random(55)
+
+        def box(col, scale, parent=root, **pos):
+            return Entity(parent=parent, model="cube", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def tube(col, diameter, length, parent=root, **pos):
+            return Entity(parent=parent, model=tube_mesh(), color=color.rgb32(*col),
+                          scale=(diameter, diameter, length), shader=KOLOR_SHADER, **pos)
+
+        def disc(col, diameter, **pos):
+            return Entity(parent=root, model="circle", color=color.rgb32(*col), scale=diameter, double_sided=True,
+                          shader=KOLOR_SHADER, **pos)
+
+        r = BAZOOKA_TUBE / 2
+        tube(Z_NIEB, BAZOOKA_TUBE, 0.78, z=-0.03)                                          # rura
+        # chlapnięcia na rurze (na obwodzie)
+        for _ in range(26 if detail else 8):
+            ang = rng.uniform(0, 2 * math.pi)
+            sz = rng.uniform(0.02, 0.05)
+            Entity(parent=root, model="sphere", color=color.rgb32(*rng.choice(Z_PLAMY)), shader=KOLOR_SHADER,
+                   scale=(0.006, sz, sz * rng.uniform(1.0, 1.8)), x=math.cos(ang) * (r + 0.001),
+                   y=math.sin(ang) * (r + 0.001), z=rng.uniform(-0.36, 0.3), rotation_z=math.degrees(ang))
+        # rozszerzony wylot: szerszy pierścień, w środku ciemno
+        tube(Z_JASNY, BAZOOKA_TUBE * 1.28, 0.07, z=BAZOOKA_MUZZLE_Z - 0.035)
+        tube(Z_GRANAT, BAZOOKA_TUBE * 1.12, 0.03, z=BAZOOKA_MUZZLE_Z - 0.085)
+        disc(Z_CIEMNY, BAZOOKA_TUBE * 0.95, z=BAZOOKA_MUZZLE_Z - 0.06)
+        # obejmy (żółta i turkusowa) z uchwytami na pasek
+        tube(Z_ZOLTY, BAZOOKA_TUBE * 1.1, 0.045, z=0.05)
+        tube(Z_TURKUS, BAZOOKA_TUBE * 1.1, 0.045, z=-0.17)
+        if detail:
+            for zz in (0.05, -0.17):
+                tube(Z_CIEMNY, 0.03, 0.006, x=r + 0.012, y=-0.02, z=zz, rotation_y=90)
+            for i in range(3):                                                              # pasy na obejmie
+                box((255, 140, 30), (0.006, 0.012, 0.047), x=r * 1.1 + 0.001, y=0.03 - i * 0.025, z=0.05, rotation_x=35)
+        # tył: komora z okienkiem pełnym kolorowych kul i pierścień
+        tube(Z_GRANAT, BAZOOKA_TUBE * 1.06, 0.14, z=-0.36)
+        tube(Z_JASNY, BAZOOKA_TUBE * 1.14, 0.035, z=-0.445)
+        disc(Z_GRANAT, BAZOOKA_TUBE, z=-0.463)
+        box(Z_CIEMNY, (0.008, 0.07, 0.1), x=-r * 1.06, y=0.0, z=-0.36)                  # okienko (od strony gracza)
+        balls = ((255, 60, 170), (185, 235, 40), (255, 140, 30), (90, 200, 255), (250, 220, 40), (255, 80, 80))
+        for i in range(6 if detail else 3):
+            Entity(parent=root, model="sphere", color=color.rgb32(*balls[i]), shader=KOLOR_SHADER, scale=0.034,
+                   x=-r * 1.06 - 0.004, y=-0.018 + (i % 2) * 0.034, z=-0.39 + (i // 2) * 0.03)
+        # luneta na górze (na podstawie)
+        box(Z_CIEMNY, (0.03, 0.03, 0.1), y=r + 0.012, z=-0.06)
+        tube(Z_CIEMNY, 0.05, 0.15, y=r + 0.055, z=-0.06)
+        tube(Z_GRANAT, 0.062, 0.02, y=r + 0.055, z=0.015)
+        tube(Z_GRANAT, 0.058, 0.02, y=r + 0.055, z=-0.135)
+        disc((80, 200, 230), 0.046, y=r + 0.055, z=0.026)
+        # przedni chwyt (turkusowy z żółtą stopką)
+        box(Z_CIEMNY, (0.03, 0.02, 0.06), y=-r - 0.005, z=0.2)
+        fore = Entity(parent=root, y=-r - 0.01, z=0.2, rotation_x=12)
+        box(Z_TURKUS, (0.04, 0.12, 0.048), parent=fore, y=-0.06)
+        box(Z_ZOLTY, (0.042, 0.014, 0.05), parent=fore, y=-0.123)
+        # chwyt ze spustem i kabłąk
+        box(Z_GRANAT, (0.034, 0.03, 0.14), y=-r - 0.01, z=-0.1)
+        grip = Entity(parent=root, y=-r - 0.02, z=-0.14, rotation_x=-14)
+        box(Z_TURKUS, (0.042, 0.12, 0.05), parent=grip, y=-0.06)
+        box(Z_CIEMNY, (0.016, 0.01, 0.07), y=-r - 0.085, z=-0.085)
+        box((255, 140, 30), (0.012, 0.03, 0.01), y=-r - 0.05, z=-0.09, rotation_x=15)
+        # kolba pod tyłem rury
+        box(Z_GRANAT, (0.03, 0.03, 0.12), y=-r - 0.01, z=-0.34)
+        stock = Entity(parent=root, y=-r - 0.02, z=-0.4)
+        box(Z_TURKUS, (0.04, 0.11, 0.035), parent=stock, y=-0.05)
+        box((255, 140, 30), (0.042, 0.014, 0.037), parent=stock, y=-0.03)
+        box(Z_CIEMNY, (0.044, 0.12, 0.01), parent=stock, y=-0.05, z=-0.02)
+        return root
+
+    # --- Sniperka (karabin snajperski, 0.0.6.10) -------------------------------
+    # Wzór od autora: długa smukła lufa, zamek z rączką, duża luneta na dwóch obejmach, drewniana kolba z chwytem
+    # pistoletowym i podpórką policzka, magazynek pod zamkiem (bez dwójnogu i pasa – życzenie autora).
+    # Dominujące kolory SZARY i CIEMNOBRĄZOWY, „łaciaty” (plamy jak u krowy – życzenie autora).
+    N_SZARY = (125, 128, 132)     # lufa, zamek
+    N_JASNY = (170, 172, 175)     # jasnoszare łaty
+    N_BRAZ = (78, 48, 28)         # kolba i łoże (ciemny brąz)
+    N_BRAZ2 = (110, 70, 40)       # jaśniejszy brąz (łaty na szarym)
+    N_CIEMNY = (34, 32, 32)       # luneta, spust, magazynek
+
+    def make_sniper(parent, detail=True, **kw):
+        """Sniperka z prostych brył; z = do przodu, y = w górę. Wylot lufy: z = SNIPER_MUZZLE_Z, y = SNIPER_BARREL_Y."""
+        root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+        rng = random.Random(66)
+
+        def box(col, scale, parent=root, **pos):
+            return Entity(parent=parent, model="cube", color=color.rgb32(*col), scale=scale, shader=KOLOR_SHADER, **pos)
+
+        def tube(col, diameter, length, parent=root, **pos):
+            return Entity(parent=parent, model=tube_mesh(), color=color.rgb32(*col),
+                          scale=(diameter, diameter, length), shader=KOLOR_SHADER, **pos)
+
+        def patches(cols, cy, cz, half_x, size_y, size_z, count, big=0.05):
+            """Łaty (płaskie owalne plamy) na obu bokach bryły."""
+            for _ in range(count if detail else max(2, count // 2)):
+                side = rng.choice((-1, 1))
+                sz = rng.uniform(big * 0.5, big)
+                col = color.rgb32(*rng.choice(cols))
+                py, pz = cy + rng.uniform(-size_y, size_y) / 2, cz + rng.uniform(-size_z, size_z) / 2
+                for blob in range(3 if detail else 1):     # łata = kilka zachodzących plam (nieregularny brzeg)
+                    k = sz * rng.uniform(0.55, 1.0)
+                    Entity(parent=root, model="sphere", color=col, shader=KOLOR_SHADER,
+                           scale=(0.003, k * rng.uniform(0.6, 1.0), k * rng.uniform(1.0, 1.6)),
+                           x=side * (half_x + 0.001), y=py + rng.uniform(-0.3, 0.3) * sz * (blob > 0),
+                           z=pz + rng.uniform(-0.5, 0.5) * sz * (blob > 0), rotation_x=rng.uniform(-40, 40))
+
+        # kolba: ciemnobrązowa z jasnoszarymi łatami, chwyt pistoletowy, podpórka policzka, stopka
+        box(N_BRAZ, (0.05, 0.1, 0.3), y=-0.025, z=-0.36)
+        box(N_BRAZ, (0.048, 0.04, 0.2), y=0.04, z=-0.36)                                  # podpórka policzka
+        box(N_BRAZ, (0.05, 0.06, 0.12), y=-0.005, z=-0.16)                                # szyjka kolby
+        grip = Entity(parent=root, y=-0.04, z=-0.16, rotation_x=-20)
+        box(N_BRAZ, (0.046, 0.11, 0.05), parent=grip, y=-0.05)
+        box(N_CIEMNY, (0.052, 0.12, 0.016), y=-0.03, z=-0.517)                            # stopka
+        patches((N_JASNY, N_SZARY), -0.02, -0.35, 0.025, 0.05, 0.24, 8, big=0.055)
+        # zamek (szary z brązowymi łatami), rączka zamka z kulką, magazynek, kabłąk i spust
+        box(N_SZARY, (0.046, 0.05, 0.24), y=0.02, z=-0.01)
+        patches((N_BRAZ2, N_BRAZ), 0.02, -0.01, 0.023, 0.035, 0.2, 4, big=0.04)
+        tube(N_SZARY, 0.012, 0.06, x=0.045, y=0.02, z=-0.1, rotation_y=90)
+        Entity(parent=root, model="sphere", color=color.rgb32(*N_CIEMNY), scale=0.024, x=0.075, y=0.01, z=-0.1,
+               shader=KOLOR_SHADER)
+        box(N_CIEMNY, (0.034, 0.06, 0.07), y=-0.035, z=0.02)                               # magazynek
+        box(N_SZARY, (0.012, 0.01, 0.07), y=-0.065, z=-0.075)                              # kabłąk
+        box(N_SZARY, (0.012, 0.03, 0.01), y=-0.05, z=-0.04)
+        box(N_CIEMNY, (0.01, 0.025, 0.008), y=-0.04, z=-0.075, rotation_x=15)              # spust
+        # łoże pod lufą: ciemnobrązowe z łatami, z jasnym pierścieniem na końcu
+        box(N_BRAZ, (0.05, 0.05, 0.3), y=-0.01, z=0.25)
+        box(N_JASNY, (0.052, 0.052, 0.012), y=-0.01, z=0.4)
+        patches((N_JASNY, N_SZARY), -0.01, 0.25, 0.025, 0.035, 0.28, 5, big=0.05)
+        # długa lufa (szara z brązowymi łatami) z grubszym końcem
+        tube(N_SZARY, 0.03, 0.5, y=SNIPER_BARREL_Y, z=0.44)
+        tube(N_CIEMNY, 0.036, 0.05, y=SNIPER_BARREL_Y, z=SNIPER_MUZZLE_Z - 0.025)
+        if detail:
+            for zz in (0.5, 0.6):
+                Entity(parent=root, model="sphere", color=color.rgb32(*N_BRAZ2), shader=KOLOR_SHADER,
+                       scale=(0.031, 0.031, 0.05), y=SNIPER_BARREL_Y, z=zz)
+        # luneta na dwóch obejmach: tuba, szerszy obiektyw z przodu, okular z tyłu, pokrętła
+        box(N_CIEMNY, (0.02, 0.02, 0.2), y=0.053, z=-0.01)                                 # szyna
+        for zz in (-0.07, 0.05):
+            box(N_CIEMNY, (0.03, 0.035, 0.02), y=0.068, z=zz)
+        tube(N_CIEMNY, 0.042, 0.26, y=0.095, z=-0.01)
+        tube(N_CIEMNY, 0.06, 0.07, y=0.095, z=0.15)
+        tube(N_SZARY, 0.062, 0.01, y=0.095, z=0.185)
+        tube(N_CIEMNY, 0.052, 0.06, y=0.095, z=-0.16)
+        tube(N_CIEMNY, 0.026, 0.025, y=0.125, z=0.0, rotation_x=90)                       # pokrętło na górze
+        tube(N_CIEMNY, 0.026, 0.025, x=0.03, y=0.095, z=0.0, rotation_y=90)               # pokrętło z boku
+        Entity(parent=root, model="circle", color=color.rgb32(70, 150, 120), scale=0.05, y=0.095, z=0.186,
+               double_sided=True, shader=KOLOR_SHADER)                                     # szkło obiektywu
+        return root
+
     # --- Model misia (placeholder z prostych brył) ----------------------
     TEAM_TAG_COLORS = [color.rgb32(255, 200, 140), color.rgb32(170, 220, 255)]
 
@@ -487,16 +1057,15 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             part(neck, col=color.white, scale=0.025, x=0.11 * side + 0.012, y=0.27, z=0.225)    # błysk
             part(neck, scale=(0.17, 0.17, 0.09), x=0.19 * side, y=0.39)                         # ucho
             part(neck, col=light, scale=(0.1, 0.1, 0.05), x=0.19 * side, y=0.38, z=0.03)
-        # ręce (staw w barku). Prawa trzyma Miodomiot i celuje tam, gdzie patrzy miś.
+        # ręce (staw w barku). Prawa trzyma kolorowy pistolecik i celuje tam, gdzie patrzy miś.
         arms = []
         for side in (-1, 1):
             shoulder = Entity(parent=body, x=0.29 * side, y=0.98)
             if side == 1:
                 part(shoulder, scale=(0.15, 0.15, 0.34), z=0.12, y=-0.06)
                 part(shoulder, scale=0.15, z=0.3, y=-0.08)
-                part(shoulder, model="cube", col=color.rgb32(60, 50, 40), scale=(0.08, 0.1, 0.42), z=0.44, y=-0.02)
-                part(shoulder, model="cube", col=color.rgb32(240, 180, 40), scale=(0.11, 0.11, 0.14), z=0.36,
-                     y=-0.02)
+                root_pistol = make_pistol(shoulder, z=0.36, y=0.04, scale=0.8 * PISTOL_SCALE)
+                root_shoulder = shoulder
             else:
                 part(shoulder, scale=(0.15, 0.36, 0.15), y=-0.16)
                 part(shoulder, scale=0.15, y=-0.34, z=0.02)
@@ -504,6 +1073,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         tag = Text(text=label, parent=root, y=1.75, scale=8, origin=(0, 0), billboard=True,
                    color=color.white if team is None else TEAM_TAG_COLORS[team])
         root.team = team
+        root.pistol = root_pistol
+        root.shoulder = root_shoulder
+        root.guns = {}            # inne bronie w łapie: tworzone dopiero, gdy miś pierwszy raz je weźmie
+        root.weapon = WEAPON_PISTOL
         root.body = body
         root.legs = legs
         root.arms = arms
@@ -514,6 +1087,42 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         root.was_airborne = False # do wykrycia lądowania po skoku (dźwięk kroku)
         root.speed = 0.0          # wygładzona prędkość pozioma
         root.last = None          # poprzednia pozycja (do liczenia prędkości)
+        return root
+
+    BEAR_WEAPONS = {      # broń w łapie innego misia: (model, położenie i skala przy ramieniu)
+        WEAPON_SHOTGUN: (lambda p, **kw: make_shotgun(p, **kw), dict(z=0.22, y=0.02, scale=0.75)),
+        WEAPON_RIFLE: (lambda p, **kw: make_rifle(p, **kw), dict(z=0.2, y=0.0, scale=0.72)),
+        WEAPON_SMG: (lambda p, **kw: make_smg(p, **kw), dict(z=0.2, y=0.0, scale=0.75)),
+        WEAPON_BAZOOKA: (lambda p, **kw: make_bazooka(p, **kw), dict(z=0.15, y=0.12, scale=0.8)),
+        WEAPON_SNIPER: (lambda p, **kw: make_sniper(p, **kw), dict(z=0.2, y=0.02, scale=0.72)),
+    }
+
+    def show_bear_weapon(bear, weapon):
+        """Broń w łapie innego misia (model tworzony dopiero, gdy miś pierwszy raz ją weźmie)."""
+        if weapon == bear.weapon:
+            return
+        bear.weapon = weapon
+        if weapon in BEAR_WEAPONS and weapon not in bear.guns:
+            make, place = BEAR_WEAPONS[weapon]
+            bear.guns[weapon] = make(bear.shoulder, detail=False, **place)
+        bear.pistol.enabled = weapon == WEAPON_PISTOL
+        for w, model in bear.guns.items():
+            model.enabled = w == weapon
+
+    # --- Broń na podłodze (do podniesienia) -------------------------------
+    PICKUP_MODELS = {SHOTGUN_CHAR: make_shotgun, RIFLE_CHAR: make_rifle, SMG_CHAR: make_smg, BAZOOKA_CHAR: make_bazooka,
+                     SNIPER_CHAR: make_sniper}
+
+    def make_pickup(x, y, z, kind=SHOTGUN_CHAR, dropped=False):
+        """Broń leżąca na kratce (pompka, szturmak, polewaczka, bazia): obraca się powoli nad złotym kółkiem.
+        dropped – broń po zabitym misiu: mniejsze, białe kółko (leży tylko chwilę)."""
+        root = Entity(position=map_to_world(x, y, z))
+        Entity(parent=root, model="circle", shader=KOLOR_SHADER, rotation_x=90, y=0.02,
+               color=color.rgba32(255, 255, 255, 120) if dropped else color.rgba32(255, 215, 70, 150),
+               scale=0.6 if dropped else 0.9)
+        spin = Entity(parent=root, y=0.35)
+        PICKUP_MODELS.get(kind, make_shotgun)(spin, detail=False, scale=1.1, rotation_z=90)
+        root.spin = spin
         return root
 
     STRIDE = 2.0                  # tyle kratek miś przechodzi na jeden pełny cykl kroków (0.0.4.7: było 1.25 –
@@ -590,7 +1199,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         return base
 
     # --- HUD ------------------------------------------------------------
-    Text("+", origin=(0, 0), scale=2, color=color.white)
+    crosshair = Text("+", origin=(0, 0), scale=2, color=color.white)   # bez lunety ze sniperką – niewidoczny
     hp_text = Text("", position=(-0.85, -0.42), origin=(-0.5, 0), scale=2.2, color=color.white)
     score_text = Text("", position=(0.85, -0.42), origin=(0.5, 0), scale=1.6, color=color.white)
     feed_text = Text("", position=(0.85, 0.33), origin=(0.5, 0.5), scale=1.1, color=color.white)
@@ -623,18 +1232,46 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     map_bar_text = Text("", position=(0, -0.345), origin=(0, 0), scale=1.4, color=color.white, enabled=False)
     damage_flash = Entity(parent=camera.ui, model="quad", scale=(3, 2), color=color.rgba(1, 0, 0, 0.0))
 
-    # Broń w łapie (widok z pierwszej osoby): "Miodomiot"
-    gun = Entity(parent=camera, position=(0.32, -0.3, 0.65), shader=KOLOR_SHADER)   # + błysk z=0.33 = MUZZLE_OFFSET
-    Entity(parent=gun, model="cube", color=color.rgb32(60, 50, 40), scale=(0.1, 0.11, 0.55), shader=KOLOR_SHADER)
-    Entity(parent=gun, model="cube", color=color.rgb32(240, 180, 40), scale=(0.13, 0.13, 0.18), z=-0.05,
-           shader=KOLOR_SHADER)
-    paw = Entity(parent=gun, model="sphere", color=color.rgb32(139, 90, 43), scale=0.17, y=-0.08, z=-0.25,
-                 shader=KOLOR_SHADER)
-    sounds = Sounds(app.loader, os.path.join(here, "dzwieki"))
+    # Broń w łapie (widok z pierwszej osoby): kolorowy pistolecik na kulki (do 0.0.4.14 „Miodomiot”)
+    # 0.0.6.3: bez łapek misia przy broni (próba autora)
+    gun = make_pistol(camera, position=(0.24, -0.22, PISTOL_VIEW_Z), scale=PISTOL_SCALE)   # wylot -> MUZZLE_OFFSET
+    # Pompka (strzelba, 0.0.6.0): pod klawiszem 2, gdy miś ją podniesie.
+    shotgun = make_shotgun(camera, position=SHOTGUN_VIEW_POS, scale=SHOTGUN_VIEW_SCALE, enabled=False)
+    # Karabin szturmowy (0.0.6.4): pod klawiszem 3, gdy miś go podniesie. Strzela seriami.
+    rifle = make_rifle(camera, position=RIFLE_VIEW_POS, scale=RIFLE_VIEW_SCALE, enabled=False)
+    # Polewaczka (uzi) i bazia (bazooka), 0.0.6.7: klawisze 4 i 5.
+    smg = make_smg(camera, position=SMG_VIEW_POS, scale=SMG_VIEW_SCALE, enabled=False)
+    bazooka = make_bazooka(camera, position=BAZOOKA_VIEW_POS, scale=BAZOOKA_VIEW_SCALE, enabled=False)
+    sniper = make_sniper(camera, position=SNIPER_VIEW_POS, scale=SNIPER_VIEW_SCALE, enabled=False)
+    # Widok przez lunetę sniperki (0.0.6.10): koło z krzyżem z tekstury, po bokach czarno (szeroki ekran).
+    scope_path = os.path.join(here, "tekstury", "luneta.png")
+    scope_view = Entity(parent=camera.ui, z=1, enabled=False)
+    if os.path.isfile(scope_path):
+        Entity(parent=scope_view, model="quad", texture=Texture(Path(scope_path)), scale=(1, 1), shader=KOLOR_SHADER)
+    else:                                     # bez tekstury: sam cienki krzyż
+        for sc in ((1, 0.002), (0.002, 1)):
+            Entity(parent=scope_view, model="quad", color=color.black, scale=sc, shader=KOLOR_SHADER)
+    for side in (-1, 1):
+        Entity(parent=scope_view, model="quad", color=color.black, scale=(2, 1.02), x=side * 1.499, shader=KOLOR_SHADER)
+    sounds = Sounds(app.loader, os.path.join(here, "dzwieki"),
+                    names=("strzal", "plask", "trafienie", "krok1", "krok2", "krok3", "krok4", "krok5",
+                           "strzelba", "przeladowanie", "podniesienie", "karabin",
+                           "polewaczka", "bazia", "wybuch", "sniperka"))
 
-    def ball_burst(position, own_hit):
+    def ball_burst(position, tag):
+        # tag: True/False (kulka pistoleciku – czy TWOJA trafiła przeciwnika) albo (grupa, trafiła) dla śrutu:
+        # z całego strzału strzelby „plask” i „trafienie” grają tylko raz, a nie dziesięć razy naraz
+        if isinstance(tag, tuple):
+            group, own_hit = tag
+            if not group.get("plask"):
+                group["plask"] = True
+                sounds.play("plask", 0.8, where=position, listener=camera.world_position)
+            if own_hit and not group.get("hit"):
+                group["hit"] = True
+                sounds.play("trafienie", 0.9)
+            return
         sounds.play("plask", 0.8, where=position, listener=camera.world_position)
-        if own_hit:
+        if tag:
             sounds.play("trafienie", 0.9)        # TWOJA kulka trafiła przeciwnika
 
     # Ciche człapanie innych misiów: słychać, że ktoś się zbliża, ale nie zagłusza gry.
@@ -651,8 +1288,16 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         sounds.play(random.choice(STEP_SOUNDS), OWN_STEP_VOLUME)
 
     effects = ShotEffects(floor_height=lambda wx, wz, wy: game.map.floor_at(wx, wz, wy), on_burst=ball_burst)
-    flash = Entity(parent=gun, model="quad", color=color.rgb32(255, 230, 120), scale=0.22, z=0.33,
-                   shader=KOLOR_SHADER, enabled=False)
+    # 0.0.6.1: bez błysku ognia przy wystrzale (życzenie autora) – widać tylko kulki
+    # Broń na dole ekranu (na środku – lewy dół zajmuje HP i drużyna) i pasek przeładowania strzelby.
+    weapon_text = Text("", position=(0, -0.455), origin=(0, 0), scale=1.15, color=color.white)
+    reload_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.55), shader=KOLOR_SHADER,
+                           scale=(0.2, 0.018), position=(0, -0.425), enabled=False)
+    reload_bar = Entity(parent=camera.ui, model="quad", color=color.rgb32(150, 225, 40), shader=KOLOR_SHADER,
+                        origin=(-0.5, 0), scale=(0.0, 0.011), position=(-0.095, -0.425, -0.01), enabled=False)
+    pickup_text = Text("", position=(0, -0.12), origin=(0, 0), scale=1.4, color=color.rgb32(255, 245, 160))
+    if TEST_BUILD:
+        Text("WERSJA TESTOWA", position=(0.85, 0.49), origin=(0.5, 0.5), scale=0.9, color=color.rgb32(255, 120, 60))
 
     # --- Sieć -----------------------------------------------------------
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -807,6 +1452,25 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.respawn_total = RESPAWN_TIME
             self.shot_seq = 0
             self.last_shot = 0.0
+            self.weapon = WEAPON_PISTOL    # broń w łapie (klawisze 1–5)
+            self.owned = set()             # podniesione bronie (wie serwer, przysyła w stanie); psikacz jest zawsze
+            self.last_fire = {}            # broń -> kiedy z niej strzeliliśmy (przeładowanie pompki i bazi)
+            self.burst = 0                 # ile kulek wystrzelił szturmak / polewaczka w obecnej serii
+            self.rifle_kick = 0.0          # wygładzone podbicie broni w serii (0–1, tylko wygląd)
+            self.rockets = {}              # (strzelec, numer kuli bazi) -> kula w locie (efekty)
+            self.zoomed = False            # patrzymy przez lunetę sniperki (teraz, w tej klatce)
+            self.scope_on = False          # luneta włączona kliknięciem prawego przycisku (0.0.6.11: przełącznik)
+            self.sway_t = 0.0              # czas kołysania lufy w lunecie
+            self.sway_phase = [0.0] * 6
+            self.sway_last = (0.0, 0.0)
+            self.pickup_msg = ""           # napis po podniesieniu broni
+            self.trigger = False           # kliknięcie myszą od ostatniej klatki (strzelba nie strzela seriami)
+            self.pickups = []              # bronie leżące na mapie (Entity, w kolejności GameMap.items)
+            self.drops = {}                # broń po zabitych misiach: numer -> Entity
+            self.ammo = {}                 # zapas pocisków (liczony też na bieżąco przy strzałach)
+            self.server_ammo = {}          # zapas z ostatniego stanu od serwera
+            self.last_fire_any = -10.0     # kiedy ostatnio strzeliliśmy z broni z amunicją
+            self.pickup_until = 0.0        # do kiedy widać napis „Masz strzelbę!”
             self.next_send = 0.0
             self.next_hello = 0.0
             self.last_state = 0.0
@@ -1004,6 +1668,14 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 destroy(flag)
             for base in self.bases:
                 destroy(base)
+            for item in self.pickups:
+                destroy(item)
+            self.pickups = []
+            for item in self.drops.values():
+                destroy(item)
+            self.drops = {}
+            self.owned, self.weapon, self.ammo, self.server_ammo = set(), WEAPON_PISTOL, {}, {}
+            self.rockets = {}
             if self.bees is not None:
                 self.bees.destroy()
             if self.world is not None:
@@ -1039,6 +1711,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                                           min(roof, z + 3.0)))
             self.bees = Bees(homes, lambda x, y, z: not m.solid_at(x, y, z), m.floor_at, m.wall_top()) \
                 if homes else None
+            self.pickups = [make_pickup(x, y, z, kind) for x, y, z, kind in m.items]
             if len(m.flag_bases) == 2:
                 self.flags = {0: make_flag(0), 1: make_flag(1)}
                 self.bases = [make_base(0, m), make_base(1, m)]
@@ -1061,6 +1734,17 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.ctf = msg["ctf"]
             for b in self.bases:
                 b.enabled = is_ctf
+            for item, up in zip(self.pickups, msg["it"]):
+                item.enabled = up
+            seen_drops = set()
+            for did, x, y, z, weapon in msg["dr"]:
+                seen_drops.add(did)
+                if did not in self.drops:
+                    kind = next(ch for ch, w in ITEM_WEAPONS.items() if w == weapon)
+                    self.drops[did] = make_pickup(x, y, z, kind, dropped=True)
+            for did in list(self.drops):
+                if did not in seen_drops:
+                    destroy(self.drops.pop(did))
             present = set()
             for pl in self.players:
                 pid = pl["id"]
@@ -1080,6 +1764,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     bear.nick = pl["n"]
                     bear.tag.text = pl["n"]           # tylko przy zmianie: budowanie napisu kosztuje
                 self.targets[pid] = (pl["x"], pl["y"], pl.get("z", 0.0), pl["a"], pl["al"], pl.get("p", 0.0))
+                show_bear_weapon(bear, pl["w"])
             for pid in list(self.bears):
                 if pid not in present:
                     destroy(self.bears.pop(pid))
@@ -1097,6 +1782,31 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.spawn_id = pl["sp"]
                 self.x, self.y, self.a = pl["x"], pl["y"], pl["a"]
                 self.z, self.vz, self.p = self.map.ground_height(self.x, self.y, pl.get("z", 0.0)), 0.0, 0.0
+                self.weapon = WEAPON_PISTOL        # nowe życie – tylko pistolecik
+            now = clock()
+            for weapon in sorted(pl["ow"] - self.owned):
+                if pl["al"]:
+                    self.weapon = weapon               # podniesiona broń od razu w łapie i gotowa do strzału
+                    self.last_fire.pop(weapon, None)
+                    self.pickup_until = now + 2.5
+                    self.pickup_msg = PICKUP_MESSAGES.get(weapon, "")
+                    sounds.play("podniesienie", 0.8)
+            for weapon, count in pl["am"].items():
+                old = self.server_ammo.get(weapon, 0)
+                if weapon in self.owned and count > old and pl["al"]:   # doładowanie z broni na podłodze
+                    self.pickup_until = now + 2.0
+                    self.pickup_msg = f"{WEAPON_NAMES[weapon]}: +{count - old} (masz {count})"
+                    sounds.play("podniesienie", 0.6)
+                # przy strzelaniu serwer jest trochę „spóźniony” – wtedy wierzymy własnemu licznikowi
+                if count > old or now - self.last_fire_any > 0.6 or weapon not in self.ammo:
+                    self.ammo[weapon] = count
+                else:
+                    self.ammo[weapon] = min(self.ammo[weapon], count)
+            self.server_ammo = dict(pl["am"])
+            self.ammo = {w: n for w, n in self.ammo.items() if w in pl["am"]}
+            self.owned = pl["ow"]
+            if not self.owns(self.weapon):
+                self.weapon = WEAPON_PISTOL
             if pl["hp"] < self.hp:
                 damage_flash.color = color.rgba(1, 0, 0, 0.35)
             self.hp = pl["hp"]
@@ -1107,21 +1817,116 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             team = pl.get("tm") if self.mode == MODE_CTF else None
             if team != self.team:
                 self.team = team
-                paw.color = rgb(TEAM_FUR[team] if team is not None else BEAR_COLORS[0])
+
+        def owns(self, weapon):
+            return weapon == WEAPON_PISTOL or (weapon in self.owned and self.ammo.get(weapon, 0) > 0)
+
+        def sway(self):
+            """Kołysanie lufy w lunecie: (przesunięcie kąta, przesunięcie pochylenia) w radianach."""
+            t, ph = self.sway_t, self.sway_phase
+            sx = sum(amp * math.sin(2 * math.pi * f * t + ph[i]) for i, (amp, f) in enumerate(SNIPER_SWAY))
+            sy = sum(amp * math.sin(2 * math.pi * f * 1.17 * t + ph[i + 3]) for i, (amp, f) in enumerate(SNIPER_SWAY))
+            return sx, sy * SNIPER_SWAY_Y
+
+        def use_ammo(self, now):
+            """Strzał z broni z amunicją: licznik od razu w dół, pusta broń – z powrotem psikacz."""
+            self.last_fire_any = now
+            self.ammo[self.weapon] = self.ammo.get(self.weapon, 0) - 1
+            if self.ammo[self.weapon] <= 0:
+                self.pickup_until = now + 2.0
+                self.pickup_msg = f"{WEAPON_NAMES[self.weapon]} – koniec pocisków!"
+                self.weapon = WEAPON_PISTOL
+                self.last_shot = now + 0.4         # psikacz nie zaczyna strzelać od razu (przycisk jeszcze wciśnięty)
+
+        def muzzle_start(self, sh, offset):
+            """Wylot lufy przy strzale: własny – z broni ustawionej jak w chwili strzału, cudzy – obok misia."""
+            a, p = sh["a"], sh["p"]
+            if sh["o"] == self.my_id and self.alive:
+                ca, sa, cp, spp = math.cos(a), math.sin(a), math.cos(p), math.sin(p)
+                fwd = (cp * ca, cp * sa, spp)
+                right = (sa, -ca, 0.0)
+                up = (-spp * ca, -spp * sa, cp)
+                ox, oy, oz = offset
+                mx, my, mz = (sh[k] + right[i] * ox + up[i] * oy + fwd[i] * oz
+                              for i, k in enumerate(("x", "y", "z")))
+                return map_to_world(mx, my, mz)
+            start = map_to_world(sh["x"], sh["y"], sh["z"] - 0.15)
+            if self.bears.get(sh["o"]) is not None:
+                start = start + Vec3(math.cos(a), 0, math.sin(a)) * 0.6
+            return start
+
+        def draw_pellets(self, sh):
+            """Strzał ze strzelby: małe kulki śrutu z lufy, każda w swoim kierunku (rozchodzą się z odległością)."""
+            own = sh["o"] == self.my_id
+            start = self.muzzle_start(sh, SHOTGUN_MUZZLE_OFFSET)
+            group = {}
+            for (da, dp), d, hit in zip(pellet_offsets(sh["s"]), sh["ds"], sh["hs"]):
+                a, p = sh["a"] + da, max(-1.5, min(1.5, sh["p"] + dp))
+                d = max(d, 0.05)
+                end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d, sh["z"] + math.tan(p) * d)
+                effects.shoot(start, end, burst=hit or d < SHOTGUN_RANGE - 0.05, tag=(group, own and hit),
+                              size=PELLET_SIZE, pieces=3)
+            if not own:
+                sounds.play("strzelba", 0.8, where=start, listener=camera.world_position)
+            if sh["h"] and own:
+                hit_marker.enabled = True
+                invoke(setattr, hit_marker, "enabled", False, delay=0.15)
+
+        def draw_rocket(self, sh):
+            """Bazia: wystrzał – wielka kula leci wolno z wylotu rury; wybuch – kula znika, kawałki na wszystkie
+            strony i BAZOOKA_FRAGMENTS odłamków (każdy do miejsca, gdzie się zatrzymał)."""
+            own = sh["o"] == self.my_id
+            key = (sh["o"], sh["r"])
+            if not sh["e"]:
+                start = self.muzzle_start(sh, BAZOOKA_MUZZLE_OFFSET)
+                d = max(sh["d"], 0.05)
+                end = map_to_world(sh["x"] + math.cos(sh["a"]) * d, sh["y"] + math.sin(sh["a"]) * d,
+                                   sh["z"] + math.tan(sh["p"]) * d)
+                ball = effects.shoot(start, end, burst=False, size=BAZOOKA_BALL_SIZE, pieces=0, speed=BAZOOKA_SPEED)
+                self.rockets[key] = (ball, clock())
+                if not own:
+                    sounds.play("bazia", 0.8, where=start, listener=camera.world_position)
+                return
+            center = map_to_world(sh["x"], sh["y"], sh["z"])
+            ball, _ = self.rockets.pop(key, (None, 0.0))
+            rgb = ball.rgb if ball is not None else vivid_color()
+            if ball is not None:
+                effects.remove(ball)
+            effects.blast(center, rgb)
+            for a, p, d in zip(sh["fa"], sh["fp"], sh["fd"]):
+                d = max(d, 0.05)
+                end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d, sh["z"] + math.tan(p) * d)
+                effects.shoot(center, end, burst=True, rgb=vivid_color(), size=FRAGMENT_SIZE, pieces=3, speed=24.0,
+                              tag=({"plask": True}, False))
+            sounds.play("wybuch", 1.0, where=center, listener=camera.world_position, hear_range=40.0)
+            if sh["h"] and own:
+                sounds.play("trafienie", 0.9)
+                hit_marker.enabled = True
+                invoke(setattr, hit_marker, "enabled", False, delay=0.15)
 
         def draw_tracer(self, sh):
             """Kolorowa kulka z lufy do miejsca trafienia; tam rozpada się na kawałki."""
+            if sh["w"] == WEAPON_SHOTGUN:
+                self.draw_pellets(sh)
+                return
+            if sh["w"] == WEAPON_BAZOOKA:
+                self.draw_rocket(sh)
+                return
             a, p, d = sh["a"], sh["p"], max(sh["d"], 0.05)
             if sh["o"] == self.my_id and self.alive:
-                # Własny strzał: z lufy Miodomiotu, ale ustawionej tak, jak w chwili strzału.
+                # Własny strzał: z lufy pistoleciku, ale ustawionej tak, jak w chwili strzału.
                 # Wiadomość od serwera przychodzi chwilę później; gdyby wziąć lufę z obecnej
-                # klatki (flash.world_position), to po szybkim obrocie kulka startowałaby z boku
+                # klatki (pozycja lufy w świecie), to po szybkim obrocie kulka startowałaby z boku
                 # i leciała w poprzek ekranu do celu wyznaczonego starym kierunkiem.
                 ca, sa, cp, spp = math.cos(a), math.sin(a), math.cos(p), math.sin(p)
                 fwd = (cp * ca, cp * sa, spp)                # przód (x, y mapy, wysokość)
                 right = (sa, -ca, 0.0)
                 up = (-spp * ca, -spp * sa, cp)
-                ox, oy, oz = MUZZLE_OFFSET                   # w prawo, w górę, do przodu
+                ox, oy, oz = {WEAPON_RIFLE: RIFLE_MUZZLE_OFFSET, WEAPON_SMG: SMG_MUZZLE_OFFSET,
+                              WEAPON_SNIPER: SNIPER_MUZZLE_OFFSET}.get(
+                    sh["w"], MUZZLE_OFFSET)
+                if sh["w"] == WEAPON_SNIPER and self.scope_on:
+                    ox, oy, oz = 0.0, -0.06, 0.5          # strzał z lunety: kulka leci środkiem widoku                   # w prawo, w górę, do przodu
                 mx, my, mz = (sh[k] + right[i] * ox + up[i] * oy + fwd[i] * oz
                               for i, k in enumerate(("x", "y", "z")))
                 start = map_to_world(mx, my, mz)
@@ -1132,11 +1937,24 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     start = start + Vec3(math.cos(a), 0, math.sin(a)) * 0.35
             end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d,
                                sh["z"] + math.tan(p) * d)
-            hit_something = bool(sh["h"]) or d < MAX_SHOT_RANGE - 0.05
+            hit_something = bool(sh["h"]) or d < (SNIPER_RANGE if sh["w"] == WEAPON_SNIPER else MAX_SHOT_RANGE) - 0.05
             own = sh["o"] == self.my_id
-            effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]))
+            rifle_shot = sh["w"] == WEAPON_RIFLE
+            if sh["w"] == WEAPON_SMG:              # polewaczka: małe jaskraworóżowe kulki, jedna za drugą
+                pink = (SMG_PINK[0], max(0, min(255, SMG_PINK[1] + random.randint(-25, 35))),
+                        max(0, min(255, SMG_PINK[2] + random.randint(-25, 30))))
+                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), rgb=pink,
+                              size=SMG_BALL_SIZE, pieces=3)
+            elif sh["w"] == WEAPON_SNIPER:         # sniperka: mała, bardzo szybka kulka
+                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), size=SNIPER_BALL_SIZE,
+                              pieces=7, speed=SNIPER_BALL_SPEED)
+            else:
+                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]),
+                              size=RIFLE_BALL_SIZE if rifle_shot else BALL_SIZE, pieces=5 if rifle_shot else 9)
             if not own:                           # własny strzał gra od razu przy kliknięciu
-                sounds.play("strzal", 0.75, where=start, listener=camera.world_position)
+                name, vol = {WEAPON_RIFLE: ("karabin", 0.6), WEAPON_SMG: ("polewaczka", 0.45),
+                             WEAPON_SNIPER: ("sniperka", 0.8)}.get(sh["w"], ("strzal", 0.75))
+                sounds.play(name, vol, where=start, listener=camera.world_position)
             if sh["h"] and sh["o"] == self.my_id:
                 hit_marker.enabled = True
                 invoke(setattr, hit_marker, "enabled", False, delay=0.15)
@@ -1197,9 +2015,17 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             dx, dy = look.delta()
             if dx or dy:
                 k = math.radians(settings.DEG_PER_PIXEL * cfg["sensitivity"])
+                if self.zoomed:                       # w lunecie celownik przesuwa się wolno
+                    k *= SNIPER_AIM_SLOW / SNIPER_ZOOM
                 self.a -= dx * k
                 self.p -= dy * k * (-1 if cfg["invert_y"] else 1)
                 self.p = max(-1.4, min(1.4, self.p))
+            if self.zoomed:                           # lufa sama ucieka w różne strony
+                self.sway_t += dt
+                sx, sy = self.sway()
+                self.a += sx - self.sway_last[0]
+                self.p = max(-1.4, min(1.4, self.p + sy - self.sway_last[1]))
+                self.sway_last = (sx, sy)
             playing = look.captured
 
             if self.alive:
@@ -1250,13 +2076,61 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     self.vz = JUMP_SPEED
                     self.z += 1e-3
                     self.grounded_z = -1.0
-                if playing and held_keys["left mouse"] and now - self.last_shot >= FIRE_COOLDOWN:
+                if self.weapon in RELOAD_TIMES and self.owns(self.weapon):
+                    # pompka i bazia: tylko pojedyncze strzały – każdy wymaga nowego kliknięcia; kliknięcie
+                    # w czasie przeładowania przepada (nie strzeli samo po przeładowaniu)
+                    if playing and self.trigger and \
+                            now - self.last_fire.get(self.weapon, -10.0) >= RELOAD_TIMES[self.weapon]:
+                        self.last_fire[self.weapon] = now
+                        self.shot_seq += 1
+                        self.use_ammo(now)
+                        self.recoil = 1.0
+                        if self.weapon == WEAPON_SHOTGUN:
+                            sounds.play("strzelba", 0.7)
+                            invoke(sounds.play, "przeladowanie", 0.5, delay=0.3)
+                        elif self.weapon == WEAPON_SNIPER:
+                            sounds.play("sniperka", 0.8)
+                            invoke(sounds.play, "przeladowanie", 0.4, delay=0.45)   # zamek: przeładowanie
+                            sounds.play("bazia", 0.8)
+                elif self.weapon == WEAPON_SMG and self.owns(WEAPON_SMG):
+                    # polewaczka: bardzo szybka seria (najwyżej SMG_BURST kulek, potem nowe kliknięcie);
+                    # odrzut prowadzi celownik łukiem: najpierw w górę, potem coraz bardziej w lewo
+                    if self.trigger or not held_keys["left mouse"]:
+                        self.burst = 0
+                    if playing and held_keys["left mouse"] and self.burst < SMG_BURST \
+                            and now - self.last_shot >= SMG_COOLDOWN:
+                        # bez gubienia tempa przy nierównych klatkach (ale bez nadrabiania długich przerw)
+                        self.last_shot = max(self.last_shot + SMG_COOLDOWN, now - SMG_COOLDOWN * 0.5)
+                        self.shot_seq += 1
+                        self.use_ammo(now)
+                        self.burst += 1
+                        self.recoil = 0.45
+                        k = self.burst / SMG_BURST
+                        self.p = min(1.4, self.p + SMG_KICK_UP * (1.3 - 0.8 * k))
+                        self.a += SMG_KICK_LEFT * 2 * k              # większy kąt = obrót w lewo
+                        sounds.play("polewaczka", 0.35)
+                elif self.weapon == WEAPON_RIFLE and self.owns(WEAPON_RIFLE):
+                    # szturmak: seria, dopóki trzymasz lewy przycisk, ale najwyżej RIFLE_BURST kulek –
+                    # potem trzeba puścić przycisk i kliknąć jeszcze raz. W czasie serii broń podbija
+                    # celownik w górę i w prawo (odrzut), więc długą serię trzeba prowadzić myszą.
+                    if self.trigger or not held_keys["left mouse"]:
+                        self.burst = 0
+                    if playing and held_keys["left mouse"] and self.burst < RIFLE_BURST \
+                            and now - self.last_shot >= RIFLE_COOLDOWN:
+                        self.last_shot = now
+                        self.shot_seq += 1
+                        self.use_ammo(now)
+                        self.burst += 1
+                        self.recoil = 0.6
+                        self.p = min(1.4, self.p + RIFLE_KICK_UP)
+                        self.a -= RIFLE_KICK_RIGHT            # mniejszy kąt = obrót w prawo
+                        sounds.play("karabin", 0.45)
+                elif playing and held_keys["left mouse"] and now - self.last_shot >= FIRE_COOLDOWN:
                     self.last_shot = now
                     self.shot_seq += 1
                     self.recoil = 1.0
-                    flash.enabled = True
-                    invoke(setattr, flash, "enabled", False, delay=0.05)
                     sounds.play("strzal", 0.55)
+            self.trigger = False
 
             # kamera
             eye = EYE_HEIGHT if self.alive else 0.25
@@ -1265,15 +2139,86 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             camera.rotation_x = -math.degrees(self.p)
             camera.rotation_z = 0 if self.alive else 25
             self.recoil = max(0.0, self.recoil - dt * 8)
-            gun.z = 0.65 - self.recoil * 0.08
-            gun.enabled = self.alive
+            held = self.weapon if self.owns(self.weapon) else WEAPON_PISTOL
+            with_shotgun = held == WEAPON_SHOTGUN
+            with_rifle = held == WEAPON_RIFLE
+            gun.z = PISTOL_VIEW_Z - self.recoil * 0.05
+            gun.enabled = self.alive and held == WEAPON_PISTOL
+            rifle.enabled = self.alive and with_rifle
+            rifle.z = RIFLE_VIEW_POS[2] - self.recoil * 0.05
+            series = RIFLE_BURST if with_rifle else SMG_BURST
+            kick = min(self.burst, series) / series if held_keys["left mouse"] else 0.0
+            self.rifle_kick += (kick - self.rifle_kick) * min(1.0, dt * 12)
+            smg.enabled = self.alive and held == WEAPON_SMG
+            smg.z = SMG_VIEW_POS[2] - self.recoil * 0.04
+            smg.rotation_x = -self.recoil * 2 - self.rifle_kick * 7          # w serii lufa idzie w górę...
+            smg.rotation_y = -self.rifle_kick * 6                             # ...i w lewo
+            smg.x = SMG_VIEW_POS[0] - self.rifle_kick * 0.025
+            smg.y = SMG_VIEW_POS[1] + self.rifle_kick * 0.025
+            # sniperka: luneta pod prawym przyciskiem (nie w czasie przeładowania – wtedy bez lunety)
+            sniper_ready = now - self.last_fire.get(WEAPON_SNIPER, -10.0) >= SNIPER_RELOAD
+            if not self.alive or held != WEAPON_SNIPER:
+                self.scope_on = False                      # zmiana broni albo śmierć wyłącza lunetę
+            was_zoomed = self.zoomed
+            self.zoomed = bool(self.alive and held == WEAPON_SNIPER and look.captured and not self.menu_open()
+                               and self.scope_on and sniper_ready)
+            if self.zoomed and not was_zoomed:             # nowe kołysanie od zera przy każdym spojrzeniu w lunetę
+                self.sway_t = 0.0
+                self.sway_phase = [random.uniform(0, 2 * math.pi) for _ in range(6)]
+                self.sway_last = self.sway()
+            want_fov = cfg["fov"] / SNIPER_ZOOM if self.zoomed else cfg["fov"]
+            if abs(camera.fov - want_fov) > 0.01:
+                camera.fov = want_fov
+            scope_view.enabled = self.zoomed
+            crosshair.enabled = held != WEAPON_SNIPER      # sniperka bez lunety: bez krzyżyka (życzenie autora)
+            sniper.enabled = self.alive and held == WEAPON_SNIPER and not self.zoomed
+            since_sniper = now - self.last_fire.get(WEAPON_SNIPER, -10.0)
+            sniper.z = SNIPER_VIEW_POS[2] - self.recoil * 0.1
+            sniper.rotation_x = -self.recoil * 5 + (10 * math.sin(math.pi * min(1.0, since_sniper / SNIPER_RELOAD))
+                                                    if since_sniper < SNIPER_RELOAD else 0.0)   # przeładowanie: broń w górę
+            bazooka.enabled = self.alive and held == WEAPON_BAZOOKA
+            bazooka.z = BAZOOKA_VIEW_POS[2] - self.recoil * 0.1
+            bazooka.rotation_x = -self.recoil * 5
+            rifle.rotation_x = -self.recoil * 2.5 - self.rifle_kick * 6     # w serii lufa idzie w górę...
+            rifle.rotation_y = self.rifle_kick * 4                          # ...i w prawo
+            rifle.x = RIFLE_VIEW_POS[0] + self.rifle_kick * 0.02
+            rifle.y = RIFLE_VIEW_POS[1] + self.rifle_kick * 0.025
+            shotgun.enabled = self.alive and with_shotgun
+            shotgun.z = SHOTGUN_VIEW_POS[2] - self.recoil * 0.12
+            shotgun.rotation_x = -self.recoil * 6               # lufa podskakuje przy strzale
+            # pompka: w czasie przeładowania łapa przeciąga ją do tyłu i z powrotem
+            since = now - self.last_fire.get(WEAPON_SHOTGUN, -10.0)
+            k = (since - 0.3) / 0.5 if 0.3 <= since <= 0.8 else 0.0
+            shotgun.pump.z = -0.09 * math.sin(math.pi * k) if k > 0 else 0.0
+            # pasek przeładowania pompki (zielony) i bazi (niebieski)
+            reload_time = RELOAD_TIMES.get(held)
+            since = now - self.last_fire.get(held, -10.0)
+            reloading = reload_time is not None and self.alive and since < reload_time
+            reload_bar_bg.enabled = reload_bar.enabled = reloading
+            if reloading:
+                reload_bar.scale_x = 0.19 * since / reload_time
+                reload_bar.color = {WEAPON_BAZOOKA: color.rgb32(70, 150, 255),
+                                    WEAPON_SNIPER: color.rgb32(185, 185, 190)}.get(held, color.rgb32(150, 225, 40))
+            if self.alive and self.my_id is not None:
+                owned = [w for w in WEAPONS if self.owns(w)]
+                def label(w):
+                    return f"{w} {WEAPON_NAMES[w]}" + (f" ({self.ammo.get(w, 0)})" if w != WEAPON_PISTOL else "")
+                weapon_text.text = "    ".join(f"<yellow>[{label(w)}]<default>" if w == self.weapon
+                                               else label(w) for w in owned)
+            else:
+                weapon_text.text = ""
+            pickup_text.text = self.pickup_msg if now < self.pickup_until else ""
+            for item in list(self.pickups) + list(self.drops.values()):
+                if item.enabled:
+                    item.spin.rotation_y += dt * 70
+                    item.spin.y = 0.35 + 0.06 * math.sin(now * 2.5)
 
             # wysyłka pozycji
             if self.my_id is not None and now >= self.next_send:
                 self.next_send = now + 1.0 / SEND_RATE
                 send({"t": "input", "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                       "a": round(self.a, 3), "p": round(self.p, 3), "sp": self.spawn_id,
-                      "shot": self.shot_seq})
+                      "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0})
 
             # inni gracze: płynne dociąganie do pozycji z serwera
             k = min(1.0, dt * 15)
@@ -1352,6 +2297,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             # sprzątanie zapamiętanych strzałów
             if len(self.seen_shots) > 200:
                 self.seen_shots = {kk: t for kk, t in self.seen_shots.items() if now - t < 1.0}
+            if len(self.rockets) > 20:            # kule bazi, których wybuch nie dotarł (zgubione pakiety)
+                self.rockets = {kk: v for kk, v in self.rockets.items() if now - v[1] < BAZOOKA_RANGE / BAZOOKA_SPEED + 1}
 
         def scoreboard(self):
             def line(pl):
@@ -1465,6 +2412,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 send({"t": "name", "name": new_name})
 
         def input(self, key):
+            if key == "right mouse down" and look.captured and not self.menu_open() and self.alive \
+                    and self.weapon == WEAPON_SNIPER and self.owns(WEAPON_SNIPER):
+                self.scope_on = not self.scope_on          # luneta: kliknięcie włącza, następne wyłącza
             if key == "escape":
                 if self.menu_open():
                     self.close_menu()
@@ -1478,6 +2428,17 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 look.capture(True)
             elif key in ("1", "2", "3", "4") and self.vote is not None and not self.menu_open():
                 self.cast_vote(int(key) - 1)
+            elif key == "left mouse down" and look.captured:
+                self.trigger = True                    # strzelba: jedno kliknięcie = jeden strzał
+            elif key == "1" and not self.menu_open():
+                self.weapon = WEAPON_PISTOL
+            elif key in ("2", "3", "4", "5", "6") and not self.menu_open() and self.owns(int(key)):
+                self.weapon = int(key)
+            elif key in ("scroll up", "scroll down") and look.captured:
+                owned = [w for w in WEAPONS if self.owns(w)]
+                if len(owned) > 1:                     # kółko myszy: następna / poprzednia broń, którą miś ma
+                    i = owned.index(self.weapon) if self.weapon in owned else 0
+                    self.weapon = owned[(i + (1 if key == "scroll up" else -1)) % len(owned)]
 
     class SettingsMenu(Entity):
         """Menu pod klawiszem Esc. Każda zmiana od razu trafia do pliku ustawień."""
