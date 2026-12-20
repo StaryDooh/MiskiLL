@@ -14,6 +14,9 @@ Do widocznych przeciwników strzela po krótkim czasie reakcji.
 Poziom bota (1–100, ustawiany przy starcie serwera) to jego celność w procentach:
 przy każdym strzale bot losuje, czy trafi. Gdy ma trafić, celuje dokładnie w środek
 misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 trafienia na 10 strzałów.
+Poziom zmienia też ruch w walce (od 0.0.6.16): im niższy, tym bot wolniej biega na boki, rzadziej
+zmienia kierunek i słabiej odskakuje z bliska – na poziomie 1 człapie powoli i łatwo go trafić,
+ale nigdy nie stoi w miejscu. Poziom 100 rusza się tak jak wszystkie boty przed 0.0.6.16.
 """
 import math
 import random
@@ -40,7 +43,10 @@ SHOTGUN_BOT_RANGE = 7.0    # do tej odległości bot ze strzelbą strzela z niej
 REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę (też gdy wyszło, że do celu nie dojdzie)
 # tryb każdy na każdego: walka w ruchu
 FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
-STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki
+STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki (poziom 100)
+STRAFE_TIME_SLOW = (1.6, 2.6)   # ...a tak na poziomie 1 (pomiędzy – liniowo)
+COMBAT_SPEED = (0.35, 0.75)     # szybkość w walce (część MOVE_SPEED) na poziomie 1 i 100
+BACK_OFF = (0.15, 0.8)          # jak mocno bot odskakuje od bliskiego celu na poziomie 1 i 100
 HUNT_TIME = 4.0            # tyle sekund szuka celu tam, gdzie go ostatnio widział
 
 
@@ -55,6 +61,18 @@ def aim(ang, pitch, dist, hit):
 
 def clamp_level(value):
     return max(LEVEL_MIN, min(LEVEL_MAX, int(value)))
+
+
+def by_level(level, low, high):
+    """Wartość rosnąca liniowo z poziomem: low na poziomie 1, high na poziomie 100."""
+    f = (clamp_level(level) - LEVEL_MIN) / (LEVEL_MAX - LEVEL_MIN)
+    return low + (high - low) * f
+
+
+def strafe_time(level):
+    """Ile sekund bot biegnie w jedną stronę, zanim (może) zmieni kierunek – słaby bot dłużej."""
+    return random.uniform(by_level(level, STRAFE_TIME_SLOW[0], STRAFE_TIME[0]),
+                          by_level(level, STRAFE_TIME_SLOW[1], STRAFE_TIME[1]))
 
 
 class BotBrain:
@@ -73,6 +91,7 @@ class BotBrain:
         self.strafe_dir = random.choice((-1, 1))
         self.strafe_until = 0.0
         self.radial = 0.0          # w walce: + podchodzi, - cofa się
+        self.level = DEFAULT_LEVEL  # poziom botów serwera (odświeżany co klatkę w think)
         self.hunt = None           # (x, y, z, do_kiedy) – ostatnie miejsce, gdzie widział cel
         self.cells = None          # podłogi, po których bot może wędrować (x, y, z)
 
@@ -164,16 +183,17 @@ class BotBrain:
         return math.atan2(self.path[0][1] - me.y, self.path[0][0] - me.x) if self.path else None
 
     def combat_move(self, dist, ang, now):
-        """Ruch w walce: bieg na boki ze zmianami kierunku, trzymanie dystansu."""
+        """Ruch w walce: bieg na boki ze zmianami kierunku, trzymanie dystansu (słaby bot zmienia kierunek
+        rzadziej i słabo odskakuje)."""
         if now >= self.strafe_until:
             if random.random() < 0.7:
                 self.strafe_dir = -self.strafe_dir
-            self.strafe_until = now + random.uniform(*STRAFE_TIME)
+            self.strafe_until = now + strafe_time(self.level)
             self.radial = random.uniform(-0.35, 0.35)
         if dist > FIGHT_RANGE[1]:
             radial = 0.8
         elif dist < FIGHT_RANGE[0]:
-            radial = -0.8
+            radial = -by_level(self.level, *BACK_OFF)
         else:
             radial = self.radial
         side = ang + self.strafe_dir * math.pi / 2
@@ -211,6 +231,7 @@ class BotBrain:
         me = self.p
         if not me.alive or server.round_over:
             return
+        self.level = getattr(server, "bot_level", DEFAULT_LEVEL)
         seen = self.visible_enemy(server)
         goal = self.ctf_goal(server) if server.ctf else None
 
@@ -220,12 +241,13 @@ class BotBrain:
         else:
             move_ang = self.dm_move(seen, now)
         if move_ang is not None:
-            step = MOVE_SPEED * (0.8 if goal or not seen else 0.75) * dt
+            # w walce (każdy na każdego) szybkość zależy od poziomu; w drodze i w CTF jak dawniej
+            step = MOVE_SPEED * (0.8 if goal or not seen else by_level(self.level, *COMBAT_SPEED)) * dt
             nx, ny = self.map.move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
             if not goal and abs(nx - me.x) + abs(ny - me.y) < step * 0.3:
                 if seen:                          # w walce ściana z boku – biegnij w drugą stronę
                     self.strafe_dir = -self.strafe_dir
-                    self.strafe_until = now + random.uniform(*STRAFE_TIME)
+                    self.strafe_until = now + strafe_time(self.level)
                 elif self.roam_goal is not None:  # utknął w drodze – inny cel
                     self.roam_goal, self.path = None, []
                 else:
@@ -267,8 +289,7 @@ class BotBrain:
                         self.next_shot = now + RIFLE_COOLDOWN
                 else:
                     self.next_shot = now + random.uniform(*FIRE_DELAY)
-                level = getattr(server, "bot_level", DEFAULT_LEVEL)
-                me.a, me.p = aim(ang, pitch, seen[0], random.random() * 100 < level)
+                me.a, me.p = aim(ang, pitch, seen[0], random.random() * 100 < self.level)
                 server.fire(me)
         else:
             self.target_id = None

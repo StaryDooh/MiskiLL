@@ -69,7 +69,26 @@ SMG_MUZZLE_OFFSET = (SMG_VIEW_POS[0], SMG_VIEW_POS[1] + SMG_BARREL_Y * SMG_VIEW_
                      SMG_VIEW_POS[2] + SMG_MUZZLE_Z * SMG_VIEW_SCALE)
 SMG_KICK_UP = 0.006                   # odrzut na kulkę: w górę (słabnie w czasie serii)...
 SMG_KICK_LEFT = 0.005                 # ...i w lewo (rośnie w czasie serii) – razem łuk w górę i w lewo
-SMG_PINK = (255, 45, 175)             # jaskraworóżowe kulki polewaczki
+# 0.0.6.14 (życzenie autora): kulki w dominującym kolorze broni; psikacz dalej różnokolorowy (vivid_color).
+# Każda kulka dostaje lekko inny odcień tego koloru, żeby seria nie była płaska.
+BALL_COLORS = {
+    WEAPON_SHOTGUN: [(40, 175, 70), (125, 215, 75), (150, 225, 40)],      # pompka: zielone
+    WEAPON_RIFLE: [(255, 130, 30), (255, 160, 50), (240, 105, 20)],       # szturmak: pomarańczowe
+    WEAPON_SMG: [(230, 35, 45), (255, 70, 60), (200, 20, 40)],            # polewaczka: czerwone
+    WEAPON_BAZOOKA: [(40, 110, 235), (80, 160, 255), (30, 80, 210)],      # bazia: niebieskie
+    WEAPON_SNIPER: [(150, 152, 156), (175, 177, 180), (105, 66, 38)],     # snajpa: szare i brązowe (łaciate)
+}
+SNIPER_BALL_SIZE = 0.06                # 0.0.6.14: jak kulki szturmaka (było 0.05)
+
+
+def ball_color(weapon):
+    """Kolor jednej kulki z broni: odcień jej dominującego koloru; psikacz – dowolny żywy kolor (None)."""
+    shades = BALL_COLORS.get(weapon)
+    if not shades:
+        return None
+    r, g, b = random.choice(shades)
+    j = random.randint(-15, 15)
+    return tuple(max(0, min(255, c + j)) for c in (r, g, b))
 # 0.0.6.7: bazia (bazooka) – gruba rura na prawym ramieniu
 BAZOOKA_VIEW_POS = (0.33, -0.27, 0.3)
 BAZOOKA_VIEW_SCALE = 0.85
@@ -83,22 +102,24 @@ SNIPER_MUZZLE_Z = 0.7
 SNIPER_BARREL_Y = 0.0
 SNIPER_MUZZLE_OFFSET = (SNIPER_VIEW_POS[0], SNIPER_VIEW_POS[1] + SNIPER_BARREL_Y * SNIPER_VIEW_SCALE,
                         SNIPER_VIEW_POS[2] + SNIPER_MUZZLE_Z * SNIPER_VIEW_SCALE)
-SNIPER_ZOOM = 5.0                     # przybliżenie lunety (pole widzenia 5 razy węższe)
+SNIPER_ZOOM = 3.0                     # przybliżenie lunety (pole widzenia 3 razy węższe; 0.0.6.13: o 40% mniej, było 5)
 SNIPER_AIM_SLOW = 0.6                 # w lunecie mysz obraca jeszcze wolniej (ponad zwykłe 1/SNIPER_ZOOM)
 # 0.0.6.11: w lunecie lufa sama „ucieka” (życzenie autora) – płynne, nieregularne kołysanie celownika
 # (suma kilku sinusów o różnych częstotliwościach); trzeba je poprawiać myszą. Wychylenie w radianach
 # (miś 20 kratek dalej ma ok. 0,033 rad szerokości).
 SNIPER_SWAY = ((0.014, 0.23), (0.009, 0.41), (0.005, 0.83))   # (wychylenie w poziomie, częstotliwość Hz)
 SNIPER_SWAY_Y = 0.75                  # w pionie trochę mniej niż w poziomie
-SNIPER_BALL_SIZE = 0.05
-SNIPER_BALL_SPEED = 120.0             # kulka sniperki leci bardzo szybko
+SNIPER_SWAY_DELAY = 0.0               # po spojrzeniu w lunetę lufa stoi tyle sekund (0.0.6.22: wcale; 0.0.6.19 – 0.3, 0.0.6.20–21 – 0.1), potem ucieka...
+SNIPER_SWAY_SPEED = 1.0               # ...z pełną szybkością jak do 0.0.6.18 (0.0.6.21; w 0.0.6.19 – 0.8, w 0.0.6.20 – 0.95)
+SNIPER_SCOPE_HOLD = 0.5               # 0.0.6.19: po strzale z lunety widok zostaje tyle sekund (widać trafienie), potem przeładowanie bez lunety
+SNIPER_BALL_SPEED = 240.0             # kulka snajpy leci bardzo szybko (0.0.6.17: +100%, było 120)
 RELOAD_TIMES = {WEAPON_SHOTGUN: SHOTGUN_RELOAD, WEAPON_BAZOOKA: BAZOOKA_RELOAD, WEAPON_SNIPER: SNIPER_RELOAD}   # bronie z paskiem przeładowania
 PICKUP_MESSAGES = {
     WEAPON_SHOTGUN: "Masz pompkę! Klawisz 2 – pompka, 1 – psikacz",
     WEAPON_RIFLE: "Masz szturmak! Klawisz 3 – szturmak (seria do 9 kulek), 1 – psikacz",
     WEAPON_SMG: "Masz polewaczkę! Klawisz 4 – polewaczka (seria do 20 kulek), 1 – psikacz",
     WEAPON_BAZOOKA: "Masz bazię! Klawisz 5 – bazia (strzał co 3 sekundy), 1 – psikacz",
-    WEAPON_SNIPER: "Masz sniperkę! Klawisz 6, prawy przycisk myszy – luneta, 1 – psikacz",
+    WEAPON_SNIPER: "Masz snajpę! Klawisz 6, prawy przycisk myszy – luneta, 1 – psikacz",
 }
 
 BEAR_COLORS = [
@@ -355,7 +376,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
     from ursina.shaders import basic_lighting_shader
 
-    from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, vivid_color   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
+    from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
     import os
@@ -1214,7 +1235,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     info_text = Text("", position=(0, -0.22), origin=(0, 0), scale=1.6, color=color.yellow)
     ban_text = Text("", position=(0, 0.25), origin=(0, 0), scale=3, color=color.red, enabled=False)
     hit_marker = Text("x", origin=(0, 0), scale=2.4, color=color.red, enabled=False)
-    # Głosowanie po rundzie (0.0.4.4): lista map albo trybów, wybór klawiszami 1–4.
+    # Głosowanie po rundzie (0.0.4.4): lista map albo trybów, wybór klawiszami 1–7 (od 0.0.6.15).
     vote_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.6), shader=KOLOR_SHADER,
                      origin=(0, 0.5), position=(0, 0.02, 0.01), enabled=False)
     vote_text = Text("", position=(0, 0.0), origin=(-0.5, 0.5), scale=1.6, color=color.white, enabled=False)
@@ -1444,6 +1465,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.x, self.y, self.z, self.vz = self.map.width / 2, self.map.height / 2, 0.0, 0.0
             self.grounded_z = 0.0      # wysokość podłogi, na której stoimy (-1 = w powietrzu)
             self.step_dist = 0.0       # droga od ostatniego własnego kroku (dźwięk „człap”)
+            self.step_smooth = 0.0     # 0.0.6.24: kamera „dogania” stopień płynnie (przesunięcie oczu w pionie)
             self.a, self.p = 0.0, 0.0
             self.alive = False
             self.spawn_id = -1
@@ -1451,6 +1473,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.respawn_left = 0.0         # sekundy do odrodzenia (z serwera, odliczane co klatkę)
             self.respawn_total = RESPAWN_TIME
             self.shot_seq = 0
+            self.view_tick = 0             # numer ticku ostatniego stanu od serwera (kompensacja opóźnienia)
             self.last_shot = 0.0
             self.weapon = WEAPON_PISTOL    # broń w łapie (klawisze 1–5)
             self.owned = set()             # podniesione bronie (wie serwer, przysyła w stanie); psikacz jest zawsze
@@ -1463,6 +1486,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.sway_t = 0.0              # czas kołysania lufy w lunecie
             self.sway_phase = [0.0] * 6
             self.sway_last = (0.0, 0.0)
+            self.scoped_shot_at = -10.0     # kiedy padł ostatni strzał z lunety (SNIPER_SCOPE_HOLD)
+            self.scope_hold = False
             self.pickup_msg = ""           # napis po podniesieniu broni
             self.trigger = False           # kliknięcie myszą od ostatniej klatki (strzelba nie strzela seriami)
             self.pickups = []              # bronie leżące na mapie (Entity, w kolejności GameMap.items)
@@ -1576,6 +1601,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.map_chunk(msg)
             elif t == "state":
                 self.apply_state(msg)
+                self.view_tick = _int(msg.get("tick", 0), 0)   # 0.0.6.18: serwer cofa misie do tego stanu przy strzale
 
         # --- lista serwerów w sieci ---
         def poll_servers(self, now):
@@ -1782,6 +1808,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.spawn_id = pl["sp"]
                 self.x, self.y, self.a = pl["x"], pl["y"], pl["a"]
                 self.z, self.vz, self.p = self.map.ground_height(self.x, self.y, pl.get("z", 0.0)), 0.0, 0.0
+                self.step_smooth = 0.0
                 self.weapon = WEAPON_PISTOL        # nowe życie – tylko pistolecik
             now = clock()
             for weapon in sorted(pl["ow"] - self.owned):
@@ -1823,7 +1850,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
         def sway(self):
             """Kołysanie lufy w lunecie: (przesunięcie kąta, przesunięcie pochylenia) w radianach."""
-            t, ph = self.sway_t, self.sway_phase
+            t, ph = max(0.0, self.sway_t - SNIPER_SWAY_DELAY) * SNIPER_SWAY_SPEED, self.sway_phase
             sx = sum(amp * math.sin(2 * math.pi * f * t + ph[i]) for i, (amp, f) in enumerate(SNIPER_SWAY))
             sy = sum(amp * math.sin(2 * math.pi * f * 1.17 * t + ph[i + 3]) for i, (amp, f) in enumerate(SNIPER_SWAY))
             return sx, sy * SNIPER_SWAY_Y
@@ -1865,7 +1892,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 d = max(d, 0.05)
                 end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d, sh["z"] + math.tan(p) * d)
                 effects.shoot(start, end, burst=hit or d < SHOTGUN_RANGE - 0.05, tag=(group, own and hit),
-                              size=PELLET_SIZE, pieces=3)
+                              rgb=ball_color(WEAPON_SHOTGUN), size=PELLET_SIZE, pieces=3)
             if not own:
                 sounds.play("strzelba", 0.8, where=start, listener=camera.world_position)
             if sh["h"] and own:
@@ -1882,21 +1909,22 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 d = max(sh["d"], 0.05)
                 end = map_to_world(sh["x"] + math.cos(sh["a"]) * d, sh["y"] + math.sin(sh["a"]) * d,
                                    sh["z"] + math.tan(sh["p"]) * d)
-                ball = effects.shoot(start, end, burst=False, size=BAZOOKA_BALL_SIZE, pieces=0, speed=BAZOOKA_SPEED)
+                ball = effects.shoot(start, end, burst=False, rgb=ball_color(WEAPON_BAZOOKA), size=BAZOOKA_BALL_SIZE,
+                                     pieces=0, speed=BAZOOKA_SPEED)
                 self.rockets[key] = (ball, clock())
                 if not own:
                     sounds.play("bazia", 0.8, where=start, listener=camera.world_position)
                 return
             center = map_to_world(sh["x"], sh["y"], sh["z"])
             ball, _ = self.rockets.pop(key, (None, 0.0))
-            rgb = ball.rgb if ball is not None else vivid_color()
+            rgb = ball.rgb if ball is not None else ball_color(WEAPON_BAZOOKA)
             if ball is not None:
                 effects.remove(ball)
             effects.blast(center, rgb)
             for a, p, d in zip(sh["fa"], sh["fp"], sh["fd"]):
                 d = max(d, 0.05)
                 end = map_to_world(sh["x"] + math.cos(a) * d, sh["y"] + math.sin(a) * d, sh["z"] + math.tan(p) * d)
-                effects.shoot(center, end, burst=True, rgb=vivid_color(), size=FRAGMENT_SIZE, pieces=3, speed=24.0,
+                effects.shoot(center, end, burst=True, rgb=ball_color(WEAPON_BAZOOKA), size=FRAGMENT_SIZE, pieces=3, speed=24.0,
                               tag=({"plask": True}, False))
             sounds.play("wybuch", 1.0, where=center, listener=camera.world_position, hear_range=40.0)
             if sh["h"] and own:
@@ -1940,16 +1968,15 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             hit_something = bool(sh["h"]) or d < (SNIPER_RANGE if sh["w"] == WEAPON_SNIPER else MAX_SHOT_RANGE) - 0.05
             own = sh["o"] == self.my_id
             rifle_shot = sh["w"] == WEAPON_RIFLE
-            if sh["w"] == WEAPON_SMG:              # polewaczka: małe jaskraworóżowe kulki, jedna za drugą
-                pink = (SMG_PINK[0], max(0, min(255, SMG_PINK[1] + random.randint(-25, 35))),
-                        max(0, min(255, SMG_PINK[2] + random.randint(-25, 30))))
-                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), rgb=pink,
+            rgb = ball_color(sh["w"])              # kolor broni (psikacz: None = różnokolorowe)
+            if sh["w"] == WEAPON_SMG:              # polewaczka: czerwone kulki, jedna za drugą
+                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), rgb=rgb,
                               size=SMG_BALL_SIZE, pieces=3)
-            elif sh["w"] == WEAPON_SNIPER:         # sniperka: mała, bardzo szybka kulka
-                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), size=SNIPER_BALL_SIZE,
-                              pieces=7, speed=SNIPER_BALL_SPEED)
+            elif sh["w"] == WEAPON_SNIPER:         # snajpa: szaro-brązowa, bardzo szybka kulka
+                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), rgb=rgb,
+                              size=SNIPER_BALL_SIZE, pieces=7, speed=SNIPER_BALL_SPEED)
             else:
-                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]),
+                effects.shoot(start, end, burst=hit_something, tag=bool(own and sh["h"]), rgb=rgb,
                               size=RIFLE_BALL_SIZE if rifle_shot else BALL_SIZE, pieces=5 if rifle_shot else 9)
             if not own:                           # własny strzał gra od razu przy kliknięciu
                 name, vol = {WEAPON_RIFLE: ("karabin", 0.6), WEAPON_SMG: ("polewaczka", 0.45),
@@ -2020,7 +2047,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.a -= dx * k
                 self.p -= dy * k * (-1 if cfg["invert_y"] else 1)
                 self.p = max(-1.4, min(1.4, self.p))
-            if self.zoomed:                           # lufa sama ucieka w różne strony
+            if self.zoomed and not self.scope_hold:   # lufa sama ucieka w różne strony (po strzale stoi – widać trafienie)
                 self.sway_t += dt
                 sx, sy = self.sway()
                 self.a += sx - self.sway_last[0]
@@ -2048,8 +2075,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 ground = self.map.ground_height(self.x, self.y, self.z)
                 on_ground = self.z <= self.grounded_z + 1e-6 and self.vz <= 0
                 if self.z < ground:
+                    self.step_smooth += self.z - ground            # kamera wjedzie na stopień płynnie
                     self.z, self.vz = ground, 0.0                  # weszliśmy stopień wyżej
                 elif on_ground and self.z - ground <= STEP_UP + 1e-6:
+                    self.step_smooth += self.z - ground            # ...i płynnie zjedzie stopień niżej
                     self.z, self.vz = ground, 0.0                  # schodzimy po schodach bez podskakiwania
                 else:
                     self.vz -= GRAVITY * dt
@@ -2082,6 +2111,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     if playing and self.trigger and \
                             now - self.last_fire.get(self.weapon, -10.0) >= RELOAD_TIMES[self.weapon]:
                         self.last_fire[self.weapon] = now
+                        if self.weapon == WEAPON_SNIPER and self.zoomed:
+                            self.scoped_shot_at = now      # strzał z lunety: luneta zostaje chwilę, żeby było widać trafienie
                         self.shot_seq += 1
                         self.use_ammo(now)
                         self.recoil = 1.0
@@ -2134,7 +2165,12 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
             # kamera
             eye = EYE_HEIGHT if self.alive else 0.25
-            camera.position = map_to_world(self.x, self.y, self.z + eye)
+            # 0.0.6.24: na stopniach, schodach i pagórkach pozycja misia zmienia wysokość skokiem (o 0,5) –
+            # kamera nie skacze razem z nią, tylko dojeżdża w ok. 0,2 s (zostaje najwyżej jeden stopień w tyle)
+            self.step_smooth = max(-STEP_UP, min(STEP_UP, self.step_smooth))
+            left = abs(self.step_smooth) * math.exp(-dt * 12) - dt * 0.8
+            self.step_smooth = math.copysign(left, self.step_smooth) if left > 0 and self.alive else 0.0
+            camera.position = map_to_world(self.x, self.y, self.z + eye + self.step_smooth)
             camera.rotation_y = angle_to_rot_y(self.a)
             camera.rotation_x = -math.degrees(self.p)
             camera.rotation_z = 0 if self.alive else 25
@@ -2160,8 +2196,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             if not self.alive or held != WEAPON_SNIPER:
                 self.scope_on = False                      # zmiana broni albo śmierć wyłącza lunetę
             was_zoomed = self.zoomed
+            self.scope_hold = now - self.scoped_shot_at < SNIPER_SCOPE_HOLD
             self.zoomed = bool(self.alive and held == WEAPON_SNIPER and look.captured and not self.menu_open()
-                               and self.scope_on and sniper_ready)
+                               and self.scope_on and (sniper_ready or (was_zoomed and self.scope_hold)))
             if self.zoomed and not was_zoomed:             # nowe kołysanie od zera przy każdym spojrzeniu w lunetę
                 self.sway_t = 0.0
                 self.sway_phase = [random.uniform(0, 2 * math.pi) for _ in range(6)]
@@ -2218,7 +2255,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.next_send = now + 1.0 / SEND_RATE
                 send({"t": "input", "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                       "a": round(self.a, 3), "p": round(self.p, 3), "sp": self.spawn_id,
-                      "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0})
+                      "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0, "vt": self.view_tick})
 
             # inni gracze: płynne dociąganie do pozycji z serwera
             k = min(1.0, dt * 15)
@@ -2426,7 +2463,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                     self.menu.refresh()
             elif key == "left mouse down" and not look.captured and not self.menu_open():
                 look.capture(True)
-            elif key in ("1", "2", "3", "4") and self.vote is not None and not self.menu_open():
+            elif key in ("1", "2", "3", "4", "5", "6", "7", "8", "9") and self.vote is not None \
+                    and not self.menu_open():
                 self.cast_vote(int(key) - 1)
             elif key == "left mouse down" and look.captured:
                 self.trigger = True                    # strzelba: jedno kliknięcie = jeden strzał

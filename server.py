@@ -9,7 +9,7 @@ Uruchom:  python server.py                 (okno serwera; start od razu z ostatn
           python server.py --limit 5       (ile przechwyceń wygrywa rundę)
           python server.py --fragi 20      (ile fragów wygrywa rundę w trybie „każdy na każdego”)
 
-Po każdej rundzie gracze (nie boty) głosują na następną mapę (4 losowe) i na tryb gry – po
+Po każdej rundzie gracze (nie boty) głosują na następną mapę („Mapa zostaje” + 6 losowych) i na tryb gry – po
 VOTE_TIME s albo do chwili, gdy zagłosują wszyscy. Gdy na serwerze są same boty, głosowania nie ma.
 
 Okno serwera (serwer_okno.py, CustomTkinter) pozwala zmienić mapę, tryb, boty i ich poziom;
@@ -66,6 +66,10 @@ IDLE_MOVE = 0.05          # tyle kratek trzeba przejść (albo podskoczyć), że
 IDLE_TURN = 0.02          # tyle radianów (ok. 1°) trzeba się obrócić, żeby liczyło się jako ruch
 FLAG_REACH_Z = 1.2         # flagę podnosi miś stojący na tym samym piętrze (nie przez strop)
 FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
+# 0.0.6.18: kompensacja opóźnienia strzałów ludzi (rewind_positions)
+VIEW_LAG_TICKS = 2.5       # o ile ticków za ostatnim stanem klient rysuje misie (dociąganie dt*15 ≈ 2 ticki + wysyłka)
+REWIND_MAX = 9             # najdalej tyle ticków wstecz (0,3 s) – starszy obraz nie liczy się
+REWIND_HISTORY = 16        # ile ostatnich ticków pozycji pamiętamy
 MAX_CATCH_UP = 5           # najwięcej zaległych ticków liczonych naraz (potem jeden wspólny stan do graczy)
 MAX_WAIT = 0.1             # najdłuższe czekanie na pakiet naraz (tak szybko pętla zauważa zatrzymanie serwera)
 # Windows: select() czeka z dokładnością zegara systemu (ok. 15,6 ms), więc tyle przed tickiem przestajemy
@@ -614,6 +618,9 @@ class GameServer:
         self.vote_seq = 0
         self.next_map = None       # (skrót, mapa, tryby) wybrane w głosowaniu na mapę
         self.tick = 0
+        # 0.0.6.18: pozycje misiów z ostatnich ticków (kompensacja opóźnienia – patrz rewind_positions)
+        self.history = []          # [(tick, {id: (x, y, z, alive)})], najnowszy na końcu
+        self.rewind = None         # w czasie strzału człowieka: {id: (x, y, z) albo None = nie do trafienia}
         self.paused = False        # nikt nie gra: świat stoi (boty też), serwer tylko odbiera pakiety i rozgłasza się
 
     @property
@@ -873,10 +880,18 @@ class GameServer:
             return
         i, count = vote.winner(voters)
         if vote.kind == "map":
+            stays = vote.values[0][0] == self.map_package.sha   # opcja 1 to „Mapa zostaje” (obecna mapa)
+            if not count and stays:
+                i = 0                                # nikt nie zagłosował: mapa zostaje
             self.next_map = vote.values[i]
             sha, game_map, modes = self.next_map
-            self.add_event(f"Następna mapa: {game_map.name} ({votes_word(count)})" if count else
-                           f"Nikt nie zagłosował – losuję mapę: {game_map.name}")
+            if not count:
+                self.add_event(f"Nikt nie zagłosował – mapa zostaje: {game_map.name}" if i == 0 and stays else
+                               f"Nikt nie zagłosował – losuję mapę: {game_map.name}")
+            elif sha == self.map_package.sha:
+                self.add_event(f"Mapa zostaje: {game_map.name} ({votes_word(count)})")
+            else:
+                self.add_event(f"Następna mapa: {game_map.name} ({votes_word(count)})")
             if len(modes) > 1 and voters:
                 self.start_mode_vote(now, modes)
             else:
@@ -888,17 +903,20 @@ class GameServer:
             self.finish_vote(mode)
 
     def start_map_vote(self, now):
-        pool = list(self.map_source())
-        if not any(sha == self.map_package.sha for sha, _, _ in pool):
-            modes = map_modes(self.map)                # obecna mapa też może wygrać (np. wbudowana)
-            if modes:
-                pool.append((self.map_package.sha, self.map, modes))
-        if not pool:
+        """Pierwsza opcja to zawsze „Mapa zostaje” (obecna mapa), pod nią VOTE_MAPS losowych innych map."""
+        here = self.map_package.sha
+        pool = [entry for entry in self.map_source() if entry[0] != here]
+        modes = map_modes(self.map)
+        stay = [(here, self.map, modes)] if modes else []
+        if not pool and not stay:
             self.restart_round()
             return
-        options = random.sample(pool, min(VOTE_MAPS, len(pool)))
+        options = stay + random.sample(pool, min(VOTE_MAPS, len(pool)))
+        labels = [m.name[:40] for _, m, _ in options]
+        if stay:
+            labels[0] = f"Mapa zostaje ({self.map.name})"[:40]
         self.vote_seq += 1
-        self.vote = Vote("map", self.vote_seq, [m.name[:40] for _, m, _ in options], options, now + VOTE_TIME)
+        self.vote = Vote("map", self.vote_seq, labels, options, now + VOTE_TIME)
         self.phase = "map"
         self.log("Głosowanie na mapę: " + ", ".join(m.name for _, m, _ in options))
 
@@ -1151,6 +1169,7 @@ class GameServer:
             sp, seq = int(msg["sp"]), int(msg["shot"])
             weapon = int(msg.get("w", WEAPON_PISTOL))
             zoom = bool(msg.get("zm", 0))
+            view_tick = int(msg["vt"]) if "vt" in msg else None   # 0.0.6.18: który stan klient widzi
         except (KeyError, TypeError, ValueError):
             return
         if not all(math.isfinite(v) for v in (x, y, a, z, pitch)):
@@ -1176,12 +1195,54 @@ class GameServer:
         # Nowe strzały: różnica liczników (maks. 1 na raz, kontrola szybkostrzelności).
         if seq > p.shot_seq:
             # polewaczka strzela 20 razy na sekundę, a pakiety przychodzą 30 razy – czasem w jednym są dwa strzały
-            new = min(seq - p.shot_seq, 2 if p.weapon == WEAPON_SMG else 1)
+            new = min(seq - p.shot_seq, 3 if p.weapon == WEAPON_SMG else 1)
             p.shot_seq = seq
             p.last_active = now                   # strzał to też aktywność
-            for _ in range(new):
-                if self.can_fire(p, now) and not self.round_over:
-                    self.fire(p)
+            self.rewind = self.rewind_positions(p, view_tick)
+            try:
+                for _ in range(new):
+                    if self.can_fire(p, now) and not self.round_over:
+                        self.fire(p)
+            finally:
+                self.rewind = None
+
+    def rewind_positions(self, shooter, view_tick):
+        """Kompensacja opóźnienia (0.0.6.18): gdzie były misie, które strzelec widział na ekranie.
+
+        Klient rysuje misie ze stanu nr view_tick i jeszcze płynnie je do niego dociąga (ok. VIEW_LAG_TICKS
+        ticków za stanem), a strzał dociera do serwera chwilę później. Bez cofnięcia biegnący miś był na
+        serwerze już o 0,1–0,2 s dalej i dobrze wycelowany strzał pudłował. Cofamy najwyżej o REWIND_MAX ticków.
+        Zwraca {id: (x, y, z) albo None = wtedy nieżywy} albo None (bez cofania)."""
+        if view_tick is None or not self.history:
+            return None
+        t = view_tick - VIEW_LAG_TICKS
+        newest = self.history[-1][0]
+        if view_tick > newest or t < newest - REWIND_MAX:
+            return None                             # stary albo dziwny numer (np. po restarcie serwera)
+        older = newer = None
+        for tick, snap in self.history:
+            if tick <= t:
+                older = (tick, snap)
+            elif newer is None:
+                newer = (tick, snap)
+        if older is None:
+            return None
+        if newer is None:
+            newer = older
+        span = newer[0] - older[0]
+        k = (t - older[0]) / span if span > 0 else 0.0
+        out = {}
+        for pid, (x0, y0, z0, alive0) in older[1].items():
+            if pid == shooter.id:
+                continue
+            x1, y1, z1, alive1 = newer[1].get(pid, (x0, y0, z0, alive0))
+            if not (alive0 and alive1):
+                out[pid] = None if not alive1 or k < 0.5 else (x1, y1, z1)
+            elif math.hypot(x1 - x0, y1 - y0) > 2.0:  # odrodzenie między tickami – bez przesuwania
+                out[pid] = (x1, y1, z1)
+            else:
+                out[pid] = (x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, z0 + (z1 - z0) * k)
+        return out
 
     def follow_client(self, p, x, y, z, now):
         """Przyjmuje pozycję od klienta, ale nie szybciej niż miś może biec.
@@ -1239,11 +1300,16 @@ class GameServer:
         for p in self.players.values():
             if not self.enemies(shooter, p) or not p.alive or p is skip:
                 continue
-            d = ray_circle_distance(ox, oy, angle, p.x, p.y, HIT_RADIUS)
+            px, py, pz = p.x, p.y, p.z
+            if self.rewind is not None and p.id in self.rewind:   # strzał człowieka: tam, gdzie miś był na jego ekranie
+                if self.rewind[p.id] is None:
+                    continue
+                px, py, pz = self.rewind[p.id]
+            d = ray_circle_distance(ox, oy, angle, px, py, HIT_RADIUS)
             if d is None or d >= best_d:
                 continue
             h = eye + slope * max(d, 0.0)
-            if p.z <= h <= p.z + BEAR_HEIGHT:
+            if pz <= h <= pz + BEAR_HEIGHT:
                 best, best_d = p, d
         return best, best_d
 
@@ -1441,6 +1507,8 @@ class GameServer:
         self.update_drops(now)
         self.update_rockets(now)
         self.shots = [(t, s) for t, s in self.shots if now - t < 0.3]
+        self.history.append((self.tick, {p.id: (p.x, p.y, p.z, p.alive) for p in self.players.values()}))
+        del self.history[:-REWIND_HISTORY]
         self.events = [(t, e) for t, e in self.events if now - t < 6]
 
     def update_items(self, now):

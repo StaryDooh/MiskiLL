@@ -140,10 +140,10 @@ void main() {
 BALL_SPEED = 38.0          # jednostki mapy na sekundę
 BALL_SIZE = 0.08           # 0.0.5.0: kulki o połowę mniejsze (było 0.16)
 RIFLE_BALL_SIZE = 0.06     # 0.0.6.4: kulki karabinu szturmowego (serie – trochę mniejsze)
-PELLET_SIZE = 0.045        # 0.0.6.0: kulki śrutu ze strzelby – jeszcze mniejsze
-SMG_BALL_SIZE = 0.045      # 0.0.6.7: małe jaskrawo-różowe kulki polewaczki
-BAZOOKA_BALL_SIZE = 0.2    # 0.0.6.7: wielka kula bazi (wielkości wylotu grubej rury)
-FRAGMENT_SIZE = 0.07       # odłamki kuli bazi
+PELLET_SIZE = RIFLE_BALL_SIZE   # 0.0.6.14: kulki śrutu jak w szturmaku (było 0.045)
+SMG_BALL_SIZE = RIFLE_BALL_SIZE # 0.0.6.14: kulki polewaczki jak w szturmaku (było 0.045)
+BAZOOKA_BALL_SIZE = 0.22   # wielka kula bazi (0.0.6.14: +10%, było 0.2)
+FRAGMENT_SIZE = RIFLE_BALL_SIZE # odłamki kuli bazi (0.0.6.14: jak kulki szturmaka, było 0.07)
 PIECES = 9                 # na ile kawałków rozpada się kulka
 PIECE_LIFE = 0.75          # sekundy życia kawałka
 PIECE_GRAVITY = 14.0
@@ -242,7 +242,8 @@ class ShotEffects:
         for _ in range(min(count, room)):
             direction = Vec3(random.uniform(-1, 1), random.uniform(-0.2, 1.3), random.uniform(-1, 1))
             velocity = direction * random.uniform(2.5, 6.0)
-            piece_rgb = rgb if random.random() < 0.6 else vivid_color()
+            k = random.uniform(0.75, 1.25)
+            piece_rgb = tuple(max(0, min(255, int(c * k))) for c in rgb)   # 0.0.6.14: kawałki w kolorze kuli bazi
             self.pieces.append(_Piece(Vec3(position), velocity, piece_rgb, size * random.uniform(0.35, 0.7)))
 
     def explode(self, position, rgb, back, count=PIECES, ball_size=BALL_SIZE):

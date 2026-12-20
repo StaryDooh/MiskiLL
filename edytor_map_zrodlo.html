@@ -87,7 +87,7 @@
 
   <h2>Bronie</h2>
   <div class="tools" id="weapons"></div>
-  <p class="hint">Kratka z bronią to zwykła podłoga, na której leży broń. Miś podnosi ją, przechodząc przez kratkę (w łapie ma ją do końca życia albo do końca pocisków), a po 30 s na kratce leży nowa. Gdy miś już ma taką broń, kratka dokłada mu pocisków. Klawisz <kbd>2</kbd> w grze = pompka, <kbd>3</kbd> = szturmak, <kbd>4</kbd> = polewaczka, <kbd>5</kbd> = bazia, <kbd>6</kbd> = sniperka.</p>
+  <p class="hint">Kratka z bronią to zwykła podłoga, na której leży broń. Miś podnosi ją, przechodząc przez kratkę (w łapie ma ją do końca życia albo do końca pocisków), a po 30 s na kratce leży nowa. Gdy miś już ma taką broń, kratka dokłada mu pocisków. Klawisz <kbd>2</kbd> w grze = pompka, <kbd>3</kbd> = szturmak, <kbd>4</kbd> = polewaczka, <kbd>5</kbd> = bazia, <kbd>6</kbd> = snajpa.</p>
 
   <h2>Rodzaj podłogi</h2>
   <div class="tools" id="floors"></div>
@@ -184,7 +184,7 @@ const TOOLS = [
   { id: "K", name: "Szturmak",         color: "#ff8c1e", label: "K", group: "weapons" },
   { id: "U", name: "Polewaczka",       color: "#e1232d", label: "U", group: "weapons" },
   { id: "Z", name: "Bazia",            color: "#286eeb", label: "Z", group: "weapons" },
-  { id: "N", name: "Sniperka",         color: "#7d8084", label: "N", group: "weapons" },
+  { id: "N", name: "Snajpa",           color: "#7d8084", label: "N", group: "weapons" },
 ];
 const SWAP = { b: "p", p: "b", B: "P", P: "B" };
 const FLOORS = [
@@ -438,7 +438,7 @@ function check() {
   const starts = [...b, ...p, ...Sx];
   const guns = cellsOf(ITEMS);
   const nG = cellsOf("G").length, nK = cellsOf("K").length, nU = cellsOf("U").length, nZ = cellsOf("Z").length, nN = cellsOf("N").length;
-  if (guns.length) good(`Broń na mapie: pompki ${nG}, szturmaki ${nK}, polewaczki ${nU}, bazie ${nZ}, sniperki ${nN} (miś podnosi ją, przechodząc przez kratkę; po 30 s leży nowa)`);
+  if (guns.length) good(`Broń na mapie: pompki ${nG}, szturmaki ${nK}, polewaczki ${nU}, bazie ${nZ}, snajpy ${nN} (miś podnosi ją, przechodząc przez kratkę; po 30 s leży nowa)`);
   const cramped = [...starts, ...B, ...P, ...guns].filter(([x, y, k, z]) => !W.surfs[y][x].includes(z));
   if (cramped.length) bad(`Za nisko pod stropem albo w ścianie: ${cramped.slice(0, 4).map(at).join(", ")} – miś się tam nie zmieści`);
   const targets = map.ctf ? (B.length === 1 && P.length === 1 ? [B[0], P[0]] : []) : starts.slice(0, 1);

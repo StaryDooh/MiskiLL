@@ -49,6 +49,8 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    e) POZIOM BOTÓW: od 1 do 100 - tyle strzałów na 100 bot trafia.
       10 = łatwo wygrać, 30 = średnio, 70 = trudno,
       100 = bot trafia zawsze.
+      Im niższy poziom, tym wolniej bot biega i robi uniki -
+      na poziomie 1 wolno człapie i łatwo go trafić.
    Potem kliknij [Restart]. Gracze zobaczą w grze napis, a po
    5 sekundach serwer ruszy z nowymi ustawieniami. Gra u graczy
    sama połączy się ponownie i wczyta nową mapę.
@@ -112,8 +114,8 @@ STEROWANIE
   3 ................. szturmak (gdy go podniesiesz z podłogi)
   4 ................. polewaczka (gdy ją podniesiesz z podłogi)
   5 ................. bazia (gdy ją podniesiesz z podłogi)
-  6 ................. sniperka (gdy ją podniesiesz z podłogi)
-  Prawy przycisk .... luneta sniperki (kliknij - włącz, kliknij - wyłącz)
+  6 ................. snajpa (gdy ją podniesiesz z podłogi)
+  Prawy przycisk .... luneta snajpy (kliknij - włącz, kliknij - wyłącz)
   Kółko myszy ....... zmiana broni
   W A S D ........... chodzenie (przód, lewo, tył, prawo)
   Spacja ............ skok
@@ -171,7 +173,7 @@ POLEWACZKA (wersja testowa)
 ---------------------------------------------------------------------
 - CZERWONA POLEWACZKA leży na podłodze nad złotym kółkiem.
 - Klawisz 4 = polewaczka. Trzymaj lewy przycisk myszy, a polewaczka
-  bardzo szybko pryska małymi RÓŻOWYMI kulkami - najwyżej 20
+  bardzo szybko pryska CZERWONYMI kulkami - najwyżej 20
   w jednej serii. Potem puść przycisk i kliknij jeszcze raz.
 - W czasie serii polewaczka podbija celownik łukiem: najpierw
   w górę, potem w lewo - prowadź myszkę w dół i w prawo.
@@ -183,30 +185,33 @@ BAZIA (wersja testowa)
 ---------------------------------------------------------------------
 - NIEBIESKA BAZIA (gruba rura) leży na podłodze nad złotym
   kółkiem.
-- Klawisz 5 = bazia. Jedno kliknięcie = jedna WIELKA kula.
+- Klawisz 5 = bazia. Jedno kliknięcie = jedna WIELKA niebieska kula.
   Następny strzał dopiero po 3 sekundach (niebieski pasek).
 - Kula leci wolno - przeciwnik może przed nią uskoczyć!
 - Trafienie prosto w misia: od razu wraca na start.
 - Gdy kula w coś uderzy, pęka na 8 odłamków. Każdy odłamek,
-  który trafi misia, zabiera 37 HP. Celuj więc pod nogi
+  który trafi misia, zabiera 50 HP. Celuj więc pod nogi
   albo w ścianę obok przeciwnika.
 - Twoje odłamki nie bolą Ciebie ani Twojej drużyny.
 
 
 ---------------------------------------------------------------------
-SNIPERKA (wersja testowa)
+SNAJPA (wersja testowa)
 ---------------------------------------------------------------------
-- SZARO-BRĄZOWA SNIPERKA w łaty leży na podłodze nad złotym
+- SZARO-BRĄZOWA SNAJPA w łaty leży na podłodze nad złotym
   kółkiem.
-- Klawisz 6 = sniperka. Gdy ją trzymasz, na środku ekranu
+- Klawisz 6 = snajpa. Gdy ją trzymasz, na środku ekranu
   NIE MA krzyżyka - strzał "na oko" łatwo chybia.
 - Kliknij PRAWY przycisk myszy: patrzysz przez lunetę.
   Kliknij go jeszcze raz: wracasz do zwykłego widoku.
   W lunecie wszystko jest bliżej, a celownik przesuwa się wolno.
-  Uwaga: lufa sama ucieka na boki! Poprawiaj myszką, ustaw
+  Uwaga: lufa od razu zaczyna sama uciekać
+  na boki! Poprawiaj myszką, ustaw
   krzyż na przeciwniku i kliknij lewy przycisk.
 - Celny strzał - przeciwnik od razu wraca na start!
-- Po każdym strzale sniperka sama się przeładowuje (1 sekunda).
+- Po strzale z lunety widzisz jeszcze przez pół sekundy, gdzie
+  trafiła kulka.
+- Po każdym strzale snajpa sama się przeładowuje (1,5 sekundy).
   Wtedy luneta znika, a potem sama wraca.
 
 
@@ -219,7 +224,7 @@ NABOJE (wersja testowa)
     szturmak .... 5 magazynków (45 kulek)
     polewaczka .. 5 magazynków (100 kulek)
     bazia ....... 6 kul
-    sniperka .... 6 kul
+    snajpa ...... 6 kul
 - Gdy naboje się skończą, broń znika i znowu masz psikacz.
 - Wejdź na taką samą broń leżącą na podłodze, a dostaniesz
   więcej nabojów (najwyżej dwa razy tyle, co na początku).
@@ -250,13 +255,15 @@ KONIEC RUNDY I GŁOSOWANIE
 - W trybie "Każdy na każdego" wygrywa miś, który pierwszy
   zestrzeli 15 misiów (u góry ekranu widać, kto prowadzi).
 - Po każdej rundzie gracze głosują:
-  1. na NASTĘPNĄ MAPĘ - do wyboru są 4 losowe mapy,
+  1. na NASTĘPNĄ MAPĘ - pierwsza opcja to zawsze "Mapa zostaje"
+     (gramy dalej na tej samej mapie), pod nią 6 losowych innych map,
   2. na TRYB GRY - flagi albo każdy na każdego.
-- Głosujesz klawiszem 1, 2, 3 albo 4. Twój wybór świeci na żółto.
+- Głosujesz klawiszami od 1 do 7. Twój wybór świeci na żółto.
   Możesz zmienić zdanie, dopóki głosowanie trwa.
 - Każde głosowanie trwa najwyżej 5 sekund (krócej, gdy wszyscy
   już zagłosowali). Wygrywa to, co ma najwięcej głosów.
-  Przy remisie gra losuje. Boty nie głosują.
+  Przy remisie gra losuje. Gdy nikt nie zagłosuje na mapę,
+  mapa zostaje. Boty nie głosują.
 
 
 ---------------------------------------------------------------------

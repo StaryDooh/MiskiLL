@@ -1,4 +1,4 @@
 Miśki LL
-Wersja: 0.0.6.12
-Wersja testowa (próba nowych broni i amunicji: pompka, szturmak, polewaczka, bazia i sniperka)
+Wersja: 0.0.6.24
+Wersja testowa (próba nowych broni i amunicji: pompka, szturmak, polewaczka, bazia i snajpa)
 Autor: Krzysztof Markowski

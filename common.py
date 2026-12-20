@@ -35,7 +35,7 @@ CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
 PROTOCOL_VERSION = 14         # 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.0.6.12"
+GAME_VERSION = "0.0.6.24"
 TEST_BUILD = True             # wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -48,29 +48,29 @@ FIRE_COOLDOWN = 0.30       # sekundy między strzałami
 WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER = 1, 2, 3, 4, 5, 6
 WEAPONS = (WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER)   # klawisze 1–6
 WEAPON_NAMES = {WEAPON_PISTOL: "Psikacz", WEAPON_SHOTGUN: "Pompka", WEAPON_RIFLE: "Szturmak",
-                WEAPON_SMG: "Polewaczka", WEAPON_BAZOOKA: "Bazia", WEAPON_SNIPER: "Sniperka"}   # nazwy od autora
+                WEAPON_SMG: "Polewaczka", WEAPON_BAZOOKA: "Bazia", WEAPON_SNIPER: "Snajpa"}   # nazwy od autora (0.0.6.13: „Sniperka” -> „Snajpa”)
 SHOTGUN_CHAR = "G"         # kratka mapy: podłoga, na której leży strzelba
 RIFLE_CHAR = "K"           # kratka mapy: podłoga, na której leży karabin szturmowy (0.0.6.4)
 RIFLE_COOLDOWN = 0.1       # szturmak: seria – 10 strzałów na sekundę, dopóki trzymasz przycisk
 RIFLE_BURST = 9            # 0.0.6.5: najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
-RIFLE_DAMAGE = 10          # HP za jedno trafienie (0.0.6.6: było 6) – 10 trafień = miś; jedna pełna seria (9) zabiera 90 HP
+RIFLE_DAMAGE = 7           # HP za jedno trafienie (0.0.6.23; wcześniej 20, 10, 6) – 15 trafień = miś
 RIFLE_SPREAD = 0.022       # losowe odchylenie każdej kulki serii (radiany, ~1,3°): z daleka seria się rozsiewa
 SMG_CHAR = "U"             # kratka mapy: podłoga, na której leży polewaczka (uzi, 0.0.6.7)
-SMG_COOLDOWN = 0.05        # polewaczka: 20 kulek na sekundę – małe różowe kulki lecą jedna za drugą
+SMG_COOLDOWN = 1 / 30      # polewaczka: 30 kulek na sekundę (0.0.6.14; było 20) – kulki lecą jedna za drugą
 SMG_BURST = 20             # najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
 SMG_DAMAGE = 5             # HP za jedną kulkę: cała seria (20) = 100 HP, jeśli wszystko trafi
 SMG_SPREAD = 0.03          # losowe odchylenie kulki (radiany, ~1,7°) – trochę większe niż w szturmaku
 BAZOOKA_CHAR = "Z"         # kratka mapy: podłoga, na której leży bazia (bazooka, 0.0.6.7)
 BAZOOKA_RELOAD = 3.0       # bazia: jeden strzał co 3 sekundy
-BAZOOKA_SPEED = 14.0       # wielka kula leci wolno (kratki na sekundę; kulki innych broni – 38)
-BAZOOKA_RADIUS = 0.1       # promień kuli (wielkość wylotu grubej rury)
-BAZOOKA_DAMAGE = 300       # trafienie prosto w misia: 300 HP (0.0.6.8, było 200; każdy miś odpada)
+BAZOOKA_SPEED = 15.4       # wielka kula leci wolno (kratki na sekundę; 0.0.6.14: +10%, było 14; kulki innych broni – 38)
+BAZOOKA_RADIUS = 0.11      # promień kuli (0.0.6.14: +10%, było 0.1)
+BAZOOKA_DAMAGE = 400       # trafienie prosto w misia: 400 HP (0.0.6.13; wcześniej 300 i 200; każdy miś odpada)
 BAZOOKA_FRAGMENTS = 8      # po uderzeniu kula pęka na tyle odłamków...
-BAZOOKA_FRAG_DAMAGE = BAZOOKA_DAMAGE // BAZOOKA_FRAGMENTS   # ...każdy zabiera 300 / 8 = 37 HP (reszta z dzielenia przepada)
+BAZOOKA_FRAG_DAMAGE = BAZOOKA_DAMAGE // BAZOOKA_FRAGMENTS   # ...każdy zabiera 400 / 8 = 50 HP
 BAZOOKA_FRAG_RANGE = 5.0   # odłamki lecą najwyżej tyle kratek
 BAZOOKA_RANGE = 40.0       # dalej kula pęka sama (w powietrzu)
 SNIPER_CHAR = "N"          # kratka mapy: podłoga, na której leży sniperka (karabin snajperski, 0.0.6.10)
-SNIPER_RELOAD = 1.0        # sniperka: po każdym strzale samo przeładowanie 1 s (bez lunety)
+SNIPER_RELOAD = 1.5        # snajpa: po każdym strzale samo przeładowanie 1,5 s (bez lunety; 0.0.6.21, było 1 s)
 SNIPER_DAMAGE = 1000       # celny strzał = miś od razu odpada
 SNIPER_RANGE = 100.0       # kulka sniperki leci przez całą mapę
 SNIPER_HIP_SPREAD = 0.035  # strzał bez lunety: losowe odchylenie (radiany, ~2°); z lunetą – dokładnie w krzyż
@@ -115,7 +115,7 @@ FRAG_LIMIT = 15            # „każdy na każdego”: tyle fragów wygrywa rund
 ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie, gdy nie ma głosowania (same boty)
 VOTE_DELAY = 3.0           # po wygranej: tyle sekund sam napis o zwycięzcy, potem głosowanie
 VOTE_TIME = 5.0            # najdłuższy czas głosowania na mapę i (osobno) na tryb gry
-VOTE_MAPS = 4              # tyle losowych map do wyboru w głosowaniu
+VOTE_MAPS = 6              # tyle losowych innych map w głosowaniu (pod opcją 1 „Mapa zostaje”)
 MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_DM: "Każdy na każdego"}
 
 # --- Mapa ---------------------------------------------------------------

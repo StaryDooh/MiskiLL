@@ -10,6 +10,114 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.0.6.24] - 2026-12-20 – WERSJA TESTOWA
+
+### Poprawiono
+- **Płynny obraz przy bieganiu po schodach, stopniach i pagórkach.** Wysokość podłogi zmienia się co pół misia,
+  więc dotąd przy każdym wejściu na stopień albo zejściu z niego obraz skakał od razu o cały stopień
+  (na schodach i pagórkach – podskakiwanie przy biegu). Teraz miś dalej staje od razu na nowej wysokości,
+  ale oczy (kamera) dojeżdżają do niej płynnie w ok. 0,2 s. Największy skok obrazu w jednej klatce spadł
+  z 0,5 do ok. 0,1 wysokości stopnia (60 klatek/s). Skoki i spadanie bez zmian.
+- Zmienia się tylko gra (serwer może zostać w wersji 0.0.6.23). Protokół bez zmian (14).
+
+## [0.0.6.23] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Szturmak (3): 7 HP za kulkę** (było 20) – od poprawki trafień w 0.0.6.18 kulki częściej trafiają biegnące misie,
+  więc szturmak był za mocny. Teraz trzeba 15 trafień na misia (pełna seria 9 kulek = 63 HP).
+- Obrażenia liczy serwer – potrzebny jest nowy serwer (0.0.6.23). Protokół bez zmian (14).
+
+## [0.0.6.22] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Snajpa: lufa w lunecie ucieka od razu** – bez chwili spokoju na początku (było 0,1 s). Szybkość ucieczki,
+  przeładowanie 1,5 s i widok trafienia przez 0,5 s bez zmian.
+- Zmienia się tylko gra (serwer może zostać w wersji 0.0.6.21). Protokół bez zmian (14).
+
+## [0.0.6.21] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Snajpa jeszcze trudniejsza:** lufa w lunecie ucieka znów tak szybko jak w 0.0.6.18 (o 5% szybciej niż w 0.0.6.20);
+  spokojne 0,1 s na początku zostaje.
+- **Snajpa przeładowuje się 1,5 s** (było 1 s). Trafienie dalej widać w lunecie przez 0,5 s po strzale.
+- Przeładowanie liczy też serwer – potrzebne są nowa gra i nowy serwer (0.0.6.21). Protokół bez zmian (14).
+
+## [0.0.6.20] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Snajpa trudniejsza niż w 0.0.6.19:** po spojrzeniu w lunetę celownik stoi spokojnie tylko 0,1 s (było 0,3 s),
+  a potem ucieka szybciej – już tylko o 5% wolniej niż w 0.0.6.18 (w 0.0.6.19 było o 20% wolniej).
+- Trafienie dalej widać w lunecie przez 0,5 s po strzale.
+- Zmienia się tylko gra (serwer może zostać w wersji 0.0.6.18). Protokół bez zmian (14).
+
+## [0.0.6.19] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Snajpa: trafienie widać przez lunetę.** Po strzale z lunety widok zostaje jeszcze 0,5 s (lufa wtedy nie ucieka),
+  a dopiero potem luneta znika na czas przeładowania. Przeładowanie dalej trwa 1 s od strzału.
+- **Snajpa: lufa ucieka wolniej.** Po spojrzeniu w lunetę celownik stoi spokojnie przez 0,3 s, a potem ucieka
+  o 20% wolniej niż dotąd (tak samo daleko).
+- Zmienia się tylko gra (serwer może zostać w wersji 0.0.6.18). Protokół bez zmian (14).
+
+## [0.0.6.18] - 2026-12-20 – WERSJA TESTOWA
+
+### Poprawiono
+- **Celny strzał w biegnącego misia trafia** (wszystkie bronie strzelające kulkami: psikacz, pompka, szturmak,
+  polewaczka, snajpa). Na ekranie miś jest zawsze o ok. 0,1 s za swoim prawdziwym miejscem, bo jego ruch dochodzi
+  przez sieć. Dotąd serwer sprawdzał trafienie tam, gdzie miś był już w chwili, gdy strzał doszedł, więc dobrze
+  wycelowany strzał w biegnącego misia często pudłował. Teraz serwer pamięta, gdzie misie były w ostatnich chwilach,
+  i sprawdza trafienie tam, gdzie widziałeś misia na swoim ekranie (najwyżej 0,3 s wstecz).
+- Bazia bez zmian – jej kula leci wolno i serwer sprawdza ją w czasie lotu. Strzały botów bez zmian.
+- Potrzebne są nowa gra i nowy serwer (0.0.6.18). Ze starszą grą albo starszym serwerem wszystko działa jak dotąd,
+  tylko bez tej poprawki. Protokół bez zmian (14).
+
+## [0.0.6.17] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Kulka snajpy leci 2 razy szybciej** (240 kratek/s, było 120) – dolatuje do celu prawie od razu.
+- Zmienia się tylko to, co widać na ekranie: o trafieniu snajpy serwer decyduje od razu w chwili strzału
+  (tak jak dotąd). Wystarczy gra w wersji 0.0.6.17, serwer może zostać. Protokół bez zmian (14).
+
+## [0.0.6.16] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Poziom botów zmienia też ich ruch w walce, nie tylko celność.** Im niższy poziom, tym bot wolniej biega na boki,
+  rzadziej zmienia kierunek i słabiej odskakuje, gdy podejdziesz blisko. Zmienia się to równo od poziomu 1 do 100:
+  - poziom 1: około 1,5 kratki/s, kierunek co 1,6–2,6 s, prawie nie odskakuje – wolno człapie, ale nigdy nie stoi w miejscu,
+  - poziom 30 (domyślny): około 2 kratek/s, kierunek co 1,3–2,2 s,
+  - poziom 100: tak jak dotąd wszystkie boty (około 3,1 kratki/s, kierunek co 0,45–1,3 s).
+- Dotyczy walki w trybie „każdy na każdego”. Wędrówka po mapie i bieg w trybie flag są bez zmian.
+- Ruch botów liczy serwer – wystarczy serwer w wersji 0.0.6.16. Protokół bez zmian (14).
+
+## [0.0.6.15] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Głosowanie na mapę: opcja 1 to zawsze „Mapa zostaje”** (obecna mapa, w nawiasie jej nazwa), a pod nią
+  **6 losowych innych map** (było 4 losowe, wśród nich czasem obecna). Głosuje się klawiszami 1–7.
+- **Gdy nikt nie zagłosuje na mapę, mapa zostaje** – napis „Nikt nie zagłosował – mapa zostaje: …”
+  (wcześniej serwer losował jedną z pokazanych map). Remis dalej jest losowany spośród map z największą liczbą głosów.
+- Serwer i gracze powinni mieć wersję 0.0.6.15 (starsza gra pokaże wszystkie 7 opcji, ale zagłosuje tylko klawiszami 1–4).
+  Protokół bez zmian (14).
+
+## [0.0.6.14] - 2026-12-19 – WERSJA TESTOWA
+
+### Zmieniono
+- **Kulki mają kolor swojej broni:** pompka – zielone, szturmak – pomarańczowe, polewaczka – czerwone (zamiast różowych),
+  bazia – niebieska kula, niebieskie kawałki i odłamki, snajpa – szare i brązowe. Psikacz dalej strzela różnokolorowymi kulkami.
+- **Większe kulki:** pompka, polewaczka, snajpa i odłamki bazi mają kulki wielkości kulek szturmaka.
+- **Polewaczka strzela szybciej:** 30 kulek na sekundę (było 20). Seria dalej ma najwyżej 20 kulek.
+- **Bazia:** kula o 10% większa (także przy trafianiu misia) i o 10% szybsza (15,4 kratki/s, było 14).
+- Serwer musi być w wersji 0.0.6.14 (tempo polewaczki i bazia liczy serwer). Protokół bez zmian (14).
+
+## [0.0.6.13] - 2026-12-19 – WERSJA TESTOWA
+
+### Zmieniono
+- **Szturmak (3): 20 HP za kulkę** (było 10) – 5 trafień = miś.
+- **Bazia (5): trafienie prosto w misia – 400 HP** (było 300); odłamki dzielą 400 HP: 8 odłamków **po 50 HP** (było 37).
+- **Broń nr 6 nazywa się teraz „Snajpa”** (było „Sniperka”) – w grze, w edytorze map i w instrukcji.
+- **Luneta snajpy przybliża o 40% mniej:** 3 razy zamiast 5 (widać więcej dookoła celu).
+- Obrażenia liczy serwer – serwer musi być w wersji 0.0.6.13. Protokół bez zmian (14).
+
 ## [0.0.6.12] - 2026-12-19 – WERSJA TESTOWA
 
 Wersja testowa do publikacji na GitHub: sześć broni (psikacz, pompka, szturmak, polewaczka, bazia, sniperka),

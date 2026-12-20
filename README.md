@@ -144,7 +144,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 
 - Wybierz narzędzie po lewej (albo klawisz 1–9, 0) i maluj lewym przyciskiem myszy; prawy przywraca podłogę.
-- **Bronie** (od 0.0.6.0) – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Sniperka** (`N`) to podłoga, na której leży ta broń do podniesienia.
+- **Bronie** (od 0.0.6.0) – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Snajpa** (`N`) to podłoga, na której leży ta broń do podniesienia.
   Mapa z bronią zapisuje się w formacie 3 (starsze wersje gry jej nie wczytają, napiszą, że jest z nowszej wersji);
   mapa bez broni – dalej w formacie 2.
 - **Parter, Piętro 1 i Piętro 2** – zakładki nad siatką (albo klawisz `P`). Każde piętro maluje się osobno.
@@ -161,7 +161,8 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
   do wyboru). Serwer nie uruchomi trybu flagi na mapie, która nie jest do niego oznaczona.
 - **Wysokość** maluje poziom podłogi 0–6 (pół misia na poziom). Różnica 1 poziomu to schody,
   2 poziomy trzeba przeskoczyć, wyższe stopnie są nie do przejścia (ale zeskoczyć można z każdej wysokości).
-  Podwyższenia i schody są betonowe.
+  Podwyższenia i schody są betonowe. W grze miś wchodzi na stopień od razu, a kamera dojeżdża płynnie
+  (od 0.0.6.24, `step_smooth` w `client.py`: ok. 0,2 s, najwyżej jeden stopień w tyle).
 - **Rodzaj podłogi** maluje się osobno – zmienia tylko wygląd: na parterze trawa, beton albo deski, na piętrze deski albo beton.
 - **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa CTF jest uczciwa.
 - Po prawej jest obracany podgląd 3D (z piętrem albo bez) i **Sprawdzenie mapy** (flagi, starty, czy da się dojść
@@ -230,6 +231,8 @@ następnego ticku (zamiast budzić się co 2 ms).
 
 **Poziom botów (1–100)** to ich celność w procentach: przy każdym strzale bot losuje, czy trafi.
 Poziom 30 (domyślny) = średnio 30 trafień na 100 strzałów, 100 = każdy strzał trafia, 1 = prawie nigdy.
+Poziom zmienia też ruch bota w walce: im niższy, tym bot wolniej biega na boki, rzadziej zmienia kierunek
+i słabiej odskakuje z bliska (na poziomie 1 wolno człapie, ale nigdy nie stoi w miejscu; 100 = najszybsze uniki).
 Ustawia się go w oknie serwera albo opcją `--poziom`.
 
 Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
@@ -240,9 +243,9 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | Klawisz | Akcja |
 |---|---|
 | Mysz | rozglądanie się (także w górę i w dół); kliknij w okno, żeby przechwycić mysz |
-| Lewy przycisk myszy | strzał (psikacz: trzymanie = seria; szturmak: seria do 9 kulek, polewaczka: seria do 20 kulek, potem nowe kliknięcie; pompka, bazia i sniperka: każdy strzał to osobne kliknięcie) |
-| Prawy przycisk myszy | luneta sniperki: kliknięcie włącza, następne wyłącza (przybliżenie, wolne celowanie, lufa się kołysze) |
-| 1–6, kółko myszy | broń: 1 psikacz (różnokolorowy), 2 pompka (zielona), 3 szturmak (pomarańczowy), 4 polewaczka (czerwona), 5 bazia (niebieska), 6 sniperka (szaro-brązowa); bronie 2–6 trzeba podnieść z podłogi |
+| Lewy przycisk myszy | strzał (psikacz: trzymanie = seria; szturmak: seria do 9 kulek, polewaczka: seria do 20 kulek, potem nowe kliknięcie; pompka, bazia i snajpa: każdy strzał to osobne kliknięcie) |
+| Prawy przycisk myszy | luneta snajpy: kliknięcie włącza, następne wyłącza (przybliżenie, wolne celowanie, lufa się kołysze) |
+| 1–6, kółko myszy | broń: 1 psikacz (różnokolorowy), 2 pompka (zielona), 3 szturmak (pomarańczowy), 4 polewaczka (czerwona), 5 bazia (niebieska), 6 snajpa (szaro-brązowa); bronie 2–6 trzeba podnieść z podłogi |
 | W A S D | ruch |
 | Spacja | skok |
 | Tab (przytrzymaj) | tabela wyników |
@@ -280,13 +283,15 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - **Każdy na każdego** ma teraz koniec rundy: wygrywa miś, który pierwszy zdobędzie 15 fragów (suwak
   „Wygrana po fragach” w oknie serwera, 1–50, albo opcja `--fragi`). Na górze ekranu: „Gramy do 15 fragów”
   i kto prowadzi.
-- Po wygranej rundzie przez 3 s widać napis o zwycięzcy, potem gracze głosują klawiszami **1–4**:
-  1. **na następną mapę** – serwer losuje 4 mapy spośród wszystkich swoich map (obecna też może się trafić);
+- Po wygranej rundzie przez 3 s widać napis o zwycięzcy, potem gracze głosują klawiszami **1–7**:
+  1. **na następną mapę** – opcja 1 to zawsze **„Mapa zostaje”** (obecna mapa), pod nią 6 map losowanych
+     spośród pozostałych map serwera (`VOTE_MAPS`, od 0.0.6.15; wcześniej 4 losowe, wśród nich mogła być obecna);
   2. **na tryb gry** – tylko tryby, które zwycięska mapa obsługuje (pole `modes`); gdy obsługuje jeden,
      tego głosowania nie ma.
 - Każde głosowanie trwa najwyżej 5 s albo kończy się od razu, gdy zagłosują wszyscy gracze. Głos można
   zmienić do końca głosowania. Boty nie głosują. Wygrywa najwięcej głosów; remis – losowo spośród map (trybów)
-  z największą liczbą głosów. Gdy na mapę nikt nie zagłosuje, mapa jest losowana z tych 4; gdy nikt nie
+  z największą liczbą głosów. Gdy na mapę nikt nie zagłosuje, mapa zostaje
+  (napis „Nikt nie zagłosował – mapa zostaje”, od 0.0.6.15; wcześniej mapa była losowana); gdy nikt nie
   zagłosuje na tryb, tryb się nie zmienia.
 - Nowa mapa trafia do graczy tak jak przy wejściu na serwer (ze schowka albo przez pobieranie z paskiem
   postępu). Gdy na serwerze są same boty, głosowania nie ma – po 8 s zaczyna się nowa runda na tej samej mapie.
@@ -306,33 +311,44 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
   pokazuje, ile czasu zostało, i znika, gdy miś wraca do gry.
 - Pocisk trafia tylko, jeśli na swojej wysokości przechodzi przez misia,
   więc skok potrafi uratować życie.
+- Kompensacja opóźnienia (od 0.0.6.18): klient wysyła w `input` pole `"vt"` – numer ticku ostatniego stanu, który
+  widzi. Serwer pamięta pozycje misiów z 16 ostatnich ticków (`history`) i przy strzale człowieka sprawdza trafienie
+  w pozycjach z ticku `vt − 2,5` (`VIEW_LAG_TICKS`: płynne dociąganie misiów na ekranie ≈ 2 ticki), najwyżej
+  9 ticków (0,3 s) wstecz. Dotyczy strzałów natychmiastowych; kula bazi i strzały botów – bez cofania.
 
 ### Polewaczka i bazia (od 0.0.6.7, wersja testowa)
 
-- **Polewaczka** (uzi, czerwona, klawisz `4`, kratka `U`): 20 kulek na sekundę (`SMG_COOLDOWN` 0,05 s), małe jaskraworóżowe
+- **Kolory kulek (od 0.0.6.14):** kulki mają dominujący kolor broni – pompka zielone, szturmak pomarańczowe,
+  polewaczka czerwone, bazia niebieskie (kula, kawałki i odłamki), snajpa szare i brązowe; psikacz dalej
+  różnokolorowe. Kulki pompki, polewaczki, snajpy i odłamki bazi są wielkości kulek szturmaka (0,06);
+  kulki psikacza zostały większe (0,08), wielka kula bazi – 0,22.
+
+- **Polewaczka** (uzi, czerwona, klawisz `4`, kratka `U`): 30 kulek na sekundę (`SMG_COOLDOWN` 1/30 s, od 0.0.6.14; było 20), czerwone
   kulki, 5 HP za kulkę, seria najwyżej 20 kulek (`SMG_BURST`), losowe odchylenie ~1,7°. Odrzut łukiem: kulka nr k serii
   podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad (cała seria ≈ 5° w górę i 6° w lewo).
   Trafia: 3–6 kratek ~100%, 10 kratek ~86%, 15 kratek ~60%.
 - **Bazia** (bazooka, niebieska, klawisz `5`, kratka `Z`): jedna wielka kula co 3 s (`BAZOOKA_RELOAD`), leci wolno
-  (`BAZOOKA_SPEED` 14 kratek/s) – serwer przesuwa ją co tick i sprawdza zderzenie z misiem (promień kuli 0,1).
-  Trafienie prosto: 300 HP (od 0.0.6.8; było 200). Po uderzeniu (miś, ściana, podłoga, koniec zasięgu 40) – 8 odłamków (`BAZOOKA_FRAGMENTS`)
-  prawie poziomo dookoła, do 5 kratek, po 37 HP (300 / 8, reszta przepada). Odłamki nie ranią strzelca ani kolegów z drużyny.
+  (`BAZOOKA_SPEED` 15,4 kratki/s, od 0.0.6.14; było 14) – serwer przesuwa ją co tick i sprawdza zderzenie z misiem
+  (promień kuli 0,11; od 0.0.6.14 kula jest o 10% większa).
+  Trafienie prosto: 400 HP (od 0.0.6.13; wcześniej 300 i 200). Po uderzeniu (miś, ściana, podłoga, koniec zasięgu 40) – 8 odłamków (`BAZOOKA_FRAGMENTS`)
+  prawie poziomo dookoła, do 5 kratek, po 50 HP (400 / 8). Odłamki nie ranią strzelca ani kolegów z drużyny.
   Klient dostaje dwa wpisy strzału: wystrzał (`"r"` – numer kuli) i wybuch (`"e":1`, kierunki i odległości odłamków).
 - Obie leżą na podłodze i odnawiają się po 30 s jak pompka; giną z misiem. Protokół 12.
 
-### Sniperka (od 0.0.6.10, wersja testowa)
+### Snajpa – karabin snajperski (od 0.0.6.10, wersja testowa; do 0.0.6.12 „Sniperka”)
 
 - Klawisz `6`, kratka `N`, 6 kul (`AMMO_PICKUP`), szara i ciemnobrązowa w łaty. Celny strzał: `SNIPER_DAMAGE` 1000 HP,
-  zasięg 100 kratek. Po strzale samo przeładowanie `SNIPER_RELOAD` 1 s; w tym czasie bez lunety.
-- Prawy przycisk myszy = luneta (od 0.0.6.11 przełącznik: kliknięcie włącza, następne wyłącza; w lunecie celownik sam się kołysze – `SNIPER_SWAY`, suma trzech sinusów do ~0,028 rad): pole widzenia / 5 (`SNIPER_ZOOM`), czułość myszy × 0,6 / 5, widok z `tekstury/luneta.png`.
+  zasięg 100 kratek. Po strzale samo przeładowanie `SNIPER_RELOAD` 1,5 s (od 0.0.6.21; było 1 s); w tym czasie bez lunety.
+- Prawy przycisk myszy = luneta (od 0.0.6.11 przełącznik: kliknięcie włącza, następne wyłącza; w lunecie celownik sam się kołysze – `SNIPER_SWAY`, suma trzech sinusów do ~0,028 rad; od 0.0.6.22 od razu (`SNIPER_SWAY_DELAY` 0; w 0.0.6.19 lufa stała 0,3 s, w 0.0.6.20–0.0.6.21 – 0,1 s) kołysze się tak szybko jak do 0.0.6.18 (`SNIPER_SWAY_SPEED` 1,0 od 0.0.6.21; w 0.0.6.19 było 0,3 s i 0,8, w 0.0.6.20 – 0,95); po strzale z lunety widok zostaje 0,5 s (`SNIPER_SCOPE_HOLD`), żeby było widać trafienie, potem przeładowanie bez lunety): pole widzenia / 3 (`SNIPER_ZOOM`, od 0.0.6.13; było / 5), czułość myszy × 0,6 / 3, widok z `tekstury/luneta.png`.
   Gra wysyła `"zm": 1`; z lunety kulka leci dokładnie w krzyż, bez niej – odchylenie `SNIPER_HIP_SPREAD` (~2°;
-  trafienie bez lunety: 10 kratek ~75%, 18 kratek ~43%). Z sniperką w łapie i bez lunety nie ma krzyżyka.
-- Boty: sniperka na cele dalsze niż 6 kratek po 0,9 s celowania. Protokół 14.
+  trafienie bez lunety: 10 kratek ~75%, 18 kratek ~43%). Ze snajpą w łapie i bez lunety nie ma krzyżyka.
+- Boty: snajpa na cele dalsze niż 6 kratek po 0,9 s celowania. Protokół 14.
+- Kulka snajpy (sam obraz) leci 240 kratek/s (od 0.0.6.17; było 120). Trafienie liczy serwer w chwili strzału.
 
 ### Amunicja i broń po zabitym misiu (od 0.0.6.9, wersja testowa)
 
 - Psikacz strzela bez końca. Broń z kratki daje zapas `AMMO_PICKUP`: pompka 6, szturmak 45 (5 × 9), polewaczka 100 (5 × 20),
-  bazia 6, sniperka 6 (od 0.0.6.10). Każda kulka serii zużywa jeden pocisk. Pusta broń znika z łapy (wraca psikacz).
+  bazia 6, snajpa 6 (od 0.0.6.10). Każda kulka serii zużywa jeden pocisk. Pusta broń znika z łapy (wraca psikacz).
 - Kratka z bronią, którą miś już ma, dokłada drugi taki zapas; limit `AMMO_MAX` = 2 × zapas z kratki. Z pełnym zapasem
   kratka zostaje dla innych. Broń na kratce odnawia się po 30 s (`ITEM_RESPAWN`, wcześniej 15 s).
 - Zabity miś zostawia każdą broń z pociskami (`Drop`, białe kółko) na `DROP_LIFE` = 30 s; podnieść ją można po 0,6 s.
@@ -342,7 +358,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 - Leży na podłodze na kratkach `K` (edytor: **Bronie** → **Szturmak**), podnoszony i odnawiany tak jak pompka. Klawisz `3`.
 - Seria: 10 strzałów na sekundę, dopóki trzymasz lewy przycisk, ale najwyżej 9 kulek (`RIFLE_BURST`) – potem nowe kliknięcie.
-  Odrzut: każda kulka serii podbija celownik o 0,012 rad w górę i 0,006 rad w prawo (9 kulek ≈ 6° i 3°), broń w widoku też idzie w górę i w prawo; 10 HP za trafienie (od 0.0.6.6; 10 trafień = miś, pełna seria 9 kulek = 90 HP).
+  Odrzut: każda kulka serii podbija celownik o 0,012 rad w górę i 0,006 rad w prawo (9 kulek ≈ 6° i 3°), broń w widoku też idzie w górę i w prawo; 7 HP za trafienie (od 0.0.6.23; wcześniej 20, 10 i 6; 15 trafień = miś).
   Każda kulka ma losowe odchylenie ~1,3° (z daleka seria się rozsiewa: na 15 kratkach trafia ~78%). Zasięg jak psikacz.
 - Boty z karabinem strzelają krótkimi seriami; pompkę wolą z bliska (do 7 kratek).
 - Kolory, po których rozróżnia się bronie (0.0.6.5): psikacz różnokolorowy, pompka zielona, szturmak pomarańczowy.
