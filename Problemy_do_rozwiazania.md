@@ -1,20 +1,85 @@
 # Miśki LL – problemy do rozwiązania
 
-Ponowny przegląd kodu wersji **0.0.4.0** (17.12.2026): serwer, boty, klient, protokół, mapy, wyszukiwanie
-serwerów, okno serwera, edytor map, instalator i skrypt budowania. Sprawdzone też pomiarami (symulacja
-serwera z 16 botami na mapach z folderu `mapy`). Kod gry nie był zmieniany – to tylko lista spraw
-na kolejne wersje.
+Przegląd kodu wersji **0.0.6.25** (20.12.2026), przed zamknięciem wersji 0.0.6 (nowe bronie). Sprawdzone:
+serwer, boty, klient, efekty, protokół, mapy i pobieranie map, wyszukiwanie serwerów, okno serwera, skrypt budowania.
+Kod gry nie był zmieniany – to lista spraw z propozycjami poprawek.
 
-Z listy usunięte są sprawy już rozwiązane (opis, jak je rozwiązano, jest w `CHANGELOG.md`, a poprzednia
-wersja tej listy – w `miski-ll-0.0.4.0-zrodla.zip`). Numeracja zaczyna się od nowa.
+**Aktualizacja 0.0.6.26 (20.12.2026):** za zgodą autora rozwiązane 18, 19, 21, punkt A problemu 5 (bronie jako
+jedna bryła) i kulki poprzedniego serwera z problemu 12.
+**Aktualizacja 0.0.6.27:** rozwiązany punkt B problemu 5 (misie z 6 brył) i nowy problem 26 (ujemna odległość strzału).
+**Aktualizacja 0.0.6.28:** rozwiązany punkt C problemu 5 (pula efektów strzałów).
+**Aktualizacja 0.0.6.29:** rozwiązany punkt D – problem 5 zamknięty.
+**Aktualizacja 0.0.6.30:** problem 24 – zrobiony jeden spis broni (`WEAPON_STATS`).
+**Aktualizacja 0.0.6.31:** problem 24 rozwiązany w całości.
+**Aktualizacja 0.0.6.32:** z problemu 12 rozwiązana kolejność pakietów (numer `"q"` w `input`).
+**Aktualizacja 0.0.6.33:** problem 22 rozwiązany (`"dr"` tylko po zmianie i co 0,5 s, misie jako listy; protokół 17).
+**Aktualizacja 0.0.6.34:** problem 8 rozwiązany (`sprawdz_wersje.py`, wywoływany w `Buduj_Instalator.bat`).
+**Aktualizacja 0.0.6.35:** problem 23 – decyzja autora: snajpa 100 HP (było 1000), seria polewaczki 17 kulek (było 20).
+**Aktualizacja 0.0.6.36:** problem 9 rozwiązany (górne granice w `requirements.txt`, `requirements-narzedzia.txt`, `sprawdz_biblioteki.py` w `.bat`).
+**Aktualizacja 0.0.6.37:** z problemu 25 – imiona botów (Mariola, Kolanija) i przedrostek „Bot-” do wyboru w oknie serwera.
+**Aktualizacja 0.0.6.38:** problem 25 rozwiązany (tryb w liście serwerów czyszczony `clean_text`).
+**Aktualizacja 0.0.6.39:** problem 11 rozwiązany (pytanie i kopia robocza w edytorze, `sprawdz_edytor.py`, mapa od 4×4).
+**Aktualizacja 0.0.6.40:** z problemu 12 rozwiązane: pusta nazwa („Wstydliwy_N”) i bezczynność przy otwartym menu (2 min).
+**Aktualizacja 0.0.6.41:** z problemu 12 rozwiązane: gra bez konsoli (dziennik w pliku z limitem rozmiaru) i `zablokuj <numer>`.
+**Aktualizacja 0.0.6.42:** problem 17 – gra zapisuje dane o ekranie i DPI do `gra.log` (p. 1 propozycji); poprawka po dzienniku od gracza z problemem.
+**21.12 (bez nowej wersji):** z problemu 12 usunięty punkt „Edytor map w Firefoksie” – decyzja autora: to nie problem.; punkt „Kod w repozytorium” też – autor trzyma kod na GitHubie.
+**21.12 – analiza awarii serwera (bez zmian w kodzie):** nowy problem 27 🔴 – jeden błąd sieci Windows zatrzymuje serwer na dobre.
+**Aktualizacja 0.1.0.0:** problem 27 rozwiązany (decyzja autora: A+B+C+D). Numer 0.1.0.0 zamiast 0.0.6.43 – decyzja autora.
+**21.12 – analiza wydajności sieci (bez zmian w kodzie):** nowy problem 28 – stan gry przy 16 misiach bywa większy niż jeden pakiet.
+**Aktualizacja 0.1.0.1:** problem 28 rozwiązany (decyzja autora: A+B+C+D; protokół 18). 16 misiów: stan ~1300 → ~600 B, nic nie jest dzielone.
+
+Oprócz czytania kodu zrobione były testy (w kontenerze z Linuksem, bez karty graficznej):
+- **Odporność serwera:** 60 000 losowych, zepsutych wiadomości (złe typy, brakujące pola, NaN, ogromne liczby
+  i napisy, cudze adresy) wysłanych prosto do `GameServer.handle` – **serwer ani razu się nie wysypał**.
+- **Wydajność serwera:** 16 botów przez 2 minuty na każdej z 9 map w trybie flag (z bronią rozdawaną botom co 3 s):
+  tick średnio 0,4–0,6 ms, najdłuższy 3,3 ms (limit to 33 ms). Serwer ma duży zapas.
+- **Rozmiar stanu gry:** 16 botów, 5 minut na mapach z dużą liczbą broni – spakowany stan średnio 0,9 KB,
+  najwięcej 1,26 KB (mieści się w jednym kawałku sieci, ~1,47 KB). Od 0.0.6.33 (problem 22) średnio 0,77 KB.
+- **Klient pod Xvfb** (12 botów, „Smaczne popołudnie”): bez błędów w dzienniku, bez wycieku encji
+  (liczba encji rośnie, dopóki przybywa broni po zabitych misiach, potem stoi). Liczenie osobno rysowanych brył – problem 5.
+- **Awarie serwera (21.12, problem 27):** ~15 godzin gry na fałszywym zegarze (9 map × tryby, 16 misiów, wejścia,
+  wyjścia, głosowania, wszystkie bronie) – 0 wyjątków, pamięć stała (~70–90 MB). Tick średnio 0,5 ms, 99% < 1,6 ms.
+- **Wydajność sieci (21.12, problem 28, pomiary po 0.1.0.1):** stan gry raz na tick, ten sam dla każdego gracza.
+
+  | Misiów (ludzi) | Stan średnio (do 0.1.0.0) | Stan średnio (0.1.0.1) | Największy (0.1.0.1) | > 1472 B | Na gracza (0.1.0.1) |
+  |---|---|---|---|---|---|
+  | 8 (4) | ~810 B | ~430 B | ~820 B | 0% | ~13 KB/s |
+  | 16 (8) | ~1300 B (15–19% dzielonych) | ~595 B | ~1020 B | 0% | ~17 KB/s |
+
+  Gracz wysyła ~180 B × 30/s (~5,5 KB/s). Kodowanie stanu 0,13 ms na tick. Przy 30% zgubionych stanów rzadkie
+  pola misiów (nick, wynik, bronie) są nieaktualne najwyżej ~0,5 s, ~3,6% strzałów nie jest narysowanych (tylko
+  obraz – trafienia liczy serwer). Wcześniej (0.0.6.25) zmierzone i poprawione: płynność ruchu przy nierównych
+  pakietach, kompensacja opóźnienia przy strzale.
+
+Z listy usunięto opisy spraw już rozwiązanych (zostały jednym wierszem w tabeli; jak je rozwiązano, opisuje
+`CHANGELOG.md`, a poprzednia wersja tej listy jest w `miski-ll-0.0.6.25-zrodla.zip`). Stare numery zostają,
+nowe sprawy mają numery od 18.
 
 **Priorytety:**
 - 🔴 **Wysoki** – może popsuć grę; warto zrobić najpierw.
-- 🟠 **Średni** – błąd, który gracze zobaczą w zwykłej grze.
-- 🟢 **Niski** – porządki, wygoda, drobne niespójności, wydajność na słabszych komputerach.
+- 🟠 **Średni** – błąd albo kłopot, który gracze zobaczą w zwykłej grze.
+- 🟢 **Niski** – porządki, wygoda, drobne niespójności.
 - ⏸ **Odłożone** – ważne dopiero dla serwera w konsoli i gry przez internet (najdalsze plany).
 
 Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z uwagami technicznymi.
+
+---
+
+## Zamknięcie wersji 0.0.6 – propozycja
+
+Żeby zamknąć temat nowych broni i wydać płynnie działającą wersję 0.0.6 (bez napisu „WERSJA TESTOWA”):
+
+1. ~~Naprawić błędy broni: 18, 19, 21~~ – **zrobione w 0.0.6.26**.
+2. ~~Wydajność: bronie na podłodze jako jedna bryła (problem 5A) i kulki przy zmianie serwera (problem 12)~~ –
+   **zrobione w 0.0.6.26** (też bronie w łapach innych misiów).
+3. **Decyzja autora o balansie** (problem 23) – zestawienie z rozrzutem i odrzutem: m.in. psikacz najcelniejszy z daleka, serie tracą od 10 kratek połowę obrażeń.
+4. ~~**Wersje bibliotek** (problem 9)~~ – zrobione w 0.0.6.36 (Ursina przypięta do 8.3).
+5. **Test na Windows** u autora: licznik FPS (prawy górny róg) na tej samej mapie przed i po poprawkach,
+   gra przez Wi-Fi, kilka minut walki.
+6. Wydanie: `TEST_BUILD = False`, CHANGELOG, README, Instrukcja, przebudowany edytor (problem 8).
+
+Apteczki i boty szukające broni (plan 4) proponuję przenieść do następnej wersji – nie są potrzebne,
+żeby wersja 0.0.6 działała dobrze.
 
 ---
 
@@ -24,62 +89,48 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 |---|---------|-----------|
 | 1 | ~~Boty w trybie flag potrafią zatrzymać serwer~~ – **rozwiązane w 0.0.4.1** | ✅ |
 | 2 | ~~Nick nad misiem nie zmienia się po zmianie nazwy~~ – **rozwiązane w 0.0.4.2** | ✅ |
-| 3 | ~~Powrót do gry po awarii: „duch” przez 5 s i nick z numerem („Kasia 2”)~~ – **rozwiązane w 0.0.4.3** | ✅ |
+| 3 | ~~Powrót do gry po awarii: „duch” i nick z numerem~~ – **rozwiązane w 0.0.4.3** | ✅ |
 | 4 | ~~Reguła zapory tylko dla sieci prywatnej~~ – **rozwiązane w 0.0.4.12** | ✅ |
-| 5 | Wydajność gry: napisy budowane od nowa w każdej klatce, misie z ~30 części, efekty bez puli | 🟢 |
-| 6 | ~~Nicki i nazwy map mogą zawierać znaczniki tekstu Ursiny (`<red>` itp.)~~ – **rozwiązane w 0.0.4.9** | ✅ |
-| 7 | ~~Mapy wczytywane wiele razy (przycięcie przy wejściu na serwer, wolna lista map)~~ – **rozwiązane w 0.0.4.11** | ✅ |
-| 8 | Niespójny numer wersji w `edytor_map.html` | 🟢 |
-| 9 | Wersje bibliotek: `requirements.txt` bez górnych granic, skrypt budowania nie sprawdza wersji | 🟢 |
-| 10 | ~~Pętla serwera: ciągłe budzenie co 2 ms i nierówne ticki z Pythonem 3.10 na Windows~~ – **rozwiązane w 0.0.4.14** | ✅ |
-| 11 | Edytor map: brak ostrzeżenia o niezapisanej mapie, sprawdzanie mapy napisane drugi raz w JS | 🟢 |
-| 12 | Drobiazgi (kolejność pakietów, pusta nazwa, Dokumenty na Linuksie, konsola obok gry i inne) | 🟢 |
+| 5 | ~~Wydajność na słabszych komputerach~~ – **rozwiązane w 0.0.6.25–0.0.6.29** (pętla klatki, bronie, misie, efekty, mapa) | ✅ |
+| 6 | ~~Znaczniki Ursiny (`<red>` itp.) w nickach i nazwach map~~ – **rozwiązane w 0.0.4.9** | ✅ |
+| 7 | ~~Mapy wczytywane wiele razy~~ – **rozwiązane w 0.0.4.11** | ✅ |
+| 8 | ~~Numer wersji w `edytor_map.html` – nic tego nie pilnuje~~ – **rozwiązane w 0.0.6.34** (`sprawdz_wersje.py`) | ✅ |
+| 9 | ~~Wersje bibliotek bez górnych granic~~ – **rozwiązane w 0.0.6.36** (`requirements*.txt`, `sprawdz_biblioteki.py`) | ✅ |
+| 10 | ~~Pętla serwera: budzenie co 2 ms, nierówne ticki~~ – **rozwiązane w 0.0.4.14** | ✅ |
+| 11 | ~~Edytor map: brak ostrzeżenia o niezapisanej mapie, sprawdzanie mapy napisane drugi raz w JS~~ – **rozwiązane w 0.0.6.39** | ✅ |
+| 12 | Drobiazgi (Dokumenty na Linuksie; reszta rozwiązana w 0.0.6.26–0.0.6.41) | 🟢 |
 | 13 | Okno serwera na Linuksie bez ekranu kończy się błędem zamiast przejść do konsoli | ⏸ |
 | 14 | Brak limitu graczy i ochrony przed zalewem pakietów | ⏸ |
-| 15 | Serwer po 1 s przyjmuje dowolną pozycję klienta (teleport) | ⏸ |
-| 16 | Pakiet stanu przy 16 misiach to ok. 2,5–2,9 KB – 2 fragmenty IP na pakiet | ⏸ |
-| 17 | Na niektórych komputerach pełny ekran nie mieści się na monitorze (nie widać całego obrazu) | 🟠 |
+| 15 | Serwer wierzy klientowi: pozycja po 1 s, luneta, chwila cofnięcia przy strzale | ⏸ |
+| 16 | ~~Pakiet stanu dzielony na 2–3 kawałki~~ – **rozwiązane w 0.0.6.25** (zlib) | ✅ |
+| 17 | Na niektórych komputerach pełny ekran nie mieści się na monitorze (od 0.0.6.42 dane w `gra.log`) | 🟠 |
+| 18 | ~~Własny strzał z bazi jest cichy, a strzał ze snajpy gra dźwięk bazi~~ – **rozwiązane w 0.0.6.26** | ✅ |
+| 19 | ~~Drugi taki sam strzał nie jest rysowany~~ – **rozwiązane w 0.0.6.26** (numer strzału, protokół 16) | ✅ |
+| 20 | ~~(numer wolny – sprawa dopisana do problemu 5)~~ | – |
+| 21 | ~~Szturmak strzela wolniej, niż powinien~~ – **rozwiązane w 0.0.6.26** | ✅ |
+| 22 | ~~Stan gry: broń po zabitych misiach wysyłana 30 razy na sekundę~~ – **rozwiązane w 0.0.6.33** (protokół 17) | ✅ |
+| 23 | Balans broni (do decyzji autora, to nie błąd) – zestawienie z rozrzutem i odrzutem (21.12) | 🟢 |
+| 24 | ~~Nadmiarowy i powtórzony kod~~ – **rozwiązane w 0.0.6.30–0.0.6.31** (spis broni, `modele.py`, porządki) | ✅ |
+| 25 | ~~Drobiazgi z przeglądu 0.0.6.25 (nazwy botów, tryb w liście serwerów)~~ – **rozwiązane w 0.0.6.37–0.0.6.38** | ✅ |
+| 26 | ~~Strzał z bliska ma ujemną odległość – gry odrzucają cały stan przez 0,3 s~~ – **rozwiązane w 0.0.6.27** | ✅ |
+| 27 | ~~Jeden błąd sieci Windows (albo błąd w kodzie) zatrzymuje serwer na dobre~~ – **rozwiązane w 0.1.0.0** (łapanie błędów gniazda, pętla odporna na wyjątki, okno wznawia serwer) | ✅ |
+| 28 | ~~Stan gry przy 16 misiach większy niż jeden pakiet~~ – **rozwiązane w 0.1.0.1** (stan ~2× mniejszy, protokół 18) | ✅ |
 
-**Kolejność prac (propozycja):** 1, 2, 3, 4, 6, 7 i 10 są już zrobione (0.0.4.1, 0.0.4.2, 0.0.4.3, 0.0.4.12, 0.0.4.9, 0.0.4.11, 0.0.4.14), potem 17 (pełny ekran), dalej 🟢 przy okazji wersji, które dotykają tych samych plików. Sprawy ⏸ – razem z planem 2
-(serwer konsolowy i gra przez internet).
-
----
-
-## 🔴 Wysoki priorytet
-
-### 1. ✅ Boty w trybie flag potrafią zatrzymać serwer – rozwiązane w 0.0.4.1
-- **Było:** gdy flaga leżała tam, gdzie boty nie dojdą, każdy bot w każdym ticku szukał drogi od nowa
-  (tick ok. 110 ms na „Biegajniku”), a wszystkie boty przeliczały drogę w tym samym ticku (co 0,5 s
-  przestój ok. 100 ms).
-- **Zrobione** (opis i pomiary przed/po w `CHANGELOG.md`, wersja 0.0.4.1):
-  - `ai.BotBrain.follow_path`: drogi nie liczy częściej niż co `REPLAN_EVERY`, także gdy wyszła pusta;
-    od razu – tylko gdy cel przejdzie do innej kratki.
-  - Planowanie botów rozłożone na różne ticki (pierwsze losowo z 0–0,5 s, potem co 0,4–0,6 s).
-  - `common.GameMap`: graf drogi liczony raz na mapę (`nav_graph`, serwer buduje go przy starcie)
-    i zapamiętane mapy odległości od celu (`distance_field`, 48 ostatnich), wspólne dla wszystkich botów.
-    `find_path` schodzi po mapie odległości – drogi tak samo krótkie jak w starym BFS.
-  - `server.GameServer.step`: zaległe ticki liczone od razu, stan do graczy wysyłany raz.
-  - Limit planowania na tick okazał się niepotrzebny: najdłuższy tick z 16 botami to teraz ok. 2–3 ms
-    w trybie flag i ok. 16 ms w trybie każdy na każdego (losowanie celów wędrówki).
-- **Zostaje na później (rozgrywka):** boty nie skaczą, więc na podwyższenia o 2 poziomy nie wejdą – gdy
-  flaga tam leży, boty stoją i czekają, aż wróci do bazy (do 20 s). Rozwiązaniem byłby skok botów.
-- Uwaga do rozgrywki (bez zmian): boty widzą dookoła (360°), także za plecami.
+**Kolejność prac (propozycja):** po 0.0.6.29 – test na Windows (FPS przed/po), decyzja o balansie (23),
+~~przypięcie Ursiny (9)~~ (0.0.6.36), wydanie bez napisu „WERSJA TESTOWA”. Problem 17 – gdy uda się zebrać dane od gracza,
+u którego występuje. Pozostałe 🟢 przy okazji wersji, które dotykają tych samych plików, ⏸ – razem z planem 2.
 
 ---
 
 ## 🟠 Średni priorytet
-
-### 2. ✅ Nick nad misiem nie zmienia się po zmianie nazwy – rozwiązane w 0.0.4.2
-- **Było:** napis `tag` nad misiem tworzony raz w `make_bear`; po zmianie nazwy (menu Esc albo numer
-  od serwera) nad misiem zostawał stary nick, choć w tabeli pod Tab był już nowy.
-- **Zrobione:** miś pamięta nick z napisu (`bear.nick`), a `apply_state` przy innym `pl["n"]` ustawia
-  `bear.tag.text` – tylko przy zmianie, nie w każdym stanie gry (patrz problem 5).
 
 ### 17. Pełny ekran nie mieści się na monitorze
 
 Zgłoszenie autora (zapisane wiernie, 18.12.2026):
 
 > * Na niektórych komputerach w trybie pełnoekranowym obraz nie mieści się na całym monitorze (nie widać całego obrazu).
+
+**Stan 20.12.2026:** bez zmian w kodzie od zgłoszenia; w kontenerze (bez prawdziwego monitora) nie da się tego odtworzyć.
 
 **Uwagi techniczne (do sprawdzenia, przyczyna jeszcze nieznana):**
 - Pełny ekran z rozdzielczością „natywna” to dziś okno bez ramek na cały monitor (`apply_display()` w `client.py`:
@@ -102,149 +153,89 @@ Zgłoszenie autora (zapisane wiernie, 18.12.2026):
   i poprawić go; pozycja okna jawnie (0, 0) monitora, na którym jest gra; DPI czytać dla monitora gry
   (`GetDpiForWindow`); w razie kłopotów przełącznik „tryb zgodności pełnego ekranu” w menu Esc.
 
+**Analiza 21.12.2026 (kod gry, Ursina 8.3, Panda3D 1.10.16, screeninfo – bez monitora, tylko z kodu bibliotek):**
+- **Skąd rozmiar pełnego ekranu:** Ursina przy starcie pyta `screeninfo.get_monitors()` i bierze **główny** monitor
+  (`window.main_monitor`); pełny ekran = okno bez ramek o rozmiarze tego monitora, ustawiane przed utworzeniem okna
+  (`win-size`) i ponownie przy przełączeniu (`window.fullscreen` → `position` = (x, y) monitora, `size` = jego
+  szerokość i wysokość).
+- **screeninfo zawsze podaje piksele fizyczne:** w nowej wersji (0.9) przełącza na chwilę *tylko swój wątek* w tryb
+  świadomości DPI (`SetThreadDpiAwarenessContext`), w starszej (0.8.1) – cały program. Przy 125% i 1920×1080 zwraca więc
+  1920×1080 **niezależnie od tego, czy gra jest świadoma DPI**.
+- **Gra i Panda3D włączają świadomość DPI** (`enable_dpi_awareness` → `SetProcessDpiAwareness(2)`; Panda3D ma
+  domyślnie `dpi-aware #t` i woła to samo przy tworzeniu okna). Gdy to się uda – okno 1920×1080 w pikselach fizycznych,
+  pasuje.
+- **Słaby punkt (najbardziej prawdopodobna przyczyna):** `enable_dpi_awareness` **nie sprawdza wyniku**.
+  `SetProcessDpiAwareness` nie rzuca wyjątku, tylko zwraca kod błędu (np. `E_ACCESSDENIED`), a gra i tak zakłada, że się
+  udało. Jeśli program zostanie „nieświadomy DPI” – np. we właściwościach `MiskiLL.exe` (albo `python.exe`) ustawione
+  jest „Zastąp skalowanie wysokiej rozdzielczości DPI → System / System (ulepszone)”, zasady firmy/szkoły, nakładka
+  zgodności Windows – to Windows powiększa okno o 125%/150%, a rozmiar z screeninfo jest już fizyczny: okno 1920×1080
+  staje się 2400×1350 pikseli na ekranie 1920×1080. **Widać wtedy tylko lewą górną część obrazu** – dokładnie objaw ze
+  zgłoszenia. Przy 100% ten błąd jest niewidoczny, więc pasuje do „na niektórych komputerach”.
+- **Mysz:** skala z `GetDpiForSystem()` (DPI głównego monitora) – przy dwóch monitorach z różnym powiększeniem czułość
+  na drugim jest inna. Na wygląd nie wpływa.
+- **Mniej prawdopodobne:** gra zawsze idzie na *główny* monitor (Ursina), nawet gdy okno startowało na drugim – obraz
+  pasuje, ale na innym ekranie; telewizor z overscanem (przycięte brzegi, nie błąd gry); prawdziwy pełny ekran
+  w mniejszej rozdzielczości, gdy sterownik odmówi trybu.
+- **Propozycja poprawki (wersja 0.0.6.42, do zgody autora):**
+  1. ✅ *(zrobione w 0.0.6.42, decyzja autora: na razie tylko to)* *Dziennik przy starcie* (`gra.log`): wynik `SetProcessDpiAwareness`, rzeczywista świadomość
+     (`GetProcessDpiAwareness`), DPI systemu i monitora, monitory wg screeninfo, rozmiar ekranu tak, jak widzi go
+     program (`GetSystemMetrics`), rozmiar i pozycja okna po otwarciu i po każdej zmianie trybu.
+  2. *Samonaprawa:* po otwarciu okna i po każdej zmianie pełnego ekranu gra porównuje okno z prostokątem monitora,
+     na którym leży, **we współrzędnych samego programu** (`MonitorFromWindow` + `GetMonitorInfoW`, bez przełączania
+     DPI). Gdy okno jest większe albo przesunięte – ustawia rozmiar i pozycję dokładnie na ten prostokąt.
+  3. Skala myszy z `GetDpiForWindow` (monitor, na którym jest gra), z zapasem na starsze Windowsy.
+  4. Gdyby to nie wystarczyło: przełącznik w menu Esc „Pełny ekran – tryb zgodności” (okno z ramką zmaksymalizowane).
+- **Co sprawdzić u gracza z problemem:** powiększenie w Ustawieniach → Ekran; Właściwości `MiskiLL.exe` → Zgodność →
+  „Zmień ustawienia wysokiej rozdzielczości DPI” (czy coś jest zaznaczone); plik `gra.log` (wiersze `EKRAN […]`, od 0.0.6.42).
+
 ---
 
-## 🟢 Niski priorytet Niski priorytet
+## 🟢 Niski priorytet
 
-### 3. ✅ Powrót do gry po awarii: „duch” i nick z numerem – rozwiązane w 0.0.4.3
-- **Zrobione:** klient losuje przy starcie identyfikator sesji (`SESSION_ID`) i wysyła go w `hello` jako
-  `"sid"`. Serwer (`find_ghost`, `take_over`) przy `hello` z nowego portu oddaje gościowi jego starego misia
-  (wynik, drużyna, flaga, miejsce), gdy: ma ten sam `sid` i ten sam adres IP (od razu), albo ma ten sam
-  adres IP i ten sam nick, a ze starego połączenia nic nie przyszło od ponad `GHOST_SILENCE` = 1 s
-  (także dla starszych gier bez `sid`). Gdy nick się zwolni, gracz z dopisanym numerem („Kasia 2”)
-  odzyskuje swój nick (`restore_names`). Protokół bez zmian (7) – `sid` jest dodatkowym polem.
-- **Gdzie:** `server.py` – `CLIENT_TIMEOUT` (5 s), `free_name`, obsługa `hello`.
-- **Problem:** gdy gra się wysypie albo zostanie zamknięta z Menedżera zadań, nie zdąży wysłać `bye`
-  (wyjście z menu je wysyła). Po ponownym uruchomieniu klient ma nowy port,
-  więc dla serwera to nowy gracz.
-  Stary miś („duch”) stoi jeszcze 5 s w grze i można do niego strzelać. Od 0.0.3.8 serwer nie pozwala na dwa
-  takie same nicki, więc gracz, który wraca w tym czasie, dostaje **„Kasia 2”** – i zostaje z tym numerem
-  do końca gry, także gdy duch już zniknie.
-- **Propozycja:** gdy przychodzi `hello` z tego samego adresu IP i z tym samym nickiem co gracz, od którego
-  serwer nic nie słyszy od ponad ~1 s, przejąć tamtego gracza (wynik, drużyna) albo usunąć ducha przed
-  nadaniem nicka. Dodatkowo klient mógłby przy starcie losować identyfikator sesji i wysyłać go w `hello`.
+### 23. Balans broni (do decyzji autora)
+**Zestawienie z rozrzutem i odrzutem (21.12, zamiast dawnej tabeli „bez odrzutu”).** Symulacja na prawdziwym kodzie
+serwera (`fire_spray`, `fire_shotgun`, `trace_bullet`, kula bazi co tick): cel stoi, celownik na środku misia,
+gracz nie rusza myszą – broń sama odchyla się o rozrzut serwera (los, σ = 0,6 × spread) i odrzut z gry
+(`rifle_kick`, `smg_kick`; każda kulka serii leci już z podbitego celownika, także pierwsza). Miś trafiony, gdy kulka
+przejdzie bliżej niż 0,33 kratki od jego środka. 1000–4000 prób na pole.
 
-### 4. ✅ Zapora tylko dla sieci prywatnej – rozwiązane w 0.0.4.12
-**Rozwiązanie (decyzja autora):** instalator, oprócz dotychczasowego pytania o sieć prywatną (zadanie
-„Zezwól na grę w sieci domowej”), pokazuje okno z pytaniem, czy zezwolić na grę także w sieciach publicznych.
-„Tak” = reguły `profile=private,public`, „Nie” (domyślnie) = tylko `private`. Ostrzeżenia w oknie serwera
-i w grze z 0.0.4.10 zostały wycofane (autor uznał, że sprawiały więcej problemów). Instrukcja dalej opisuje
-zmianę typu sieci i wspomina o pytaniu w instalatorze.
+| Broń | 3 kratki | 10 kratek | 20 kratek | Uwagi |
+|------|----------|-----------|-----------|-------|
+| Psikacz (7 HP, co 0,3 s) | 100% – 23 HP/s | 100% – 23 HP/s | 100% – 23 HP/s | **bez rozrzutu i odrzutu** – trafia zawsze do 40 kratek |
+| Pompka (10 kulek po 10→1 HP) | 10 z 10 kulek – **100 HP** | 3 z 10 – **9 HP** | 0 (zasięg 18 kratek) | 1 strzał/s |
+| Szturmak, seria 9 (0,9 s) | 9 z 9 – **63 HP** | 4,4 z 9 – **31 HP** | 1,5 z 9 – **11 HP** | bez odrzutu byłoby 63 / 62 / 49 HP |
+| Polewaczka, seria 20 (0,67 s) | 19,3 z 20 – **97 HP** | 8,7 z 20 – **43 HP** | 3,0 z 20 – **15 HP** | bez odrzutu byłoby 100 / 94 / 62 HP |
+| Polewaczka od 0.0.6.35, seria 17 (0,57 s) | 17 z 17 – **85 HP** | 8,5 z 17 – **43 HP** | 2,9 z 17 – **15 HP** | |
+| Bazia (400 HP, co 3 s) | 100% | 100% | 100% | cel stoi; lot kuli 0,2 / 0,65 / 1,3 s |
+| Snajpa z biodra | 100% | 88% | 53% | rozrzut ~2° |
+| Snajpa z lunetą, strzał po 0,5 / 1 / 2 s | 100 / 100 / 100% | 100 / 94 / 88% | 80 / 59 / 46% | lufa sama się kołysze |
 
-**Opis problemu:**
-Reguły w `MiskiLL.iss` mają `profile=private`. Gdy Windows uzna sieć domową za „publiczną”
-(częste przy nowym Wi‑Fi), gra nie znajdzie serwera. Wystarczy dopisać w Instrukcji, jak zmienić
-typ sieci na prywatną, ewentualnie pokazać to w oknie serwera, gdy nikt się nie łączy.
-Przy instalacji „tylko dla mnie” reguły nie powstają wcale – Windows zapyta przy pierwszym starcie.
+Trafienia kolejnych kulek serii (10 kratek): szturmak 98, 95, 88, 74, 51, 24, 7, 0, 0%; polewaczka – pierwsze 6 kulek
+~90%, od 10. poniżej 45%, od 15. prawie nic. Z 20 kratek szturmak trafia głównie 1.–2. kulką, polewaczka 1.–5.
 
-### 5. Wydajność gry na słabszych komputerach
-Nie mierzone na Windows (w kontenerze nie ma karty graficznej) – do sprawdzenia licznikiem FPS na słabym laptopie.
-- **Napisy w każdej klatce:** `Game.update` ustawia co klatkę `hp_text`, `score_text`, `center_text`,
-  `status_text`, napisy CTF (`update_ctf_hud`), a `apply_state` 30 razy na sekundę `feed_text`. W Ursinie 8
-  każde przypisanie `Text.text` kasuje i buduje napis od nowa (nie sprawdza, czy tekst się zmienił) – to ok.
-  10 przebudów napisów na klatkę. Propozycja: mała funkcja `set_text(t, tekst)`, która zmienia napis
-  tylko wtedy, gdy jest inny.
-- **Misie z wielu części:** każdy miś to ok. 30 osobnych brył (`make_bear`), więc 16 misiów to ok. 500 osobno
-  rysowanych obiektów. Części, które się nie ruszają względem siebie (np. głowa z uszami i oczkami, tułów),
-  można złączyć (`combine`/`flattenStrong`) – zostaną tylko stawy.
-- **Efekty strzałów bez puli:** `efekty.ShotEffects` tworzy nowe `Entity` dla każdej kulki (2 bryły) i każdego
-  kawałka (9 na trafienie) i kasuje je po chwili (limit 260 kawałków). Pszczółki (`Bees`) już mają pulę –
-  kulki i kawałki mogą działać tak samo.
-- Drobne: `build_world` przy każdej ścianie buduje od nowa `set(covered)` (pętla w pętli) – przy dużej mapie
-  z piętrami wydłuża wczytanie mapy; wystarczy zbudować zbiór raz.
-
-### 6. ✅ Znaczniki w nickach i nazwach map – rozwiązane w 0.0.4.9
-- **Zrobione:** `settings.clean_name` usuwa `<` i `>` z nicków (serwer przepuszcza przez nią każdy nick
-  z `hello` i ze zmiany nazwy, klient – własny nick). Nowa funkcja `common.clean_text` robi to samo
-  z nazwą i autorem mapy (`GameMap.from_dict` – mapy z plików, pobrane z serwera i głosowanie), z nazwą
-  w pasku pobierania mapy (`MapDownload`) oraz z nazwą komputera, mapy i wersją w liście serwerów
-  (`siec.parse_beacon`). Mapa bez nazwy albo z samymi `<>` dostaje „Bez nazwy”. Protokół bez zmian (8).
-Tekst w Ursinie rozumie znaczniki w nawiasach ostrych (np. `<red>`, `<scale:…>`) – `use_tags` jest domyślnie
-włączone. `settings.clean_name` ich nie usuwa, więc nick z `<` i `>` może zmienić wygląd napisu nad misiem,
-tabeli wyników, listy zdarzeń i napisów w HUD (nick trafia też do zdarzeń, np. „X porywa flagę”).
-To samo dotyczy nazwy mapy (pasek pobierania mapy, lista serwerów). Propozycja: usuwać `<` i `>` z nicków
-i nazw map po stronie serwera (`free_name`, `GameMap.from_dict`) albo tworzyć te napisy z `use_tags=False`.
-
-### 7. ✅ Mapy wczytywane wiele razy – rozwiązane w 0.0.4.11
-- **Zrobione:** spis skrótów map w `mapa.py` (ścieżka + czas zmiany + rozmiar → nazwa i skrót), trzymany
-  w pamięci i w `%APPDATA%\MiskiLL\skroty_map.json`; `scan_maps`/`list_maps`, `cached_map`, `share_download`,
-  `find_map` i lista map w oknie serwera korzystają z niego i wczytują tylko pliki nowe albo zmienione.
-  Klient buduje spis w tle zaraz po starcie. 50 map: `cached_map` ok. 350 ms → poniżej 2 ms.
-- **Gdzie:** `mapa.cached_map`, `mapa.share_download`, `mapa.find_map`, `server.map_choices`/`map_label`.
-- **Problem:** gdy gra nie ma mapy serwera w schowku, `cached_map` wczytuje i sprawdza **wszystkie** mapy
-  z folderów (`list_maps` już raz je parsuje, a potem każda jest wczytywana drugi raz), a po pobraniu
-  `share_download` robi to jeszcze raz. Dzieje się to w pętli klatki Ursiny, więc przy wielu mapach
-  (folder „pobrane” rośnie z każdym nowym serwerem) gra na chwilę staje przy wejściu na serwer.
-  Mapa 64×64 wczytuje się ok. 4 ms (zmierzone), więc 50 map to ok. 0,2 s, i to dwa razy. Podobnie okno
-  serwera: lista map, `canonical_key` i szukanie mapy po nazwie wczytują wszystkie pliki od nowa.
-- **Propozycja:** pamiętać skróty map z folderów (ścieżka + czas zmiany pliku → skrót), wtedy szukanie mapy
-  po skrócie nie wymaga wczytywania; listę map w oknie serwera budować raz (i po kliknięciu ↻).
-
-### 8. Niespójny numer wersji w edytorze
-- `edytor_map.html` w folderze i w `miski-ll-0.0.4.0-zrodla.zip` ma `GAME_VERSION = "0.0.3.10"` – nie został
-  przebudowany (`python mapa.py`) dla 0.0.4.0. Instalator jest poprawny, bo `Buduj_Instalator.bat`
-  przebudowuje edytor, ale ktoś, kto otworzy edytor z folderu źródeł, zobaczy starą wersję.
-- Propozycja: krótki test (w `.bat` albo osobny skrypt), który sprawdza zgodność wersji we wszystkich plikach
-  (`common.py`, `wersja.txt`, `MiskiLL.iss`, `edytor_map.html`, CHANGELOG), i przebudowa edytora przy każdym wydaniu.
-
-### 9. Wersje bibliotek
-- `requirements.txt`: `ursina>=8.3` i `customtkinter>=5.2` bez górnej granicy – przyszła duża wersja Ursiny
-  może zmienić API (shadery, `Text`, `Texture`) i nowy komputer zbuduje grę, która nie działa.
-  Propozycja: zapisać wersje, z którymi gra była testowana (np. `ursina>=8.3,<9`), i zmieniać je świadomie.
-- `Buduj_Instalator.bat` (`:need`) sprawdza tylko, czy biblioteka się importuje – nie jej wersję. Na komputerze
-  ze starszą Ursiną (np. 7) skrypt nic nie doinstaluje i zbuduje grę ze starą biblioteką. Propozycja:
-  `pip install -r requirements.txt` (pip sam pominie to, co już pasuje) albo sprawdzanie wersji.
-- `tekstury.py` (generator tekstur) potrzebuje Pillow, którego nie ma w `requirements.txt` – wystarczy
-  dopisek w komentarzu albo osobny `requirements-narzedzia.txt`.
-
-### 10. ✅ Pętla serwera – rozwiązane w 0.0.4.14
-- **Było:** pętla (`server.GameServer.run`) spała po 2 ms, czyli budziła się ok. 500 razy na sekundę, także gdy
-  nikt nie grał; Python 3.10 na Windows śpi co najmniej ok. 15,6 ms, więc ticki wychodziły nierówne (31/47 ms).
-- **Jest:** serwer czeka na pakiet w `select()` z limitem czasu do następnego ticku albo beaconu (`GameServer.wait`);
-  na Windows ostatnie ~16 ms dosypia przez `time.sleep` (dokładny od Pythona 3.11). Gdy nie ma żadnego człowieka,
-  gra stoi (`update_pause`): boty czekają w miejscu, ticków nie ma, serwer budzi się tylko na pakiety i co sekundę
-  na beacon. Skrypt budowania wymaga Pythona 3.11+.
-- **Pomiar** (Linux, 8 miejsc na boty, Wielki las 64×64, CTF): bez graczy 3,3% → 0,1% rdzenia; z jednym graczem
-  3,5% → 1,8%; odchylenie odstępu ticków 1,0 ms → 0,07 ms.
-
-### 11. Edytor map
-- **Brak ostrzeżenia o niezapisanej mapie:** zamknięcie karty przeglądarki (albo jej odświeżenie) kasuje
-  narysowaną mapę bez pytania; nie ma też autozapisu. Dla dziecka to łatwa strata godziny pracy.
-  Propozycja: `beforeunload` z pytaniem, gdy są niezapisane zmiany, i kopia robocza w `localStorage`.
-- **Sprawdzanie mapy napisane dwa razy:** edytor ma własną kopię modelu pięter, murków i osiągalności
-  (`buildWorld`, `reachable`, `check` w JS), niezależną od `common.py`/`mapa.py`. Każda zmiana zasad ruchu
-  musi być zrobiona w obu miejscach, inaczej edytor powie „OK”, a serwer mapę odrzuci (albo odwrotnie).
-  Już teraz jest drobna różnica: edytor pozwala na mapy od 8×8, gra – od 4×4. Propozycja: test, który
-  sprawdza wszystkie mapy z `mapy/` w obu wersjach (np. Node.js albo przeglądarka w teście) i porównuje wynik.
+Wnioski:
+- **Odrzut decyduje** o broni z serią: od 10 kratek „puszczona” seria traci połowę obrażeń, z 20 – ¾. Odrzut nie
+  wraca sam – po serii celownik zostaje wyżej (szturmak +6° w górę, +3° w prawo), więc następna seria bez ruchu myszą
+  trafia jeszcze mniej.
+- **Psikacz jest najcelniejszy w grze**: z 20 kratek w 0,9 s zadaje 21 HP – więcej niż cała seria szturmaka (11 HP)
+  i prawie tyle co polewaczki (15 HP). Z daleka opłaca się zmienić broń na psikacz – jeśli ma tak nie być, psikacz
+  może dostać mały rozrzut (np. 0,01–0,015 rad).
+- **Polewaczka a szturmak**: z bliska polewaczka zabija w jednej serii (97 HP w 0,67 s), szturmak nie (63 HP);
+  z 10 kratek polewaczka nadal ~1,4× mocniejsza. Dawna różnica „2×” dotyczyła strzałów bez rozrzutu i odrzutu.
+- Pompka – broń tylko z bliska (z 10 kratek 9 HP), snajpa z lunetą najlepsza zaraz po spojrzeniu (lufa jeszcze
+  nie uciekła), bazia trafia stojącego zawsze, a biegnący miś (4,5 kr./s) z 20 kratek ucieka o ~6 kratek w czasie lotu.
 
 ### 12. Drobiazgi
-- **Kolejność pakietów:** wiadomości `input` nie mają numeru – stary pakiet, który przyjdzie po nowszym,
-  cofa misia na serwerze. W LAN rzadkie; numer kolejny w `input` to rozwiązuje.
-- **Pusta nazwa:** zmiana nazwy na pustą w menu nie trafia do serwera (zostaje stara) – drobna niekonsekwencja.
-- **Wyrzucenie za bezczynność przy otwartym menu Esc:** kto 30 s zmienia ustawienia albo wpisuje nick
-  (pierwsze uruchomienie), wylatuje z gry. Po zamknięciu menu gra sama wchodzi z powrotem, ale z zerowym wynikiem.
-  Można liczyć czas w menu łagodniej (np. 2 min), jeśli klient wyśle, że ma otwarte menu.
-- **Kulki poprzedniego serwera:** `reset_world` (restart serwera, zmiana serwera) nie czyści lecących kulek
-  i kawałków (`effects.clear()` nie jest wołane) – przez ułamek sekundy widać je na nowej mapie.
 - **Dokumenty na Linuksie:** `mapa.documents_dir` używa `~/Documents`, a na polskim Linuksie folder
   nazywa się zwykle `~/Dokumenty` (`XDG_DOCUMENTS_DIR`).
-- **Edytor map w Firefoksie:** zapis przez pobieranie ląduje w „Pobranych” (Chrome i Edge pytają o folder) –
-  edytor o tym mówi, ale dziecko może nie umieć przenieść pliku; serwer mógłby też przeglądać folder
-  „Pobrane” w poszukiwaniu map `.json` z formatem `miski-ll-mapa`.
-- **Konsola obok gry:** `MiskiLL.exe` jest budowany z konsolą (komunikaty), co dla dzieci wygląda jak błąd –
-  można ją ukryć i pisać dziennik do pliku w `%APPDATA%\MiskiLL`.
-- **Konsola serwera – `zablokuj <numer>`:** gdy nie ma gracza o takim numerze, blokowany jest nick „5”
-  zamiast komunikatu „nie ma gracza nr 5”.
-- **Kod w repozytorium:** źródłem prawdy jest folder `miski-ll/` i zip źródeł. Warto trzymać kod
-  w repozytorium GitHub (MiskiLL, adres jest już w `MiskiLL.iss`) i budować z niego.
 
 ---
 
 ## ⏸ Odłożone – serwer konsolowy i gra przez internet
 
 Te sprawy mają znaczenie dopiero wtedy, gdy serwer będzie stawiany w konsoli (Linux, Windows Server,
-VPS) albo gdy będzie się grało przez internet. Decyzja z 16.12.2026: to najdalsze plany, w najbliższym
-czasie się tym nie zajmujemy. W domowej sieci LAN nie przeszkadzają.
+VPS) albo gdy będzie się grało przez internet. Decyzja z 16.12.2026: to najdalsze plany. W domowej sieci LAN
+nie przeszkadzają. Test z 20.12.2026: zepsute pakiety nie wywracają serwera (60 000 prób) – zostaje tylko to, co niżej.
 
 ### 13. Okno serwera na Linuksie bez ekranu
 - **Gdzie:** `server.py` → `main()` łapie tylko `ImportError` przy `import serwer_okno`.
@@ -262,30 +253,27 @@ czasie się tym nie zajmujemy. W domowej sieci LAN nie przeszkadzają.
   - każdy pakiet `hello` z nowego adresu/portu tworzy nowego gracza – nie ma limitu, a każdy dostaje stan 30 razy na sekundę;
   - odpowiedź na `hello` (opis mapy, a potem kawałki mapy po ok. 1,2 KB) jest wielokrotnie większa niż zapytanie,
     więc serwer w internecie z podrobionym adresem nadawcy mógłby posłużyć do ataku „wzmocnienia” na kogoś innego;
-  - `step` odbiera pakiety, dopóki są – zalew pakietów zagłodzi ticki gry;
+  - `step` odbiera pakiety, dopóki są – zalew pakietów zagłodzi ticki gry; serwer rozpakowuje też (zlib, do 256 KB)
+    każdy pakiet zaczynający się od „x”, także od obcych;
   - zmiana nazwy (`name`) nie ma limitu – można zasypać dziennik i listę zdarzeń;
-  - słownik `ban_logged` (ostatnia próba wejścia zablokowanego) rośnie z każdym nowym portem i nigdy nie jest czyszczony.
+  - słownik `ban_logged` (ostatnia próba wejścia zablokowanego) rośnie z każdym nowym portem i nigdy nie jest czyszczony;
+  - gra: lista serwerów (`ServerFinder`) przyjmuje beacony z dowolnym znacznikiem – obcy program może ją zapchać.
 - **Propozycja:** limit graczy (np. 16, ustawiany w oknie serwera), mapa i powitanie dopiero po krótkim
   „uścisku dłoni” (serwer odsyła mały token, klient go powtarza), limit pakietów na adres i na jeden obrót
-  pętli, limit zmian nazwy (np. raz na 5 s), sprzątanie `ban_logged`. W LAN dla dzieci ryzyko jest małe,
-  ale **dla serwera w internecie to konieczne**.
+  pętli, rozpakowywanie tylko od graczy, limit zmian nazwy (np. raz na 5 s), sprzątanie `ban_logged`.
+  W LAN dla dzieci ryzyko jest małe, ale **dla serwera w internecie to konieczne**.
 
-### 15. Serwer po 1 s przyjmuje dowolną pozycję klienta
-- **Gdzie:** `server.follow_client` (`FOLLOW_GRACE`).
-- **Problem:** zmodyfikowany klient może wysłać pozycję w drugim końcu mapy i po sekundzie tam „przeskoczyć”
-  (np. prosto do flagi). Sprawdzane jest tylko, czy środek misia nie jest w ścianie (`solid_at`), nie to, czy
-  da się tam dojść. Podobnie stopy można trzymać stale `MAX_JUMP_Z` nad podłogą (unoszenie się).
-- **Propozycja:** po `FOLLOW_GRACE` przyjmować pozycję tylko w rozsądnym promieniu albo gdy jest
-  osiągalna (BFS po kratkach – `GameMap.find_path`); w pozostałych przypadkach wysłać klientowi
-  korektę pozycji (nowy typ wiadomości). Dla gry dzieci w domu – niski priorytet; dla serwera publicznego – średni.
-
-### 16. Rozmiar pakietu stanu
-- **Gdzie:** `server.state_message`.
-- **Problem:** przy 16 misiach stan ma ok. **2,5–2,9 KB** (zmierzone na mapach z folderu `mapy`), wysyłany
-  30 razy na sekundę do każdego gracza – to 2 fragmenty IP na pakiet (z wieloma zdarzeniami i strzałami naraz – 3).
-  W LAN to nie problem, w internecie zwiększa straty. Przy nowych trybach pakiet jeszcze urośnie.
-- **Propozycja:** krótsze dane misia (np. lista zamiast słownika), zdarzenia wysyłane tylko raz (z numerem),
-  rzadziej wysyłane pola, które się nie zmieniają (fragi, zgony, nazwy).
+### 15. Serwer wierzy klientowi
+- **Gdzie:** `server.follow_client` (`FOLLOW_GRACE`), `apply_input` (`"zm"`, `"rt"`).
+- **Problem:** zmodyfikowany klient może:
+  - wysłać pozycję w drugim końcu mapy i po sekundzie tam „przeskoczyć” (np. prosto do flagi) – sprawdzane jest tylko,
+    czy środek misia nie jest w ścianie (`solid_at`); stopy można też trzymać stale `MAX_JUMP_Z` nad podłogą;
+  - zawsze wysyłać „patrzę przez lunetę” (`"zm"`) – snajpa strzela wtedy bez odchylenia także z biodra;
+  - wybierać chwilę cofnięcia misiów przy strzale (`"rt"`, do 0,3 s wstecz) – łatwiej trafić biegnącego.
+- **Propozycja:** po `FOLLOW_GRACE` przyjmować pozycję tylko w rozsądnym promieniu albo gdy jest osiągalna
+  (`GameMap.find_path`), w pozostałych przypadkach korekta pozycji dla klienta (nowy typ wiadomości); lunetę liczyć
+  na serwerze (np. czas od włączenia), `"rt"` ograniczać do zmierzonego opóźnienia gracza. Dla gry dzieci w domu – niski
+  priorytet; dla serwera publicznego – średni.
 
 ---
 
@@ -312,8 +300,9 @@ i piętrami” jest zrobiony (0.0.3.0 – piętro 1, 0.0.3.1 – piętro 2) i zn
   a niepasująca jest odrzucana dopiero po kliknięciu [Restart]).
 - Bomba i wyniszczenie to tryby rundowe (bez odrodzenia w trakcie rundy) – potrzebny jest stan rundy,
   odliczanie, widz po śmierci (kamera na koledze z drużyny) oraz nowe zachowania botów (podłóż / rozbrój / pilnuj).
-  Nowe cele botów to kolejne BFS – najpierw poprawić problem 1 (mapa odległości od celu).
+  Nowe cele botów korzystają z map odległości (`GameMap.distance_field`, problem 1) – są tanie.
 - Każdy nowy tryb zmienia protokół – podnieść `PROTOCOL_VERSION`.
+- Spis broni z problemu 24 jest gotowy (`common.WEAPON_STATS`, 0.0.6.30) – tryby rundowe (np. zakup broni) mogą z niego korzystać.
 
 ### 2. Serwer z oknem i serwer w konsoli – NAJDALSZE PLANY
 
@@ -330,8 +319,8 @@ na sam koniec planów – w najbliższym czasie się tym nie zajmujemy. Na razie
 - Serwer bez ekranu nie może pytać (brak klawiatury, np. usługa systemd): wszystko z pliku ustawień
   i opcji (`--mapa`, `--boty`, `--mode`, `--port`, `--limit-graczy`), ścieżka do pliku ustawień i map podawana opcją.
 - Brakujące komendy w konsoli: `kick`, `mapa`, `restart`, `koniec` – to, co dziś jest tylko w oknie.
-- Dla serwera w internecie konieczne są problemy 14, 15 i 16 (limit graczy, uścisk dłoni, ograniczenie
-  teleportów, mniejszy pakiet stanu), a gra musi umieć łączyć się po nazwie/IP bez wyszukiwania w LAN
+- Dla serwera w internecie konieczne są problemy 14 i 15 (limit graczy, uścisk dłoni, ograniczenie
+  zaufania do klienta), a gra musi umieć łączyć się po nazwie/IP bez wyszukiwania w LAN
   (pole „Adres serwera” w menu zamiast samej opcji `--host`).
 - Linux: paczka do uruchomienia z `python3 server.py --konsola` (sam standardowy Python) i przykładowy plik
   usługi systemd; opcjonalnie obraz Docker.
@@ -341,7 +330,7 @@ na sam koniec planów – w najbliższym czasie się tym nie zajmujemy. Na razie
 > * głosowanie na następną mapę po zakończeniu rundy,
 > * głosowanie na tryb gry po zakończeniu rundy,
 
-Zrobione wg uwag autora z 17.12.2026: 4 losowe mapy, potem tryb (tylko tryby zwycięskiej mapy), każde
+Zrobione wg uwag autora z 17.12.2026: losowe mapy, potem tryb (tylko tryby zwycięskiej mapy), każde
 głosowanie do 5 s albo do zagłosowania przez wszystkich, remis – losowo spośród najlepszych, brak głosów na tryb
 = tryb bez zmian. „Każdy na każdego” kończy się po 15 fragach (ustawiane). Szczegóły w CHANGELOG (0.0.4.4).
 
@@ -352,20 +341,19 @@ Punkty od autora (zapisane wiernie, 17.12.2026):
 > * Dodanie apteczek przywracających HP.
 > * Dodanie zróżnicowanych broni.
 
-Uwagi techniczne: apteczki i bronie jako przedmioty do podniesienia, stawiane w edytorze map (nowy rodzaj
-kratki), z czasem odnowienia po podniesieniu; serwer pilnuje HP i rodzaju broni. Bronie różnią się
-szybkostrzelnością, obrażeniami i zasięgiem kulek; boty powinny umieć szukać apteczek (kolejne BFS – patrz problem 1).
+**Bronie – zrobione w wersjach 0.0.5.0–0.0.6.25** (szczegóły w CHANGELOG): psikacz (1, bez końca pocisków),
+pompka (2, kratka `G`), szturmak (3, `K`), polewaczka (4, `U`), bazia (5, `Z`), snajpa (6, `N`, luneta pod prawym
+przyciskiem); amunicja i broń po zabitym misiu (0.0.6.9), kulki w kolorze broni (0.0.6.14), trafienie liczone tam,
+gdzie strzelec widział misia (0.0.6.18, 0.0.6.25), autor przerobił wszystkie mapy pod nowe bronie (0.0.6.12).
+Ostatnie zmiany balansu: snajpa – lufa w lunecie ucieka od razu, przeładowanie 1,5 s (0.0.6.21–0.0.6.22),
+szturmak 7 HP (0.0.6.23). Zamknięcie broni – patrz „Zamknięcie wersji 0.0.6” na początku i problemy 18, 19, 21, 23.
 
-**Postęp:** 0.0.5.0 – pierwszy krok: kolorowy pistolecik jako broń domyślna (klawisz 1, bez końca pocisków,
-strzał co 0,6 s, kulki o połowę mniejsze, 24 HP) i spis broni `WEAPONS` w `common.py`. Dalej: kolejne bronie i apteczki.
-0.0.6.0 (wersja testowa) – **strzelba** pod klawiszem 2: 10 kulek śrutu z rozrzutem, z bliska cały miś, dalej obrażenia
-mocno spadają, bez serii, przeładowanie 1 s; leży na podłodze (kratka `G`, w edytorze grupa „Bronie”), odnawia się po 15 s,
-ginie z misiem; boty jej używają z bliska. Mapa „Testowa”. Po testach: przerobić i dodać od nowa wszystkie mapy (życzenie
-autora). 0.0.6.3: nazwy „Psikacz” (1) i „Pompka” (2). 0.0.6.4: **karabin szturmowy** (3, kratka `K`, seria 10/s, 6 HP),
-psikacz o 40% mniejszy. 0.0.6.5: kolory (psikacz różnokolorowy, pompka zielona, szturmak pomarańczowy), nazwa „Szturmak”,
-seria do 9 kulek, odrzut w górę i w prawo. 0.0.6.6: szturmak 10 HP/kulkę. 0.0.6.7: **polewaczka** (4, uzi, kratka `U`, 20 kulek/s po 5 HP, seria do 20,
-odrzut łukiem w górę i w lewo) i **bazia** (5, bazooka, kratka `Z`, wolna kula co 3 s, 200 HP prosto, 8 odłamków po 25 HP). 0.0.6.8: bazia 300 HP prosto, odłamki po 37 HP. 0.0.6.9: amunicja (pompka 6, szturmak 45, polewaczka 100, bazia 6; doładowanie z kratki do 2× zapasu), broń zabitego misia leży 30 s, odnowa broni na kratce 30 s. 0.0.6.10: **sniperka** (6, kratka `N`, luneta pod prawym przyciskiem, celny strzał = eliminacja, 6 kul, przeładowanie 1 s). 0.0.6.11: luneta jako przełącznik (prawy przycisk), kołysanie lufy w lunecie. 0.0.6.12: autor przerobił wszystkie mapy pod nowe bronie (9 map), mapa „Testowa” i „Smaczne popołudnie II” usunięte, instalator kasuje stary folder `mapy` – wersja testowa do publikacji na GitHub. 0.0.6.13: szturmak 20 HP, bazia 400 HP (odłamki 50), luneta 3× (było 5×), broń 6 = „Snajpa”. 0.0.6.14: kulki w kolorze broni i wielkości kulek szturmaka, polewaczka 30 kulek/s, kula bazi +10% większa i szybsza. 0.0.6.17: kulka snajpy 2× szybsza (obraz). 0.0.6.18: kompensacja opóźnienia – trafienie liczone tam, gdzie strzelec widział misia. 0.0.6.19: snajpa – trafienie widać w lunecie (0,5 s), lufa stoi 0,3 s, potem ucieka o 20% wolniej. 0.0.6.20: lufa stoi 0,1 s, ucieka o 5% wolniej niż w 0.0.6.18. 0.0.6.21: ucieczka jak w 0.0.6.18, przeładowanie 1,5 s. 0.0.6.22: lufa ucieka od razu. 0.0.6.23: szturmak 7 HP.
-Dalej: apteczki (np. kratka `+`), boty szukające broni.
+**Zostało (proponuję do następnej wersji):**
+- **Apteczki:** przedmiot do podniesienia (np. kratka `+` w edytorze), przywraca np. 50 HP do `MAX_HP`, odnawia się
+  jak broń (`ITEM_RESPAWN`); miś z pełnym HP jej nie zabiera. Serwer: `update_items` (dziś tylko bronie),
+  klient: model i napis, edytor: nowy znak. Format mapy: nowy znak = podnieść `MAP_VERSION` tylko dla map z apteczką.
+- **Boty szukające broni i apteczek:** cel „najbliższa leżąca broń/apteczka” z mapy odległości (`distance_field`),
+  gdy bot nie walczy i ma tylko psikacza albo mało HP.
 
 ### 5. Wybór drużyny i balansowanie drużyn
 
@@ -396,7 +384,7 @@ Punkty od autora (zapisane wiernie, 18.12.2026):
   - Co N meczów (po głosowaniu, przed startem rundy) serwer dzieli graczy na dwie drużyny o możliwie równej sumie
     skuteczności przy równej liczebności – dla ≤16 graczy wystarczy proste przypisanie „najlepszy do słabszej
     drużyny” z poprawką przez zamiany par. Ograniczyć liczbę przenoszonych graczy, żeby dzieci nie miały wrażenia
-    ciągłego tasowania. Boty mają stałą „skuteczność” zależną od poziomu trudności (jeśli powstanie).
+    ciągłego tasowania. Boty mają „skuteczność” zależną od poziomu (1–100).
   - Gracza rozpoznaje się po nicku (jak blokady), więc statystyki w pliku obok `serwer.json`
     (np. `statystyki.json`, ostatnie 20 meczów na nick); po restarcie serwera nie znikają. Zmiana nicku = nowy gracz.
 - Klient: okienko wyboru drużyny, pozycja w menu Esc, komunikat o przeniesieniu do innej drużyny. Zmienia się
@@ -406,11 +394,12 @@ Punkty od autora (zapisane wiernie, 18.12.2026):
 
 ---
 
-**Kolejność prac (po decyzji z 16.12.2026 i przeglądzie z 17.12.2026):**
-1. Problem 1 (boty a wydajność serwera) – przed nowymi trybami, bo każdy tryb dokłada botom celów.
-2. ✅ Problem 2 – zrobione w 0.0.4.2.
-3. Plan 1 – nowe tryby (bomba, walka drużynowa na wyniszczenie) i lista map według trybu.
-4. ✅ Plan 3 (głosowanie) – zrobione w 0.0.4.4. Plan 4 (apteczki i bronie) oraz pozostałe sprawy 🟢 – na bieżąco,
-   przy okazji wersji, które dotykają tych samych plików.
-   Plan 5 (wybór i balansowanie drużyn) – razem z planem 1 albo zaraz po nim, bo dotyczy tych samych trybów drużynowych.
-5. Na końcu (najdalsze plany): plan 2 – serwer konsolowy i gra przez internet razem z problemami 13–16.
+**Kolejność prac (po przeglądzie z 20.12.2026):**
+1. Zamknięcie wersji 0.0.6: problemy 18, 19, 21, problem 5 (punkt A), kulki z problemu 12, decyzja o balansie (23),
+   ~~przypięcie Ursiny (9)~~ (0.0.6.36), test na Windows, wydanie bez napisu „WERSJA TESTOWA”.
+2. Problem 17 (pełny ekran) – gdy będą dane od gracza, u którego występuje.
+3. ~~Porządki z problemu 24 (spis broni)~~ – zrobione w 0.0.6.30–0.0.6.31.
+4. Plan 4 (apteczki, boty szukające broni), potem plan 1 (nowe tryby i lista map według trybu) razem z planem 5
+   (wybór i balansowanie drużyn).
+5. Pozostałe sprawy 🟢 – przy okazji wersji, które dotykają tych samych plików.
+6. Na końcu (najdalsze plany): plan 2 – serwer konsolowy i gra przez internet razem z problemami 13–15.

@@ -276,7 +276,6 @@ NEW_SOUNDS = (("strzelba.wav", shotgun), ("przeladowanie.wav", reload_pump), ("p
               ("sniperka.wav", sniper))
 
 STEPS = [("krok%d.wav" % i, 30 + i) for i in range(1, 6)]
-STEP_NAMES = tuple(name[:-4] for name, _ in STEPS)
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["nowe"]:

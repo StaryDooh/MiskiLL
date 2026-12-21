@@ -73,7 +73,7 @@
   <label for="name">Nazwa</label><input type="text" id="name" maxlength="40">
   <label for="author">Autor</label><input type="text" id="author" maxlength="40">
   <label>Rozmiar (szerokość × wysokość, 8–64)</label>
-  <div class="row"><input type="number" id="w" min="8" max="64"><input type="number" id="h" min="8" max="64"><button id="btnResize">Zmień</button></div>
+  <div class="row"><input type="number" id="w" min="4" max="64"><input type="number" id="h" min="4" max="64"><button id="btnResize">Zmień</button></div>
 
   <h2>Tryby gry</h2>
   <div class="modes">
@@ -164,7 +164,8 @@ const MAP_VERSION = 3;
 const ITEMS = "GKUZN";    // kratki z bronią do podniesienia: G pompka (zielona), K szturmak (pomarańczowy),
                           // U polewaczka (czerwona), Z bazia (niebieska), N sniperka (szaro-brązowa)
 const WALLS = "#WM", EMPTY = "-";
-const LEVEL_HEIGHT = 0.5, MAX_LEVEL = 6, MIN_SIZE = 8, MAX_SIZE = 64;
+// rozmiary mapy wstawia mapa.py z common.py (MIN_MAP_SIZE, MAX_MAP_SIZE); 0.0.6.39: najmniejsza 4×4 jak w grze (było 8)
+const LEVEL_HEIGHT = 0.5, MAX_LEVEL = 6, MIN_SIZE = /*MIN_SIZE*/4, MAX_SIZE = /*MAX_SIZE*/64;
 const STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT, SLAB = 0.2, PARAPET = 1.0;
 const STEP_UP = 0.55, BEAR_HEIGHT = 1.5, HEADROOM = BEAR_HEIGHT + 0.05, INF = 1e9;
 const TOOLS = [
@@ -247,7 +248,7 @@ function fromJSON(data) {
   const t0 = stories[0].tiles;
   if (!Array.isArray(t0) || !t0.length) throw new Error("to nie jest plik mapy Miśki LL (brak 'tiles')");
   const h = t0.length, w = t0[0].length;
-  if (w < 4 || h < 4 || w > MAX_SIZE || h > MAX_SIZE) throw new Error("zły rozmiar mapy");
+  if (w < MIN_SIZE || h < MIN_SIZE || w > MAX_SIZE || h > MAX_SIZE) throw new Error(`zły rozmiar mapy (od ${MIN_SIZE}×${MIN_SIZE} do ${MAX_SIZE}×${MAX_SIZE})`);
   const m = blankMap(w, h, data.name || "Bez nazwy");
   m.author = data.author || "";
   stories.forEach((src, k) => {
@@ -408,7 +409,7 @@ function paint(cx, cy, erase) {
 }
 
 // ---------------------------------------------------------------------------
-// Sprawdzanie mapy – te same zasady co serwer (mapa.py: problems, warnings)
+// Sprawdzanie mapy – te same zasady co serwer (mapa.py: problems)
 // ---------------------------------------------------------------------------
 // [x, y, k, z]: kratka, piętro i wysokość podłogi
 function cellsOf(chars, m) {
@@ -439,9 +440,14 @@ function check() {
   const guns = cellsOf(ITEMS);
   const nG = cellsOf("G").length, nK = cellsOf("K").length, nU = cellsOf("U").length, nZ = cellsOf("Z").length, nN = cellsOf("N").length;
   if (guns.length) good(`Broń na mapie: pompki ${nG}, szturmaki ${nK}, polewaczki ${nU}, bazie ${nZ}, snajpy ${nN} (miś podnosi ją, przechodząc przez kratkę; po 30 s leży nowa)`);
-  const cramped = [...starts, ...B, ...P, ...guns].filter(([x, y, k, z]) => !W.surfs[y][x].includes(z));
+  const cramped = [...starts, ...B, ...P].filter(([x, y, k, z]) => !W.surfs[y][x].includes(z));
   if (cramped.length) bad(`Za nisko pod stropem albo w ścianie: ${cramped.slice(0, 4).map(at).join(", ")} – miś się tam nie zmieści`);
-  const targets = map.ctf ? (B.length === 1 && P.length === 1 ? [B[0], P[0]] : []) : starts.slice(0, 1);
+  // 0.0.6.39: broń w ciasnym miejscu to tylko ostrzeżenie – gra taką mapę przyjmuje (nikt tej broni nie podniesie)
+  const crampedGuns = guns.filter(([x, y, k, z]) => !W.surfs[y][x].includes(z));
+  if (crampedGuns.length) warn(`Broń za nisko pod stropem: ${crampedGuns.slice(0, 4).map(at).join(", ")} – miś jej nie podniesie`);
+  // „każdy na każdego”: wszystkie starty muszą dojść do pierwszego startu w kolejności kratek (piętro, wiersz,
+  // kolumna) – tak samo jak w grze (mapa.problems), bo zejść z podwyższenia można, a wejść nie zawsze
+  const targets = map.ctf ? (B.length === 1 && P.length === 1 ? [B[0], P[0]] : []) : cellsOf("Sbp").slice(0, 1);
   if (targets.length && !cramped.length) {
     const lost = [];
     for (const s of starts) {
@@ -797,9 +803,39 @@ view.addEventListener("wheel", e => { e.preventDefault(); dist = Math.max(0.35, 
 let meshTimer = null;
 function changed() {
   world = buildWorld(map);
-  draw2d(); check();
+  draw2d(); check(); scheduleDraft();
   clearTimeout(meshTimer); meshTimer = setTimeout(() => { buildMesh(); render3d(); }, 60);
 }
+
+// Niezapisane zmiany i kopia robocza (0.0.6.39): przed zamknięciem / odświeżeniem karty przeglądarka pyta,
+// a co chwilę mapa trafia do localStorage – po zamknięciu edytora bez zapisu można ją odzyskać.
+const DRAFT_KEY = "miskill-edytor-kopia";
+let savedState = null;     // mapa (JSON) po ostatnim zapisie, wczytaniu albo rozpoczęciu nowej
+let draftTimer = null;
+function currentState() { return map ? JSON.stringify(toJSON(map)) : ""; }
+function isDirty() { return savedState !== null && currentState() !== savedState; }
+function markSaved() { savedState = currentState(); writeDraft(); }
+function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(writeDraft, 700); }
+function writeDraft() {
+  clearTimeout(draftTimer);
+  try {
+    if (isDirty()) localStorage.setItem(DRAFT_KEY, JSON.stringify({ time: Date.now(), map: toJSON(map) }));
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch (e) { /* przeglądarka nie pozwala na localStorage – zostaje samo pytanie przy zamykaniu */ }
+}
+function readDraft() {
+  try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); return d && d.map ? d : null; }
+  catch (e) { return null; }
+}
+// Pytanie przy zastąpieniu niezapisanej mapy inną (nowa, przykład, plik); true = można
+function mayReplace(what) {
+  return !isDirty() || confirm(`${what}\n\nMapa „${map.name}” ma niezapisane zmiany – przepadną (można je jeszcze cofnąć: Cofnij / Ctrl+Z).`);
+}
+window.addEventListener("beforeunload", e => {
+  if (!isDirty()) return;
+  writeDraft();
+  e.preventDefault(); e.returnValue = "";   // przeglądarka pokaże własne pytanie „Opuścić stronę?”
+});
 
 function syncInputs() {
   document.getElementById("name").value = map.name;
@@ -892,12 +928,14 @@ async function saveMap() {
     try {
       const handle = await window.showSaveFilePicker({ suggestedName: fname, types: [{ description: "Mapa Miśki LL", accept: { "application/json": [".json"] } }] });
       const w = await handle.createWritable(); await w.write(text); await w.close();
+      markSaved();
       return toast(`Zapisano ${handle.name}.` + (ok ? "" : " Uwaga: mapa ma jeszcze błędy (patrz Sprawdzenie mapy)."));
     } catch (e) { if (e.name === "AbortError") return; }
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   a.download = fname; a.click(); URL.revokeObjectURL(a.href);
+  markSaved();
   toast(`Pobrano ${fname}. Przenieś plik do folderu Dokumenty\\MiskiLL\\mapy (skrót „Moje mapy” w menu Start).` + (ok ? "" : " Uwaga: mapa ma jeszcze błędy."));
 }
 
@@ -912,8 +950,8 @@ function resizeMap(w, h) {
   enforceBorder(m); map = m; syncInputs(); changed();
 }
 
-document.getElementById("name").oninput = e => { map.name = e.target.value; };
-document.getElementById("author").oninput = e => { map.author = e.target.value; };
+document.getElementById("name").oninput = e => { map.name = e.target.value; scheduleDraft(); };
+document.getElementById("author").oninput = e => { map.author = e.target.value; scheduleDraft(); };
 document.getElementById("modeCtf").onchange = e => { pushUndo(); map.ctf = e.target.checked; changed(); };
 document.getElementById("show3dUpper").onchange = () => { buildMesh(); render3d(); };
 document.getElementById("tabGround").onclick = () => selectStory(0);
@@ -921,21 +959,29 @@ document.getElementById("tabUpper").onclick = () => selectStory(1);
 document.getElementById("tabUpper2").onclick = () => selectStory(2);
 document.getElementById("btnResize").onclick = () => resizeMap(+document.getElementById("w").value, +document.getElementById("h").value);
 document.getElementById("btnNew").onclick = () => {
-  if (!confirm("Zacząć nową, pustą mapę? Niezapisane zmiany przepadną (ale można je cofnąć).")) return;
-  pushUndo(); map = blankMap(32, 21, "Nowa mapa"); syncInputs(); selectStory(0);
+  if (isDirty() ? !mayReplace("Zacząć nową, pustą mapę?") : !confirm("Zacząć nową, pustą mapę?")) return;
+  pushUndo(); map = blankMap(32, 21, "Nowa mapa"); syncInputs(); markSaved(); selectStory(0);
 };
 document.getElementById("btnUndo").onclick = doUndo;
 document.getElementById("btnSave").onclick = saveMap;
 document.getElementById("btnOpen").onclick = () => document.getElementById("file").click();
 document.getElementById("file").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const m = fromJSON(JSON.parse(await f.text())); pushUndo(); map = m; syncInputs(); changed(); toast(`Wczytano mapę „${map.name}”.`); }
+  try {
+    const m = fromJSON(JSON.parse(await f.text()));
+    if (mayReplace(`Wczytać mapę „${m.name}”?`)) { pushUndo(); map = m; syncInputs(); markSaved(); changed(); toast(`Wczytano mapę „${map.name}”.`); }
+  }
   catch (err) { toast("Nie da się wczytać pliku: " + err.message); }
   e.target.value = "";
 };
 const ex = document.getElementById("examples");
 EXAMPLES.forEach((m, i) => { const o = document.createElement("option"); o.value = i; o.textContent = m.name; ex.appendChild(o); });
-ex.onchange = () => { if (ex.value === "") return; pushUndo(); map = fromJSON(EXAMPLES[+ex.value]); ex.value = ""; syncInputs(); changed(); };
+ex.onchange = () => {
+  if (ex.value === "") return;
+  const m = fromJSON(EXAMPLES[+ex.value]); ex.value = "";
+  if (!mayReplace(`Wczytać przykładową mapę „${m.name}”?`)) return;
+  pushUndo(); map = m; syncInputs(); markSaved(); changed();
+};
 document.getElementById("sym").onchange = draw2d;
 window.addEventListener("resize", () => { layout(); render3d(); });
 window.addEventListener("keydown", e => {
@@ -948,10 +994,20 @@ window.addEventListener("keydown", e => {
 
 document.getElementById("version").textContent = `wersja gry ${GAME_VERSION} · autor: Krzysztof Markowski`;
 if (GAME_VERSION.includes("testowa")) document.getElementById("version").style.color = "#ff7a3c";
+for (const id of ["w", "h"]) { const el = document.getElementById(id); el.min = MIN_SIZE; el.max = MAX_SIZE; }
 buildToolbar(); selectTool("#");
 initGL();
 map = EXAMPLES.length ? fromJSON(EXAMPLES[0]) : blankMap(32, 21, "Nowa mapa");
+savedState = currentState();
+const draft = readDraft();
+if (draft) {
+  const when = new Date(draft.time).toLocaleString("pl-PL");
+  if (confirm(`Znaleziono niezapisaną mapę „${draft.map.name || "Bez nazwy"}” (${when}) – edytor został zamknięty bez zapisu.\n\nOK = przywróć ją, Anuluj = usuń tę kopię.`)) {
+    try { map = fromJSON(draft.map); } catch (e) { toast("Nie da się przywrócić kopii: " + e.message); }
+  }
+}
 syncInputs(); selectStory(0);
+if (draft && isDirty()) toast("Przywrócono niezapisaną mapę – zapisz ją (Zapisz albo Ctrl+S).");
 if (!gl) document.getElementById("view").outerHTML = '<p class="hint">Ta przeglądarka nie obsługuje WebGL – podgląd 3D jest niedostępny.</p>';
 </script>
 </body>

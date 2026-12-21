@@ -10,6 +10,8 @@ ruch i kolizje identycznie.
 import base64
 import hashlib
 import random
+import socket
+import sys
 import json
 import math
 import time
@@ -34,8 +36,8 @@ TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła 
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
-PROTOCOL_VERSION = 14         # 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.0.6.24"
+PROTOCOL_VERSION = 18         # 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
+GAME_VERSION = "0.1.0.1"
 TEST_BUILD = True             # wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -47,8 +49,6 @@ FIRE_COOLDOWN = 0.30       # sekundy między strzałami
 # 1 = pistolecik (każdy miś ma go zawsze), 2 = strzelba na kulki (trzeba ją znaleźć na mapie).
 WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER = 1, 2, 3, 4, 5, 6
 WEAPONS = (WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_RIFLE, WEAPON_SMG, WEAPON_BAZOOKA, WEAPON_SNIPER)   # klawisze 1–6
-WEAPON_NAMES = {WEAPON_PISTOL: "Psikacz", WEAPON_SHOTGUN: "Pompka", WEAPON_RIFLE: "Szturmak",
-                WEAPON_SMG: "Polewaczka", WEAPON_BAZOOKA: "Bazia", WEAPON_SNIPER: "Snajpa"}   # nazwy od autora (0.0.6.13: „Sniperka” -> „Snajpa”)
 SHOTGUN_CHAR = "G"         # kratka mapy: podłoga, na której leży strzelba
 RIFLE_CHAR = "K"           # kratka mapy: podłoga, na której leży karabin szturmowy (0.0.6.4)
 RIFLE_COOLDOWN = 0.1       # szturmak: seria – 10 strzałów na sekundę, dopóki trzymasz przycisk
@@ -57,7 +57,8 @@ RIFLE_DAMAGE = 7           # HP za jedno trafienie (0.0.6.23; wcześniej 20, 10,
 RIFLE_SPREAD = 0.022       # losowe odchylenie każdej kulki serii (radiany, ~1,3°): z daleka seria się rozsiewa
 SMG_CHAR = "U"             # kratka mapy: podłoga, na której leży polewaczka (uzi, 0.0.6.7)
 SMG_COOLDOWN = 1 / 30      # polewaczka: 30 kulek na sekundę (0.0.6.14; było 20) – kulki lecą jedna za drugą
-SMG_BURST = 20             # najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
+SMG_BURST = 17             # najwyżej tyle kulek w jednej serii, potem nowe kliknięcie (0.0.6.35; było 20)
+SMG_AMMO = 100             # pociski polewaczki z podłogi (do 0.0.6.34: 5 serii po 20; zostaje 100)
 SMG_DAMAGE = 5             # HP za jedną kulkę: cała seria (20) = 100 HP, jeśli wszystko trafi
 SMG_SPREAD = 0.03          # losowe odchylenie kulki (radiany, ~1,7°) – trochę większe niż w szturmaku
 BAZOOKA_CHAR = "Z"         # kratka mapy: podłoga, na której leży bazia (bazooka, 0.0.6.7)
@@ -71,7 +72,7 @@ BAZOOKA_FRAG_RANGE = 5.0   # odłamki lecą najwyżej tyle kratek
 BAZOOKA_RANGE = 40.0       # dalej kula pęka sama (w powietrzu)
 SNIPER_CHAR = "N"          # kratka mapy: podłoga, na której leży sniperka (karabin snajperski, 0.0.6.10)
 SNIPER_RELOAD = 1.5        # snajpa: po każdym strzale samo przeładowanie 1,5 s (bez lunety; 0.0.6.21, było 1 s)
-SNIPER_DAMAGE = 1000       # celny strzał = miś od razu odpada
+SNIPER_DAMAGE = 100        # celny strzał zabiera 100 HP (0.0.6.35; było 1000) – miś z pełnym zdrowiem odpada
 SNIPER_RANGE = 100.0       # kulka sniperki leci przez całą mapę
 SNIPER_HIP_SPREAD = 0.035  # strzał bez lunety: losowe odchylenie (radiany, ~2°); z lunetą – dokładnie w krzyż
 SHOTGUN_RELOAD = 1.0       # sekundy przeładowania; strzelba nie strzela seriami (każdy strzał = nowe kliknięcie)
@@ -85,9 +86,6 @@ SHOTGUN_SPREAD = 0.0975    # rozrzut (radiany, promień stożka ~5,6°; 0.0.6.2:
 ITEM_RESPAWN = 30.0        # po tylu sekundach podniesiona broń znowu leży na swojej kratce (0.0.6.9: było 15)
 # Amunicja (0.0.6.9): psikacz strzela bez końca; inne bronie mają zapas pocisków (kulek). Podniesienie broni z kratki
 # daje AMMO_PICKUP, a gdy miś już ją ma – dokłada tyle samo (najwyżej do AMMO_MAX). Pusta broń znika z łapy.
-AMMO_PICKUP = {WEAPON_SHOTGUN: 6, WEAPON_RIFLE: 5 * RIFLE_BURST, WEAPON_SMG: 5 * SMG_BURST, WEAPON_BAZOOKA: 6,
-               WEAPON_SNIPER: 6}
-AMMO_MAX = {w: 2 * n for w, n in AMMO_PICKUP.items()}   # najwięcej w zapasie: dwa razy tyle, ile daje broń z podłogi
 DROP_LIFE = 30.0           # tyle sekund leży na ziemi broń po zabitym misiu (z jego pociskami)
 ITEM_TOUCH = 0.7           # z jakiej odległości miś podnosi broń z podłogi
 RESPAWN_TIME = 6.0         # sekundy po śmierci (0.0.1.1: było 2,5)
@@ -101,6 +99,44 @@ BEAR_HEIGHT = 1.5          # wysokość misia (trafienie, gdy pocisk jest międz
 JUMP_SPEED = 5.5           # prędkość wybicia przy skoku
 GRAVITY = 16.0
 MAX_JUMP_Z = 1.2           # serwer nie przyjmie stóp wyżej niż tyle nad podłogą
+
+# --- Spis broni (0.0.6.30) -----------------------------------------------
+# Jedno miejsce, w którym każda broń jest opisana: z niego korzystają serwer (can_fire, fire), gra (strzał, pasek
+# przeładowania) i boty. Nowa broń = nowe stałe wyżej + wiersz tutaj + model i wygląd kulek w client.py.
+# fire: "pistol" – pojedyncze strzały co cooldown (psikacz), "reload" – pojedyncze strzały, każdy = nowe
+#       kliknięcie, potem przeładowanie (pasek), "auto" – seria przy trzymanym przycisku (najwyżej burst kulek).
+# cooldown – sekundy między strzałami (przeładowanie); slack – serwer przyjmuje strzał już po cooldown × slack
+# (pakiety przychodzą nierówno); damage – HP za trafienie (pompka: za kulkę z bliska, bazia: prosto w misia);
+# spread – losowe odchylenie kulki (radiany); range – zasięg; ammo – pociski z broni z podłogi (0 = bez końca).
+class WeaponStats:
+    __slots__ = ("name", "char", "fire", "cooldown", "slack", "burst", "damage", "spread", "range", "ammo")
+
+    def __init__(self, name, char, fire, cooldown, slack, burst, damage, spread, range, ammo):
+        self.name, self.char, self.fire, self.cooldown, self.slack = name, char, fire, cooldown, slack
+        self.burst, self.damage, self.spread, self.range, self.ammo = burst, damage, spread, range, ammo
+
+
+WEAPON_STATS = {   # nazwy od autora (0.0.6.13: „Sniperka” -> „Snajpa”)
+    WEAPON_PISTOL: WeaponStats("Psikacz", None, "pistol", FIRE_COOLDOWN, 0.9, 0, DAMAGE, 0.0, MAX_SHOT_RANGE, 0),
+    WEAPON_SHOTGUN: WeaponStats("Pompka", SHOTGUN_CHAR, "reload", SHOTGUN_RELOAD, 0.9, 0, SHOTGUN_PELLET_DAMAGE,
+                                SHOTGUN_SPREAD, SHOTGUN_RANGE, 6),
+    WEAPON_RIFLE: WeaponStats("Szturmak", RIFLE_CHAR, "auto", RIFLE_COOLDOWN, 0.8, RIFLE_BURST, RIFLE_DAMAGE,
+                              RIFLE_SPREAD, MAX_SHOT_RANGE, 5 * RIFLE_BURST),
+    # polewaczka: serwer liczy średnie tempo (Player.smg_ready) z zapasem 0,6 strzału – patrz server.can_fire
+    WEAPON_SMG: WeaponStats("Polewaczka", SMG_CHAR, "auto", SMG_COOLDOWN, 0.6, SMG_BURST, SMG_DAMAGE,
+                            SMG_SPREAD, MAX_SHOT_RANGE, SMG_AMMO),
+    WEAPON_BAZOOKA: WeaponStats("Bazia", BAZOOKA_CHAR, "reload", BAZOOKA_RELOAD, 0.9, 0, BAZOOKA_DAMAGE,
+                                0.0, BAZOOKA_RANGE, 6),
+    # snajpa: spread = strzał bez lunety (z lunetą – dokładnie w krzyż)
+    WEAPON_SNIPER: WeaponStats("Snajpa", SNIPER_CHAR, "reload", SNIPER_RELOAD, 0.9, 0, SNIPER_DAMAGE,
+                               SNIPER_HIP_SPREAD, SNIPER_RANGE, 6),
+}
+WEAPON_NAMES = {w: st.name for w, st in WEAPON_STATS.items()}
+# Amunicja (0.0.6.9): podniesienie broni z kratki daje AMMO_PICKUP, a gdy miś już ją ma – dokłada tyle samo
+# (najwyżej do AMMO_MAX). Pusta broń znika z łapy.
+AMMO_PICKUP = {w: st.ammo for w, st in WEAPON_STATS.items() if st.ammo}
+AMMO_MAX = {w: 2 * n for w, n in AMMO_PICKUP.items()}   # najwięcej w zapasie: dwa razy tyle, ile daje broń z podłogi
+RELOAD_TIMES = {w: st.cooldown for w, st in WEAPON_STATS.items() if st.fire == "reload"}   # bronie z przeładowaniem
 
 # --- Tryby gry i drużyny -----------------------------------------------
 MODE_CTF = "ctf"           # przechwytywanie flagi: misie brunatne kontra polarne
@@ -134,15 +170,15 @@ MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_DM: "Każdy na każdego"}
 # Mapy z edytora leżą w folderze "mapy" jako pliki .json (patrz mapa.py).
 WALL_CHARS = "#WM"
 EMPTY_CHAR = "-"           # tylko na piętrze: brak stropu (dziura, otwór na schody)
-ITEM_CHARS = SHOTGUN_CHAR + RIFLE_CHAR + SMG_CHAR + BAZOOKA_CHAR + SNIPER_CHAR  # kratki z bronią do podniesienia (później też apteczki)
-ITEM_WEAPONS = {SHOTGUN_CHAR: WEAPON_SHOTGUN, RIFLE_CHAR: WEAPON_RIFLE, SMG_CHAR: WEAPON_SMG,
-                BAZOOKA_CHAR: WEAPON_BAZOOKA, SNIPER_CHAR: WEAPON_SNIPER}    # która broń leży na kratce o danym znaku
+ITEM_WEAPONS = {st.char: w for w, st in WEAPON_STATS.items() if st.char}   # która broń leży na kratce o danym znaku
+ITEM_CHARS = "".join(ITEM_WEAPONS)   # kratki z bronią do podniesienia (później też apteczki)
 TILE_CHARS = "#WM.Sbp" + "BP" + ITEM_CHARS
 FLOOR_CHARS = "tcd"         # rodzaje podłogi: t = trawa, c = beton, d = deski
 UPPER_FLOOR_CHARS = "cd"    # na piętrze nie ma trawy (domyślnie deski)
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
 MAX_LEVEL = 6
 STEP_UP = 0.55             # na tyle wysoki stopień miś wchodzi bez skakania
+MIN_MAP_SIZE = 4           # 0.0.6.39: najmniejsza mapa (z brzegiem) – edytor dostaje tę samą wartość przy budowaniu
 MAX_MAP_SIZE = 64
 STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 1 nad ziemią
 SLAB = 0.2                 # grubość stropu (podłogi piętra)
@@ -357,10 +393,6 @@ class GameMap:
         return self.stories[top].base + max(3.0, self.max_level(top) * LEVEL_HEIGHT + 2.5)
 
     # --- punkty w świecie ----------------------------------------------
-    def is_wall(self, x, y):
-        """True, jeśli w punkcie (x, y) na parterze stoi ściana albo punkt leży poza mapą."""
-        return self.cell(int(math.floor(x)), int(math.floor(y))) in WALL_CHARS
-
     def solid_at(self, x, y, z):
         """True, jeśli punkt (x, y, z) leży w ścianie, w stropie albo poza mapą."""
         return any(lo < z < hi for lo, hi in self.column(int(math.floor(x)), int(math.floor(y))))
@@ -679,8 +711,10 @@ class GameMap:
                 raise ValueError("brak siatki 'tiles'" + where)
             w, h = len(tiles[0]), len(tiles)
             if size is None:
-                if not (4 <= w <= MAX_MAP_SIZE and 4 <= h <= MAX_MAP_SIZE) or any(len(r) != w for r in tiles):
-                    raise ValueError(f"siatka musi być prostokątem od 4x4 do {MAX_MAP_SIZE}x{MAX_MAP_SIZE}")
+                if not (MIN_MAP_SIZE <= w <= MAX_MAP_SIZE and MIN_MAP_SIZE <= h <= MAX_MAP_SIZE) \
+                        or any(len(r) != w for r in tiles):
+                    raise ValueError(f"siatka musi być prostokątem od {MIN_MAP_SIZE}x{MIN_MAP_SIZE} "
+                                     f"do {MAX_MAP_SIZE}x{MAX_MAP_SIZE}")
                 size = (w, h)
             elif (w, h) != size or any(len(r) != w for r in tiles):
                 raise ValueError("piętro musi mieć ten sam rozmiar co parter")
@@ -864,13 +898,113 @@ class MapDownload:
 
 
 # --- Protokół: JSON w datagramach UDP -----------------------------------
+# 0.0.6.25: duże wiadomości (stan gry) są pakowane zlib. Stan z 8 i więcej misiami miał 1,7–4,4 KB, a sieć
+# przenosi w jednym kawałku najwyżej ~1470 B: większy pakiet dzielił się na 2–3 części i ginął cały, gdy zginęła
+# choć jedna (Wi-Fi!). Spakowany ma 0,5–1,2 KB. Spakowana wiadomość zaczyna się od bajtu 0x78 („x”),
+# zwykła od „{” – decode rozpoznaje to sam.
+PACK_FROM = 600            # mniejsze wiadomości idą bez pakowania (i tak mieszczą się w jednym kawałku)
+UNPACK_LIMIT = 256 * 1024  # najwięcej bajtów po rozpakowaniu (zepsuty pakiet nie zapcha pamięci)
+SOCKET_BUFFER = 1 << 20    # bufor gniazda UDP: zapas na pakiety, gdy gra na chwilę się zatnie
+
+
+# Kolejność pól misia w stanie gry (0.0.6.33): serwer wysyła każdego misia jako listę wartości w tej kolejności
+# zamiast słownika – nazwy pól nie lecą już w każdym ticku. Odbiorca składa słownik z powrotem (player_from_list).
+PLAYER_FIELDS = ("id", "n", "tm", "x", "y", "a", "z", "p", "hp", "al", "sp", "s", "d", "c", "b", "w", "ow", "am", "rs")
+
+
+# 0.1.0.1: pola, które zmieniają się rzadko (nick, wynik, bot, bronie i amunicja). Serwer wysyła je tylko przez kilka
+# stanów po zmianie i co 0,5 s; w pozostałych stanach miś jest krótką listą PLAYER_FAST (odbiorca pamięta resztę).
+PLAYER_SLOW = ("n", "s", "d", "c", "b", "ow", "am")
+PLAYER_FAST = tuple(f for f in PLAYER_FIELDS if f not in PLAYER_SLOW)
+
+
+def player_from_list(row):
+    """Miś ze stanu gry jako słownik: pełna lista (PLAYER_FIELDS) albo krótka (PLAYER_FAST – bez pól z PLAYER_SLOW);
+    zła lista -> ValueError."""
+    if isinstance(row, list) and len(row) == len(PLAYER_FIELDS):
+        return dict(zip(PLAYER_FIELDS, row))
+    if isinstance(row, list) and len(row) == len(PLAYER_FAST):
+        return dict(zip(PLAYER_FAST, row))
+    raise ValueError("zły miś w stanie gry")
+
+
+# 0.1.0.1: strzał w stanie gry to lista w tej kolejności, a na końcu – tylko gdy broń ma dodatkowe pola (pompka,
+# bazia) – słownik z nimi. Wcześniej słownik z nazwami wszystkich pól w każdym stanie.
+SHOT_FIELDS = ("o", "x", "y", "z", "a", "p", "d", "h", "w", "n")
+
+
+def shot_to_list(shot):
+    row = [shot.get(f, 0) for f in SHOT_FIELDS]
+    extra = {k: v for k, v in shot.items() if k not in SHOT_FIELDS}
+    return row + [extra] if extra else row
+
+
+def shot_from_list(row):
+    """Strzał ze stanu gry jako słownik; zła lista -> ValueError."""
+    if not isinstance(row, list) or len(row) not in (len(SHOT_FIELDS), len(SHOT_FIELDS) + 1):
+        raise ValueError("zły strzał w stanie gry")
+    shot = dict(zip(SHOT_FIELDS, row))
+    if len(row) > len(SHOT_FIELDS):
+        if not isinstance(row[-1], dict):
+            raise ValueError("zły strzał w stanie gry")
+        shot.update({k: v for k, v in row[-1].items() if k not in SHOT_FIELDS})
+    return shot
+
+
 def encode(msg):
     return json.dumps(msg, separators=(",", ":")).encode("utf-8")
 
 
+def encode_packed(msg):
+    """Jak encode, ale duża wiadomość jest spakowana zlib (rozpakowuje ją decode)."""
+    data = encode(msg)
+    return zlib.compress(data, 6) if len(data) >= PACK_FROM else data
+
+
 def decode(data):
     try:
+        if data[:1] == b"x":
+            d = zlib.decompressobj()
+            data = d.decompress(data, UNPACK_LIMIT)
+            if d.unconsumed_tail:
+                return None
         msg = json.loads(data.decode("utf-8"))
         return msg if isinstance(msg, dict) else None
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, zlib.error):
         return None
+
+
+def enlarge_buffers(sock):
+    """Większy bufor odbioru i wysyłki gniazda UDP (Windows ma domyślnie mały: kilka spóźnionych
+    pakietów i następne przepadały). System może dać mniej – wtedy zostaje to, co da."""
+    for opt in (socket.SO_RCVBUF, socket.SO_SNDBUF):
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, opt, SOCKET_BUFFER)
+        except OSError:
+            pass
+
+
+SIO_UDP_CONNRESET = 0x9800000C   # _WSAIOW(IOC_VENDOR, 12)
+SIO_UDP_NETRESET = 0x9800000F    # _WSAIOW(IOC_VENDOR, 15)
+
+
+def quiet_udp_errors(sock):
+    """Windows (0.1.0.0, problem 27): gniazdo UDP nie zgłasza błędami komunikatów ICMP („port nieosiągalny”
+    po wyjściu gracza, „czas życia pakietu minął”). Bez tego recvfrom rzuca ConnectionResetError / WSAENETRESET,
+    choć z gniazdem wszystko jest w porządku. To tylko dodatek – pętle i tak łapią OSError.
+    socket.ioctl w Pythonie nie przyjmuje tych kodów, więc wołamy WSAIoctl przez ctypes."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        ws2 = ctypes.windll.ws2_32
+        ws2.WSAIoctl.argtypes = [ctypes.c_size_t, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                 wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
+        for code in (SIO_UDP_CONNRESET, SIO_UDP_NETRESET):
+            off = wintypes.BOOL(False)
+            returned = wintypes.DWORD(0)
+            ws2.WSAIoctl(sock.fileno(), code, ctypes.byref(off), ctypes.sizeof(off), None, 0,
+                         ctypes.byref(returned), None, None)
+    except Exception:                           # noqa: BLE001 – stary Windows / brak funkcji: zostaje łapanie błędów
+        pass

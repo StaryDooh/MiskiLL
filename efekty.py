@@ -13,9 +13,229 @@ import colorsys
 import math
 import os
 import random
+from time import perf_counter as _perf_counter
 
 from ursina import Entity, Vec2, Vec3, color, destroy
 from ursina.shader import Shader
+
+
+# --- Wydajność (0.0.6.25) ------------------------------------------------------------------
+def destroy_tree(entity):
+    """Usuwa encję RAZEM z jej częściami. destroy() Ursiny usuwa tylko samą encję: części (np. połysk kulki,
+    łapy misia, obracająca się broń na podłodze) znikały z ekranu, ale zostawały na liście Ursiny na zawsze.
+    W czasie meczu przybywało ich ok. 30 na sekundę, a Ursina przegląda całą listę w każdej klatce –
+    gra zwalniała tym bardziej, im dłużej trwał mecz."""
+    if entity is None:
+        return
+    for child in list(getattr(entity, "_children", ())):
+        if child:
+            destroy_tree(child)
+    destroy(entity)
+
+
+_SHARED_MODELS = {}         # klucz -> gotowa, złączona bryła (wzór do kopiowania)
+
+
+def merge_parts(holder):
+    """Skleja wszystkie części (encje z modelem) pod holder w JEDNĄ bryłę (Geom). Zwraca NodePath z GeomNode albo None,
+    gdy któraś część nie jest z trójkątów (wtedy shared_model użyje combine() Ursiny).
+
+    0.0.6.27: zamiast combine() Ursiny (Python liczy każdy wierzchołek – ok. 0,2–0,6 s na broń albo misia, czyli
+    zacięcie gry, gdy wchodzi nowy gracz) robi to Panda3D w C++: każda część jest przenoszona do wspólnego układu
+    (transformVertices), dostaje swój kolor w wierzchołkach (setColor), a potem bajty wierzchołków i trójkątów są
+    po prostu doklejane. (flattenStrong() Pandy nie wystarcza: nie skleja brył większych niż pozwala sterownik
+    karty – np. 3000 wierzchołków – a kula Ursiny ma 2880.)"""
+    from panda3d.core import (Geom, GeomEnums, GeomNode, GeomTriangles, GeomVertexArrayFormat, GeomVertexData,
+                              GeomVertexFormat, LMatrix3, LMatrix4, NodePath)
+    fmt = GeomVertexFormat()                 # każda kolumna w osobnej tablicy (normalne liczone osobno, niżej)
+    fmt.addArray(GeomVertexArrayFormat("vertex", 3, GeomEnums.NT_float32, GeomEnums.C_point))
+    fmt.addArray(GeomVertexArrayFormat("normal", 3, GeomEnums.NT_float32, GeomEnums.C_normal))
+    fmt.addArray(GeomVertexArrayFormat("color", 4, GeomEnums.NT_uint8, GeomEnums.C_color))
+    fmt.addArray(GeomVertexArrayFormat("texcoord", 2, GeomEnums.NT_float32, GeomEnums.C_texcoord))
+    fmt = GeomVertexFormat.registerFormat(fmt)
+    arrays, tris, total = [[], [], [], []], [], 0
+    stack = list(holder.children)
+    while stack:
+        e = stack.pop()
+        stack.extend(e.children)
+        model = getattr(e, "model", None)
+        if model is None or not e.enabled:
+            continue
+        col = e.color
+        nodes = model.findAllMatches("**/+GeomNode")
+        if model.node().isGeomNode():
+            nodes = [model] + list(nodes)
+        for np in nodes:
+            mat = np.getMat(holder)
+            gnode = np.node()
+            for k in range(gnode.getNumGeoms()):
+                geom = gnode.getGeom(k)
+                if geom.getPrimitiveType() != GeomEnums.PT_polygons:
+                    return None
+                vdata = geom.getVertexData().convertTo(fmt)
+                vdata = GeomVertexData(vdata.setColor(col))
+                vdata.transformVertices(mat)
+                # Normalne jak w osobnej części: KOLOR_SHADER mnożył je przez macierz części (ze skalą), a Panda
+                # przelicza je „poprawnie” (odwrotność transpozycji) – tu odwracamy to, żeby cieniowanie było
+                # identyczne jak przed złączeniem.
+                m3 = LMatrix3(mat.getUpper3())
+                m3.invertInPlace()
+                m3.transposeInPlace()
+                normals = GeomVertexData(geom.getVertexData().convertTo(fmt))
+                normals.transformVertices(LMatrix4(m3))
+                for a in (0, 2, 3):
+                    arrays[a].append(vdata.getArray(a).getHandle().getData())
+                arrays[1].append(normals.getArray(1).getHandle().getData())
+                for n in range(geom.getNumPrimitives()):
+                    prim = geom.getPrimitive(n).decompose().makeCopy()
+                    prim.makeIndexed()
+                    prim.setIndexType(GeomEnums.NT_uint32)
+                    prim.offsetVertices(total)
+                    tris.append(prim.getVertices().getHandle().getData())
+                    if getattr(e, "double_sided", False):     # 0.0.6.31: np. krążek w wylocie bazii – widać z obu stron
+                        back = prim.reverse().makeCopy()
+                        back.setIndexType(GeomEnums.NT_uint32)
+                        tris.append(back.getVertices().getHandle().getData())
+                total += vdata.getNumRows()
+    vdata = GeomVertexData("miski-model", fmt, Geom.UHStatic)
+    vdata.setNumRows(total)
+    for a, parts in enumerate(arrays):
+        vdata.modifyArray(a).modifyHandle().setData(b"".join(parts))
+    prim = GeomTriangles(Geom.UHStatic)
+    prim.setIndexType(GeomEnums.NT_uint32)
+    index = b"".join(tris)
+    array = prim.modifyVertices()
+    array.setNumRows(len(index) // 4)
+    array.modifyHandle().setData(index)
+    geom = Geom(vdata)
+    geom.addPrimitive(prim)
+    node = GeomNode("miski-model")
+    node.addGeom(geom)
+    return NodePath(node)
+
+
+def shared_model(key, build, parent, shader, **kw):
+    """Model z wielu części (np. broń: ok. 40 brył, część misia) jako JEDNA bryła (0.0.6.26): karta rysuje ją jednym
+    poleceniem, a nie każdą część osobno. Przy pierwszym użyciu klucza build(holder) buduje model z części, a merge_parts
+    skleja je w jedną siatkę (kolory części trafiają do kolorów wierzchołków – KOLOR_SHADER je uwzględnia).
+    Kolejne kopie tylko dzielą tę siatkę, więc są tanie (ważne przy broni po zabitym misiu i nowych misiach).
+    Zwraca nową encję (dziecko parent, z kw: położenie, skala...) – model można przesuwać, obracać i chować tylko w całości."""
+    from panda3d.core import NodePath
+    proto = _SHARED_MODELS.get(key)
+    if proto is None:
+        holder = Entity(add_to_scene_entities=False)
+        build(holder)
+        proto = merge_parts(holder)
+        if proto is None:                      # część nie z trójkątów: wolniejsze, ale pewne combine() Ursiny
+            holder.combine(include_normals=True)
+            proto = NodePath("miski-model")
+            holder.model.copyTo(proto)
+        destroy_tree(holder)
+        _SHARED_MODELS[key] = proto
+    entity = Entity(parent=parent, shader=shader, **kw)
+    proto.copyTo(entity)
+    return entity
+
+
+# Nazwy, których używa pętla klatki Ursiny 8.3 (Ursina._update). Inna wersja Ursiny = inna pętla:
+# wtedy zostawiamy oryginał (gra działa jak dawniej, tylko wolniej).
+_URSINA_83_UPDATE_NAMES = frozenset((
+    "Task", "__main__", "_audio_manager", "_entities_marked_for_removal", "application", "calculate_dt", "callable",
+    "clear", "cont", "continuous_input", "dt", "dt_unscaled", "enabled", "entities", "getDt", "globalClock",
+    "has_disabled_ancestor", "hasattr", "ignore", "ignore_paused", "items", "mouse", "paused", "scene", "scripts",
+    "sequences", "set_shader_input", "shader", "time", "time_scale", "update"))
+FULL_RECHECK = 1.0          # co tyle sekund pętla sprawdza od nowa wszystkie encje (gdyby któraś dostała update później)
+
+
+def _needs_frame(e):
+    """Czy Ursina musi co klatkę coś zrobić z tą encją (update, skrypty, zmienne shadera)?"""
+    if callable(getattr(e, "update", None)) or getattr(e, "scripts", None):
+        return True
+    sh = getattr(e, "shader", None)
+    return bool(sh is not None and getattr(sh, "continuous_input", None))
+
+
+def install_fast_update(app):
+    """Szybsza pętla klatki Ursiny (to samo co Ursina._update w wersji 8.3, ale bez przeglądania wszystkich encji).
+
+    Ursina w każdej klatce przechodzi po WSZYSTKICH encjach (ok. 2800: kawałki ścian, misie z łapami, bronie,
+    kulki) i dla każdej sprawdza wszystkich jej rodziców – a coś do zrobienia ma tylko kilkanaście z nich
+    (gra, menu, napisy). Tu pamiętamy tylko te kilkanaście. Zwraca True, gdy pętla została podmieniona."""
+    orig = getattr(type(app), "_update", None)
+    task = getattr(app, "_update_task", None)
+    code = getattr(orig, "__code__", None)
+    if code is None or task is None or set(code.co_names) != _URSINA_83_UPDATE_NAMES:
+        return False
+    g = orig.__globals__
+    try:
+        utime, mouse, application, scene = g["time"], g["mouse"], g["application"], g["scene"]
+        audio, main_module = g["_audio_manager"], g["__main__"]
+        Task = g["Task"]
+        import builtins
+        clock = g.get("globalClock") or builtins.globalClock
+    except (KeyError, AttributeError):
+        return False
+    state = {"list": None, "n": 0, "active": [], "recheck": 0.0}
+
+    def rebuild(ents):
+        for e in ents:
+            if _needs_frame(e):
+                yield e
+
+    def fast_update(task=None):
+        if application.calculate_dt:
+            utime.dt_unscaled = clock.getDt()
+            utime.dt = utime.dt_unscaled * application.time_scale
+        mouse.update()
+        if hasattr(main_module, "update") and main_module.update and not application.paused:
+            main_module.update()
+        for seq in application.sequences:
+            seq.update()
+        marked = scene._entities_marked_for_removal
+        if marked:
+            gone = {id(e) for e in marked}       # Ursina szuka tu każdej encji w liście (powoli) – my po numerze
+            scene.entities = [e for e in scene.entities if id(e) not in gone]
+            marked.clear()
+            if state["list"] is not None:
+                state["active"] = [e for e in state["active"] if id(e) not in gone]
+                state["list"], state["n"] = scene.entities, len(scene.entities)
+        ents = scene.entities
+        now = _perf_counter()
+        if ents is not state["list"] or len(ents) < state["n"] or now >= state["recheck"]:
+            state["active"] = list(rebuild(ents))  # lista podmieniona albo co FULL_RECHECK s – od nowa
+            state["recheck"] = now + FULL_RECHECK
+        elif len(ents) > state["n"]:
+            state["active"].extend(rebuild(ents[state["n"]:]))   # nowe encje są na końcu listy
+        state["list"], state["n"] = ents, len(ents)
+
+        for e in list(state["active"]):
+            if marked and e in marked:
+                continue
+            if not e.enabled or e.ignore:
+                continue
+            if application.paused and e.ignore_paused is False:
+                continue
+            if e.has_disabled_ancestor():
+                continue
+            if hasattr(e, "update") and callable(e.update):
+                e.update()
+            if not e:
+                continue
+            if hasattr(e, "scripts"):
+                for script in e.scripts:
+                    if script.enabled and hasattr(script, "update") and callable(script.update):
+                        script.update()
+            if not e:
+                continue
+            if e.shader and hasattr(e.shader, "continuous_input"):
+                for key, value in e.shader.continuous_input.items():
+                    e.set_shader_input(key, value())
+        audio.update()
+        return Task.cont
+
+    app.taskMgr.remove(task)
+    app._update_task = app.taskMgr.add(fast_update, "update")
+    return True
 
 KOLOR_SHADER = Shader(name="miski_kolor_shader", language=Shader.GLSL, vertex="""
 #version 140
@@ -24,12 +244,15 @@ uniform mat4 p3d_ModelMatrix;
 in vec4 p3d_Vertex;
 in vec2 p3d_MultiTexCoord0;
 in vec3 p3d_Normal;
+in vec4 p3d_Color;
 out vec2 texcoord;
 out vec3 world_normal;
+out vec4 vertex_color;
 
 void main() {
     gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
     texcoord = p3d_MultiTexCoord0;
+    vertex_color = p3d_Color;
     world_normal = normalize(mat3(p3d_ModelMatrix) * p3d_Normal);
 }
 """, fragment="""
@@ -38,11 +261,13 @@ uniform sampler2D p3d_Texture0;
 uniform vec4 p3d_ColorScale;
 in vec2 texcoord;
 in vec3 world_normal;
+in vec4 vertex_color;
 out vec4 fragColor;
 
 void main() {
     float shade = clamp(0.82 + 0.28 * world_normal.y, 0.6, 1.0);
-    vec4 c = texture(p3d_Texture0, texcoord) * p3d_ColorScale;
+    // kolor wierzchołka: zwykle biały; w złączonych modelach (shared_model) to kolor dawnej części
+    vec4 c = texture(p3d_Texture0, texcoord) * p3d_ColorScale * vertex_color;
     fragColor = vec4(c.rgb * shade, c.a);
 }
 """, geometry="")
@@ -173,10 +398,56 @@ def _shade(rgb, k):
     return color.rgb32(*(max(0, min(255, int(c * k))) for c in rgb))
 
 
+POOL_BALLS = 200            # 0.0.6.28: ile gotowych kulek / kawałków trzymamy w zapasie (reszta jest kasowana)
+POOL_PIECES = MAX_PIECES
+
+
+class _Pool:
+    """Zapas gotowych encji (0.0.6.28). Zamiast tworzyć encję dla każdej kulki i kawałka i kasować ją po chwili
+    (polewaczka: 30 kulek/s na misia, każda rozpada się na kawałki), bierzemy schowaną encję z zapasu, a po użyciu
+    chowamy ją z powrotem (stash – Panda w ogóle jej wtedy nie przegląda). Tak samo działają pszczółki."""
+
+    def __init__(self, make, limit):
+        self.make = make            # make() -> nowa encja (schowana)
+        self.limit = limit
+        self.free = []
+
+    def take(self):
+        if self.free:
+            e = self.free.pop()
+            e.unstash()
+            return e
+        return self.make()
+
+    def give(self, e):
+        if len(self.free) < self.limit:
+            e.stash()
+            self.free.append(e)
+        else:
+            destroy_tree(e)
+
+    def destroy(self):
+        for e in self.free:
+            destroy_tree(e)
+        self.free.clear()
+
+
+def _make_ball():
+    e = Entity(model="sphere", shader=KOLOR_SHADER, add_to_scene_entities=False)
+    # jasny "połysk", żeby kulka wyglądała na okrągłą także bez cieniowania
+    e.shine = Entity(parent=e, model="sphere", scale=0.45, position=(-0.2, 0.22, -0.2), shader=KOLOR_SHADER,
+                     add_to_scene_entities=False)
+    return e
+
+
+def _make_piece(shape):
+    return lambda: Entity(model=shape, shader=KOLOR_SHADER, add_to_scene_entities=False)
+
+
 class _Ball:
     __slots__ = ("entity", "start", "direction", "length", "travelled", "rgb", "burst", "tag", "size", "pieces", "speed")
 
-    def __init__(self, start, end, rgb, burst, tag=None, size=BALL_SIZE, pieces=PIECES, speed=BALL_SPEED):
+    def __init__(self, entity, start, end, rgb, burst, tag=None, size=BALL_SIZE, pieces=PIECES, speed=BALL_SPEED):
         self.size, self.pieces, self.speed = size, pieces, speed
         self.tag = tag
         self.start = start
@@ -186,21 +457,23 @@ class _Ball:
         self.travelled = 0.0
         self.rgb = rgb
         self.burst = burst
-        self.entity = Entity(model="sphere", color=color.rgb32(*rgb), scale=size,
-                             position=start, shader=KOLOR_SHADER)
-        # jasny "połysk", żeby kulka wyglądała na okrągłą także bez cieniowania
-        Entity(parent=self.entity, model="sphere", color=_shade(rgb, 1.3), scale=0.45,
-               position=(-0.2, 0.22, -0.2), shader=KOLOR_SHADER)
+        self.entity = entity
+        entity.color = color.rgb32(*rgb)
+        entity.shine.color = _shade(rgb, 1.3)
+        entity.setScale(size)
+        entity.setPos(start)
 
 
 class _Piece:
-    __slots__ = ("entity", "velocity", "age", "spin", "size")
+    __slots__ = ("entity", "velocity", "age", "spin", "size", "pool")
 
-    def __init__(self, position, velocity, rgb, size):
-        shape = random.choice(("cube", "sphere", "cube"))
-        self.entity = Entity(model=shape, color=_shade(rgb, random.uniform(0.85, 1.12)),
-                             scale=size, position=position, shader=KOLOR_SHADER,
-                             rotation=(random.uniform(0, 360), random.uniform(0, 360), 0))
+    def __init__(self, pool, position, velocity, rgb, size):
+        self.pool = pool
+        self.entity = e = pool.take()
+        e.color = _shade(rgb, random.uniform(0.85, 1.12))
+        e.setScale(size)
+        e.setPos(position)
+        e.setHpr(random.uniform(0, 360), random.uniform(0, 360), 0)
         self.velocity = velocity
         self.age = 0.0
         self.spin = Vec3(random.uniform(-720, 720), random.uniform(-720, 720), random.uniform(-720, 720))
@@ -217,12 +490,18 @@ class ShotEffects:
         self.on_burst = on_burst
         # floor_height(x_mapy, y_mapy, wysokość) -> podłoga pod tym punktem; kawałki odbijają się od niej
         self.floor_height = floor_height
+        # 0.0.6.28: zapasy encji (kawałki: dwa sześciany na jedną kulkę, jak dawniej random.choice)
+        self.ball_pool = _Pool(_make_ball, POOL_BALLS)
+        self.piece_pools = [_Pool(_make_piece("cube"), POOL_PIECES), _Pool(_make_piece("sphere"), POOL_PIECES // 2)]
+
+    def _piece_pool(self):
+        return self.piece_pools[1] if random.random() < 1 / 3 else self.piece_pools[0]
 
     def shoot(self, start, end, burst=True, rgb=None, tag=None, size=BALL_SIZE, pieces=PIECES, speed=BALL_SPEED):
         """Nowa kulka od start do end (Vec3 w świecie Ursiny). burst – czy na końcu się rozpada,
         tag – dowolna informacja przekazywana do on_burst; size – średnica kulki, pieces – na ile kawałków się rozpada,
         speed – prędkość (kula bazi leci wolno). Zwraca kulkę (do remove)."""
-        ball = _Ball(Vec3(start), Vec3(end), rgb or vivid_color(), burst, tag, size, pieces, speed)
+        ball = _Ball(self.ball_pool.take(), Vec3(start), Vec3(end), rgb or vivid_color(), burst, tag, size, pieces, speed)
         self.balls.append(ball)
         return ball
 
@@ -231,8 +510,8 @@ class ShotEffects:
         Zwraca jej obecną pozycję albo None, gdy już jej nie ma."""
         if ball not in self.balls:
             return None
-        pos = Vec3(ball.entity.position)
-        destroy(ball.entity)
+        pos = Vec3(ball.entity.getPos())
+        self.ball_pool.give(ball.entity)
         self.balls.remove(ball)
         return pos
 
@@ -244,7 +523,8 @@ class ShotEffects:
             velocity = direction * random.uniform(2.5, 6.0)
             k = random.uniform(0.75, 1.25)
             piece_rgb = tuple(max(0, min(255, int(c * k))) for c in rgb)   # 0.0.6.14: kawałki w kolorze kuli bazi
-            self.pieces.append(_Piece(Vec3(position), velocity, piece_rgb, size * random.uniform(0.35, 0.7)))
+            self.pieces.append(_Piece(self._piece_pool(), Vec3(position), velocity, piece_rgb,
+                                      size * random.uniform(0.35, 0.7)))
 
     def explode(self, position, rgb, back, count=PIECES, ball_size=BALL_SIZE):
         """Rozpad kulki: kawałki lecą głównie w stronę, z której przyleciała (odbicie)."""
@@ -253,42 +533,52 @@ class ShotEffects:
             spread = Vec3(random.uniform(-1, 1), random.uniform(-0.3, 1.2), random.uniform(-1, 1))
             velocity = (back * random.uniform(1.0, 3.0) + spread * random.uniform(1.5, 3.5))
             size = ball_size * random.uniform(0.35, 0.6)
-            self.pieces.append(_Piece(position + back * 0.05, velocity, rgb, size))
+            self.pieces.append(_Piece(self._piece_pool(), position + back * 0.05, velocity, rgb, size))
 
     def update(self, dt):
-        for ball in list(self.balls):
-            ball.travelled += ball.speed * dt
-            if ball.travelled >= ball.length:
-                end = ball.start + ball.direction * ball.length
-                if ball.burst:
-                    self.explode(end, ball.rgb, -ball.direction, ball.pieces, ball.size)
-                    if self.on_burst:
-                        self.on_burst(end, ball.tag)
-                destroy(ball.entity)
-                self.balls.remove(ball)
-            else:
-                ball.entity.position = ball.start + ball.direction * ball.travelled
-        for piece in list(self.pieces):
-            piece.age += dt
-            if piece.age >= PIECE_LIFE:
-                destroy(piece.entity)
-                self.pieces.remove(piece)
-                continue
-            piece.velocity.y -= PIECE_GRAVITY * dt
-            pos = piece.entity.position + piece.velocity * dt
-            if self.floor_height is not None:
-                floor = self.floor_height(pos.x, pos.z, pos.y) + piece.size * 0.5
-                if pos.y < floor and piece.velocity.y < 0:
-                    pos.y = floor
-                    piece.velocity = Vec3(piece.velocity.x * 0.6, -piece.velocity.y * 0.35, piece.velocity.z * 0.6)
-            piece.entity.position = pos
-            piece.entity.rotation += piece.spin * dt
-            left = 1.0 - piece.age / PIECE_LIFE
-            piece.entity.scale = piece.size * (0.3 + 0.7 * math.sqrt(left))
+        if self.balls:
+            alive = []
+            for ball in self.balls:
+                ball.travelled += ball.speed * dt
+                if ball.travelled >= ball.length:
+                    end = ball.start + ball.direction * ball.length
+                    if ball.burst:
+                        self.explode(end, ball.rgb, -ball.direction, ball.pieces, ball.size)
+                        if self.on_burst:
+                            self.on_burst(end, ball.tag)
+                    self.ball_pool.give(ball.entity)
+                else:
+                    ball.entity.setPos(ball.start + ball.direction * ball.travelled)
+                    alive.append(ball)
+            self.balls[:] = alive           # ta sama lista (remove() i clear() działają na niej)
+        if self.pieces:
+            alive = []
+            floor_height = self.floor_height
+            for piece in self.pieces:
+                piece.age += dt
+                e = piece.entity
+                if piece.age >= PIECE_LIFE:
+                    piece.pool.give(e)
+                    continue
+                alive.append(piece)
+                piece.velocity.y -= PIECE_GRAVITY * dt
+                pos = e.getPos() + piece.velocity * dt
+                if floor_height is not None:
+                    floor = floor_height(pos.x, pos.z, pos.y) + piece.size * 0.5
+                    if pos.y < floor and piece.velocity.y < 0:
+                        pos.y = floor
+                        piece.velocity = Vec3(piece.velocity.x * 0.6, -piece.velocity.y * 0.35, piece.velocity.z * 0.6)
+                e.setPos(pos)
+                e.setHpr(e.getHpr() + piece.spin * dt)
+                left = 1.0 - piece.age / PIECE_LIFE
+                e.setScale(piece.size * (0.3 + 0.7 * math.sqrt(left)))
+            self.pieces[:] = alive
 
     def clear(self):
-        for item in self.balls + self.pieces:
-            destroy(item.entity)
+        for ball in self.balls:
+            self.ball_pool.give(ball.entity)
+        for piece in self.pieces:
+            piece.pool.give(piece.entity)
         self.balls.clear()
         self.pieces.clear()
 
@@ -421,7 +711,7 @@ class Bees:
     def destroy(self):
         """Usuwa wszystkie pszczółki (np. gdy serwer zmienia mapę)."""
         for bee in self.active + self.pool:
-            destroy(bee.entity)
+            destroy_tree(bee.entity)
         self.active, self.pool, self.homes = [], [], []
 
     def update(self, dt, listener):

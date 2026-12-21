@@ -34,6 +34,7 @@ import server
 
 WINDOW_TITLE = "Miśki LL – serwer"   # początek tytułu okna (po nim szuka go druga kopia)
 RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowymi ustawieniami
+AUTO_RESTARTS, AUTO_RESTART_WINDOW = 3, 300   # 0.1.0.0: tyle samoczynnych restartów po awarii w tylu sekundach
 HONEY, HONEY_HOVER = "#e0a020", "#c08410"
 MODES = {"Flagi (CTF)": MODE_CTF, "Każdy na każdego": MODE_DM}
 
@@ -47,6 +48,7 @@ class ServerWindow(ctk.CTk):
         self.lock = threading.Lock()
         self.game = None                       # działający GameServer
         self.stop = None
+        self.auto_restarts = []                 # 0.1.0.0: chwile samoczynnych restartów po awarii wątku serwera
         self.thread = None
         self.countdown = 0
         self.pending = None                    # (cfg, mapa) czekające na restart
@@ -110,16 +112,20 @@ class ServerWindow(ctk.CTk):
                                    command=lambda _v: self.update_labels())
         self.level.grid(row=10, column=0, columnspan=2, sticky="ew", padx=14)
 
+        # 0.0.6.37: przedrostek „Bot-” przed imionami botów (włączony – „Bot-Gumiś”, wyłączony – „Gumiś”)
+        self.prefix = ctk.CTkCheckBox(box, text="Przedrostek „Bot-” przed imionami botów")
+        self.prefix.grid(row=11, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 0))
+
         ctk.CTkLabel(box, text="Ludzie zajmują miejsca botów. Zmiany zaczną\ndziałać po kliknięciu [Restart].",
-                     justify="left", text_color="gray70").grid(row=11, column=0, columnspan=2, sticky="w",
+                     justify="left", text_color="gray70").grid(row=12, column=0, columnspan=2, sticky="w",
                                                                padx=14, pady=(14, 6))
         self.restart_btn = ctk.CTkButton(box, text="Restart", height=40, fg_color=HONEY, hover_color=HONEY_HOVER,
                                          text_color="#2a1a05", text_color_disabled="#6b4a10",
                                          font=ctk.CTkFont(size=16, weight="bold"),
                                          command=self.on_restart)
-        self.restart_btn.grid(row=12, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
+        self.restart_btn.grid(row=13, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
         self.note = ctk.CTkLabel(box, text="", wraplength=290, justify="left")
-        self.note.grid(row=13, column=0, columnspan=2, sticky="w", padx=14)
+        self.note.grid(row=14, column=0, columnspan=2, sticky="w", padx=14)
         self.show_cfg(self.cfg)
 
     def build_status(self):
@@ -180,6 +186,7 @@ class ServerWindow(ctk.CTk):
         self.mode_changed()
         self.bots.set(cfg["boty"])
         self.level.set(cfg["poziom"])
+        (self.prefix.select if cfg.get("przedrostek", True) else self.prefix.deselect)()
         self.update_labels()
 
     def mode_changed(self):
@@ -207,7 +214,7 @@ class ServerWindow(ctk.CTk):
         self.limits[self.limit_mode] = int(self.limit.get())
         return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
                 "tryb": MODES[self.mode_btn.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
-                "boty": int(self.bots.get()), "poziom": int(self.level.get())}
+                "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get())}
 
     def say(self, text, error=False):
         self.note.configure(text=text, text_color="#ff7b6b" if error else ("gray10", "gray90"))
@@ -233,7 +240,8 @@ class ServerWindow(ctk.CTk):
             game = server.GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
                                      idle_timeout=getattr(self.args, "bezczynnosc", server.IDLE_TIMEOUT),
-                                     frag_limit=cfg.get("fragi", server.FRAG_LIMIT))
+                                     frag_limit=cfg.get("fragi", server.FRAG_LIMIT),
+                                     bot_prefix=cfg.get("przedrostek", True))
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -359,8 +367,35 @@ class ServerWindow(ctk.CTk):
             self.row_players = row_players
             self.set_hover(self.hover_line, force=True)
         self.update_ban_button()
+        self.watch_server()
         self.show_status()
         self.after(500, self.refresh)
+
+    def watch_server(self):
+        """0.1.0.0 (problem 27): wątek serwera zakończył się sam (nie przez [Restart] ani zamknięcie okna)?
+        Dawniej okno dalej pisało „Działa”, a gracze tracili połączenie. Teraz okno to mówi i uruchamia
+        serwer od nowa na tej samej mapie (najwyżej AUTO_RESTARTS razy w AUTO_RESTART_WINDOW s)."""
+        if self.game is None or self.countdown or self.stop is None or self.stop.is_set() or self.thread.is_alive():
+            return
+        game = self.game
+        now = time.monotonic()
+        self.auto_restarts = [t for t in self.auto_restarts if now - t < AUTO_RESTART_WINDOW] + [now]
+        self.write_log("Serwer zatrzymał się z błędem (szczegóły w pliku serwer.log).")
+        if len(self.auto_restarts) > AUTO_RESTARTS:
+            self.shutdown(notify=False)
+            self.status.configure(text="Serwer nie działa")
+            self.say("Serwer kilka razy zatrzymał się z błędem. Szczegóły są w pliku serwer.log "
+                     "(%APPDATA%\\MiskiLL). Kliknij [Restart], aby spróbować jeszcze raz.", error=True)
+            return
+        cfg = dict(self.cfg, tryb=game.mode)
+        game_map = game.map
+        self.shutdown(notify=True)                  # gracze dostają „restart” i łączą się sami
+        time.sleep(0.2)
+        self.write_log("— serwer uruchamia się ponownie —")
+        self.launch(cfg, game_map)
+        if self.game is not None:
+            self.say("Serwer zatrzymał się z błędem i uruchomił się ponownie sam. Gracze połączą się sami.",
+                     error=True)
 
     # --- blokowanie nicków -------------------------------------------------
     def line_at(self, event):

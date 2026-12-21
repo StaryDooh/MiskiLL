@@ -1,4 +1,4 @@
-"""Generator tekstur Miśki LL (Pillow, które i tak instaluje się z Ursiną).
+"""Generator tekstur Miśki LL (Pillow, które i tak instaluje się z Ursiną; wpisane w requirements-narzedzia.txt).
 
 Uruchom:  python tekstury.py   – zapisuje tekstury do folderu "tekstury".
 Tekstury są rysowane od zera w kodzie, więc są częścią gry (ta sama licencja).

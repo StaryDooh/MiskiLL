@@ -1,0 +1,4 @@
+# Narzędzia autora (nie są potrzebne do grania ani do serwera):
+# pyinstaller – Buduj_Instalator.bat (pliki .exe); pillow – tekstury.py (generator tekstur, instaluje się też z Ursiną).
+pyinstaller>=6.10,<7
+pillow>=10

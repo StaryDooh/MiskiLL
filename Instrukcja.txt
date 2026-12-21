@@ -66,6 +66,8 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    cyfry ani podobne litery z innych alfabetów.
    Dwa misie nie mogą mieć tej samej nazwy - drugi dostanie numer
    (np. "Miś 2"). Nazwy "Bot-..." mają tylko boty.
+   Pole "Przedrostek Bot-" w oknie serwera: gdy jest odznaczone, boty
+   nazywają się bez "Bot-" (np. "Gumiś" zamiast "Bot-Gumiś").
    Przycisk "Zablokowane nicki" pokazuje listę - tam możesz
    nick ODBLOKOWAĆ albo dopisać nowy ręcznie.
    Lista zostaje zapamiętana na następny raz.
@@ -102,6 +104,8 @@ Grać można też na tym samym komputerze, na którym działa serwer.
 UWAGA: miś, który stoi bez ruchu przez 30 sekund (nie chodzi,
 nie obraca się i nie strzela), wylatuje z gry. To nie kara!
 Wystarczy kliknąć w okno gry i grasz dalej.
+Gdy masz otwarte menu (klawisz Esc), serwer czeka 2 minuty.
+Kto nie wpisze nazwy, gra jako "Wstydliwy_1", "Wstydliwy_2"...
 
 
 ---------------------------------------------------------------------
@@ -325,6 +329,9 @@ WŁASNE MAPY
    (Menu Start -> Miśki LL -> "Moje mapy").
 4. W oknie serwera wybierz swoją mapę z listy i kliknij [Restart].
    Twoje mapy mają na liście dopisek "(moja)".
+Gdy zamkniesz edytor bez zapisu, przeglądarka zapyta, czy na pewno.
+A gdy mimo to go zamkniesz - przy następnym otwarciu edytor zapyta,
+czy przywrócić niezapisaną mapę.
 Mapa jest potrzebna TYLKO na komputerze z serwerem - gracze dostaną
 ją automatycznie. Gra pobiera mapę tylko za pierwszym razem (na dole
 ekranu widać wtedy zielony pasek "Trwa pobieranie nowej mapy..."),

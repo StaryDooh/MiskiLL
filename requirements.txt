@@ -1,2 +1,7 @@
-ursina>=8.3
-customtkinter>=5.2
+# Biblioteki gry i serwera (0.0.6.36: z górną granicą – nowszą wersję dopuszczać świadomie, po sprawdzeniu).
+# ursina: efekty.install_fast_update (szybsza pętla klatki) zna tylko Ursinę 8.3 – z inną gra działa wolniej.
+ursina>=8.3,<8.4
+# panda3d: efekty.merge_parts korzysta z funkcji Pandy 1.10 (Ursina 8.3 wymaga >=1.10.15).
+panda3d>=1.10.15,<1.11
+# customtkinter: okno serwera. 6.0 uruchamia się poprawnie, ale okienek (blokowanie nicków / IP) nie sprawdzono.
+customtkinter>=5.2,<6

@@ -18,9 +18,6 @@ from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, PROTOCOL_VERSION, cl
 
 BEACON_TYPE = "miski-ll"
 SERVER_GONE = 4.0           # serwer bez beacona dłużej niż tyle sekund znika z listy
-# Serwery sprzed 0.0.3.4 nie podają wersji protokołu – znamy ją z numeru wersji gry.
-KNOWN_PROTOCOLS = {"0.0.3.1": 7, "0.0.3.2": 7, "0.0.3.3": 7, "0.0.3.4": 7, "0.0.3.5": 7, "0.0.3.6": 7, "0.0.3.7": 7, "0.0.3.8": 7, "0.0.3.0": 6,
-                   "0.0.2.6": 5, "0.0.2.7": 5}
 MODE_LABELS = {"ctf": "flagi", "dm": "każdy na każdego"}
 
 
@@ -168,7 +165,7 @@ def parse_beacon(msg, addr, now):
     version = clean_text(msg.get("v") or "", 16) or "?"
     pv = msg.get("pv")
     if isinstance(pv, bool) or not isinstance(pv, int):
-        pv = KNOWN_PROTOCOLS.get(version)      # starszy serwer: wersja protokołu z numeru gry
+        pv = None                              # serwer sprzed 0.0.3.4 (nie podaje protokołu) – i tak nie zagramy
     players = msg.get("n", 0)
     if isinstance(players, bool) or not isinstance(players, int):
         players = 0
@@ -177,7 +174,7 @@ def parse_beacon(msg, addr, now):
         "ip": addr[0], "port": port,
         "host": clean_text(msg.get("h") or "", 32),
         "map": clean_text(msg.get("map") or "", 40) or "?",
-        "mode": str(msg.get("m") or "")[:8],
+        "mode": clean_text(msg.get("m") or "", 8),   # 0.0.6.38: bez < > (znaczniki Ursiny w menu Esc)
         "players": max(0, min(players, 999)),
         "version": version, "pv": pv,
         "ok": pv == PROTOCOL_VERSION,          # czy da się z nim grać

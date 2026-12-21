@@ -16,7 +16,7 @@ import socket
 import threading
 import time
 
-from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, GameMap, MapDownload, clock, decode, encode
+from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, GameMap, player_from_list, MapDownload, clock, decode, encode
 
 BOT_NAMES = ["Bot-Gumiś", "Bot-Kudłacz", "Bot-Pluszak", "Bot-Mruczek", "Bot-Łapa", "Bot-Futrzak",
              "Bot-Miodek", "Bot-Pazur"]
@@ -33,11 +33,18 @@ class Bot:
         self.my_id, self.spawn_id, self.alive, self.team = None, -1, False, 0
         self.x = self.y = self.a = self.z = 0.0
         self.shot_seq, self.next_shot, self.wander_until = 0, 0.0, 0.0
+        self.input_seq = 0
         self.players, self.flags, self.mode = [], [], ""
         self.path, self.path_goal, self.next_plan = [], None, 0.0
         self.map = None            # GameMap serwera (pobrana w kawałkach przed wejściem do gry)
         self.map_sha = ""
         self.download = None
+
+    def send(self, data, addr):
+        try:
+            self.sock.sendto(data, addr)
+        except OSError:          # 0.1.0.0: chwilowy błąd sieci nie kończy bota
+            pass
 
     def receive(self):
         try:
@@ -57,7 +64,7 @@ class Bot:
                             self.map = GameMap.from_dict(json.loads(raw.decode("utf-8")))
                             self.map_sha, self.download = self.download.sha, None
                 elif msg.get("t") == "state":
-                    self.players = msg.get("p", [])
+                    self.players = [player_from_list(pl) for pl in msg.get("p", [])]
                     self.flags = msg.get("fl", [])
                     self.mode = msg.get("m", "")
                     for pl in self.players:
@@ -67,7 +74,7 @@ class Bot:
                                 self.spawn_id, self.x, self.y, self.a = pl["sp"], pl["x"], pl["y"], pl["a"]
                                 self.z = pl.get("z", 0.0)
                                 self.path = []
-        except (socket.timeout, BlockingIOError, ConnectionResetError):
+        except OSError:          # brak danych, „port nieosiągalny” i inne błędy sieci (0.1.0.0)
             pass
 
     def is_enemy(self, pl):
@@ -136,9 +143,9 @@ class Bot:
             if self.download is not None:
                 request = self.download.request(now)
                 if request:
-                    self.sock.sendto(encode(request), self.srv)
+                    self.send(encode(request), self.srv)
             elif self.my_id is None:
-                self.sock.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
+                self.send(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
                                          "map": self.map_sha, "sid": self.session}), self.srv)
             self.receive()
             if self.my_id is None:
@@ -146,11 +153,12 @@ class Bot:
                 continue
             if self.alive:
                 self.step(dt, now)
-            self.sock.sendto(encode({"t": "input", "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
+            self.input_seq += 1
+            self.send(encode({"t": "input", "q": self.input_seq, "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                                      "a": round(self.a, 3), "p": 0.0, "sp": self.spawn_id,
                                      "shot": self.shot_seq}), self.srv)
             time.sleep(1 / 30)
-        self.sock.sendto(encode({"t": "bye"}), self.srv)
+        self.send(encode({"t": "bye"}), self.srv)
 
 
 def main():

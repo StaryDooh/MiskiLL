@@ -1,7 +1,5 @@
 # Miśki LL – wersja 0.0.5.0
 
-Autor: Krzysztof Markowski. Gra nazywała się wcześniej „Miśkillerzy”.
-
 Zręcznościowa gra FPS dla dzieci w sieci lokalnej (LAN), w której rywalizują ze sobą misie:
 drużyna misiów brunatnych kontra drużyna misiów polarnych. Historia zmian: [CHANGELOG.md](CHANGELOG.md).
 Klient w prawdziwym 3D (Ursina / Panda3D), serwer w czystym Pythonie (UDP).
@@ -35,11 +33,15 @@ Odinstalowanie: „Odinstaluj Miśki LL” w menu Start albo w Ustawieniach Wind
    Skrypt sam znajdzie kompilator (typowe foldery, rejestr Windows, PATH); można też podać go ręcznie:
    `set ISCC=C:\ścieżka\ISCC.exe` przed uruchomieniem skryptu.
 2. Kliknij dwukrotnie **`Buduj_Instalator.bat`** (jeden skrypt do wszystkiego). Użyje zainstalowanego
-   Pythona z Ursiną, doinstaluje tylko brakujące biblioteki (np. PyInstaller), zbuduje pliki .exe
+   Pythona z Ursiną, sprawdzi wersje bibliotek (`sprawdz_biblioteki.py` – według `requirements.txt`
+   i `requirements-narzedzia.txt`), a pip uruchomi tylko wtedy, gdy czegoś brakuje albo wersja jest spoza zakresu.
+   Potem zbuduje pliki .exe
    w trybie katalogu, a potem instalator z `MiskiLL.iss`. Wynik: `MiskiLL-Instalator-<wersja>.exe` w głównym folderze projektu.
    Opcja `Buduj_Instalator.bat /bezexe` używa już zbudowanego `dist\MiskiLL`.
 3. Numer wersji instalatora jest brany z `wersja.txt`. Przy nowej wersji zmień go tam i w `common.py` (`GAME_VERSION`) –
-   skrypt przerwie budowanie, jeśli numery w tych dwóch plikach się różnią.
+   skrypt przerwie budowanie, jeśli numery w tych dwóch plikach się różnią. Po przebudowaniu edytora map uruchamia też
+   `sprawdz_wersje.py`, który porównuje numer (i dopisek „wersja testowa”) w `common.py`, `wersja.txt`,
+   `edytor_map.html` i najnowszym wpisie `CHANGELOG.md`. Można go uruchomić samemu: `python sprawdz_wersje.py`.
    **Nie zmieniaj `AppId` w `MiskiLL.iss`** – po nim instalator rozpoznaje grę do aktualizacji.
 
 ## Uruchamianie ze źródeł
@@ -49,6 +51,11 @@ Potrzebny Python 3.11 lub nowszy (3.10 na Windows nierówno odmierza ticki serwe
 ```
 pip install -r requirements.txt
 ```
+
+Wersje bibliotek mają górną granicę (od 0.0.6.36): Ursina 8.3 (szybsza pętla klatki `efekty.install_fast_update`
+zna tylko tę wersję), Panda3D 1.10, CustomTkinter 5. Nowszą wersję dopuszczać świadomie, po sprawdzeniu gry.
+Narzędzia autora (PyInstaller, Pillow dla `tekstury.py`) są w `requirements-narzedzia.txt`;
+`python sprawdz_biblioteki.py` pokazuje, czy zainstalowane biblioteki pasują.
 
 Ursina jest potrzebna tylko klientowi. Serwer potrzebuje CustomTkintera (okno serwera); bez niego
 (albo z opcją `--konsola`) działa w konsoli na samym standardowym Pythonie.
@@ -61,6 +68,17 @@ Ursina jest potrzebna tylko klientowi. Serwer potrzebuje CustomTkintera (okno se
   `edytor_map.html`, katalog `_internal` z bibliotekami oraz `wersja.txt`, README i CHANGELOG.
 
 Ten katalog można też po prostu skopiować na inny komputer i uruchomić `MiskiLL.exe` – bez instalatora.
+
+**Dziennik (od 0.0.6.41):** gra i serwer w wersji .exe nie mają okna konsoli. Komunikaty i błędy zapisują się
+w `%APPDATA%\MiskiLL\gra.log` i `serwer.log` (ze źródeł – także w konsoli). Plik większy niż 1 MB staje się
+`gra.1.log` (starszy jest kasowany), więc na dysku leżą najwyżej ok. 2 MB na program (`dziennik.py`).
+Gdy gra .exe zakończy się błędem, okienko podaje ścieżkę do dziennika.
+Od 0.0.6.42 gra zapisuje tam też wiersze `EKRAN […]` (DPI, monitory, rozmiar okna) – przy kłopotach z pełnym
+ekranem warto przysłać `gra.log`.
+
+**Odporność serwera (od 0.1.0.0):** błąd sieci (np. chwilowo wyłączone Wi-Fi) ani nieprzewidziany błąd w grze
+nie zatrzymują serwera – trafiają do `serwer.log`, a gra trwa. Gdyby serwer mimo to stanął, okno serwera samo
+uruchomi go ponownie (najwyżej 3 razy w ciągu 5 minut).
 Katalog `_internal` musi zostać obok plików .exe. Windows może ostrzec przed nieznanym wydawcą
 (pliki nie są podpisane): „Więcej informacji” → „Uruchom mimo to”.
 
@@ -84,10 +102,14 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    **Nicki bez powtórzeń (od 0.0.3.8):** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
    („Miś 2”); przedrostek „Bot-” mają tylko boty – człowiekowi serwer go zdejmuje („Bot-Panda” → „Panda”).
    Gdy nick się zwolni, „Miś 2” sam wraca do nicku „Miś”.
+   **Przedrostek „Bot-” (od 0.0.6.37):** w oknie serwera pole „Przedrostek „Bot-” przed imionami botów” (albo opcja
+   `--przedrostek tak|nie`, zapis w `serwer.json` jako `"przedrostek"`). Bez przedrostka boty nazywają się „Gumiś”,
+   „Mariola”…; gracz, który chce imię bota, dostaje je – ten bot ustępuje mu miejsca pierwszy. Imion botów jest 14
+   (`ai.BOT_NAMES`), 15. i 16. bot to „Bot-15” / „Miś 15”.
    **Powrót po awarii (od 0.0.4.3):** gdy gra się wysypie albo zostanie zamknięta bez wychodzenia z menu,
    a gracz od razu uruchomi ją znowu z tym samym nickiem, dostaje z powrotem swojego misia (wynik, drużyna,
    miejsce na mapie) – zamiast nowego misia z numerem obok „ducha”.
-   **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>`, `odblokuj <nick>`, `zablokowane`, `pomoc`.
+   **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>` (nick z samych cyfr: `zablokuj "5"`; sam numer bez takiego gracza – komunikat, od 0.0.6.41), `odblokuj <nick>`, `zablokowane`, `pomoc`.
    Przycisk **Zablokowane nicki** pokazuje listę,
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.json`.
    **Blokowanie adresów IP (od 0.0.3.10):** dla graczy, którzy notorycznie łamią zasady. Kliknięcie gracza
@@ -113,6 +135,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --limit 5      # CTF do 5 przechwyceń
    python server.py --mode dm      # każdy na każdego
    python server.py --fragi 20     # każdy na każdego do 20 fragów (domyślnie 15)
+   python server.py --przedrostek nie   # boty bez przedrostka „Bot-” („Gumiś” zamiast „Bot-Gumiś”)
    python server.py --bezczynnosc 60   # wyrzucaj stojących bez ruchu po 60 s (domyślnie 30, 0 = nigdy)
    python server.py --konsola      # bez okna (pyta o ustawienia: Enter = jak ostatnio, Z = zmień)
    python server.py --otworz-mapy  # tylko otwórz folder „Moje mapy” (założy go) – skrót z menu Start
@@ -122,6 +145,10 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    i nie strzela, wylatuje z gry (to nie blokada). Czas, gdy miś czeka na odrodzenie albo trwa przerwa
    po rundzie, się nie liczy. Wyrzucony widzi napis „Twój miś za długo stał bez ruchu” i wraca do gry
    jednym kliknięciem w okno (gra łączy się wtedy od nowa). Na jego miejsce wchodzi bot.
+   Od 0.0.6.40: z otwartym menu Esc (ustawienia, wpisywanie nicku) gra wysyła w `input` pole `"mn": 1`, a serwer
+   czeka wtedy 2 minuty (`MENU_IDLE_TIMEOUT`); otwarcie i zamknięcie menu liczy się jako ruch.
+   **Pusta nazwa (od 0.0.6.40):** gracz bez nazwy (albo z samym „Bot-”) dostaje „Wstydliwy_1”, „Wstydliwy_2”…
+   (pierwszy wolny numer) – także po zmianie nazwy na pustą w menu.
 2. Na każdym komputerze (także na tym z serwerem) uruchom klienta:
    ```
    python client.py             # pełny ekran
@@ -144,6 +171,10 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 
 - Wybierz narzędzie po lewej (albo klawisz 1–9, 0) i maluj lewym przyciskiem myszy; prawy przywraca podłogę.
+- **Niezapisane zmiany (od 0.0.6.39):** zamknięcie albo odświeżenie karty z niezapisaną mapą – przeglądarka pyta,
+  czy na pewno. Co chwilę mapa trafia też do kopii roboczej przeglądarki (`localStorage`): po zamknięciu bez zapisu
+  edytor przy następnym otwarciu proponuje jej przywrócenie. Nowa mapa, przykład albo plik zamiast niezapisanej
+  mapy – też pytanie. Mapa od 4×4 do 64×64 kratek (jak w grze; wcześniej edytor pozwalał od 8×8).
 - **Bronie** (od 0.0.6.0) – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Snajpa** (`N`) to podłoga, na której leży ta broń do podniesienia.
   Mapa z bronią zapisuje się w formacie 3 (starsze wersje gry jej nie wczytają, napiszą, że jest z nowszej wersji);
   mapa bez broni – dalej w formacie 2.
@@ -203,7 +234,10 @@ Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usun�
   usuwa cały folder `mapy` w folderze gry, więc stare mapy nie zostają.
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
-(wstawia przykładowe mapy i numer wersji). Format pliku mapy jest opisany w `mapa.py`.
+(wstawia przykładowe mapy, numer wersji i rozmiary mapy z `common.py`). Format pliku mapy jest opisany w `mapa.py`.
+Edytor ma własną (JavaScript) kopię zasad ruchu i sprawdzania mapy (`buildWorld`, `reachable`, `check`).
+`python sprawdz_edytor.py` (wymaga Node.js) uruchamia ją na wszystkich mapach z `mapy/` i setkach ich losowo
+zepsutych odmian i porównuje werdykt z grą (`mapa.problems`) – po każdej zmianie zasad ruchu lub sprawdzania.
 
 **Wersja formatu mapy.** Od 0.0.3.0 edytor zapisuje mapy w formacie **2** (`"version": 2`): lista pięter
 `stories` (parter, piętro 1, od 0.0.3.1 także piętro 2) i tryby gry `modes`. Gra i edytor dalej wczytują stare mapy (format 1 = sam parter).
@@ -243,7 +277,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | Klawisz | Akcja |
 |---|---|
 | Mysz | rozglądanie się (także w górę i w dół); kliknij w okno, żeby przechwycić mysz |
-| Lewy przycisk myszy | strzał (psikacz: trzymanie = seria; szturmak: seria do 9 kulek, polewaczka: seria do 20 kulek, potem nowe kliknięcie; pompka, bazia i snajpa: każdy strzał to osobne kliknięcie) |
+| Lewy przycisk myszy | strzał (psikacz: trzymanie = seria; szturmak: seria do 9 kulek, polewaczka: seria do 17 kulek, potem nowe kliknięcie; pompka, bazia i snajpa: każdy strzał to osobne kliknięcie) |
 | Prawy przycisk myszy | luneta snajpy: kliknięcie włącza, następne wyłącza (przybliżenie, wolne celowanie, lufa się kołysze) |
 | 1–6, kółko myszy | broń: 1 psikacz (różnokolorowy), 2 pompka (zielona), 3 szturmak (pomarańczowy), 4 polewaczka (czerwona), 5 bazia (niebieska), 6 snajpa (szaro-brązowa); bronie 2–6 trzeba podnieść z podłogi |
 | W A S D | ruch |
@@ -324,8 +358,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
   kulki psikacza zostały większe (0,08), wielka kula bazi – 0,22.
 
 - **Polewaczka** (uzi, czerwona, klawisz `4`, kratka `U`): 30 kulek na sekundę (`SMG_COOLDOWN` 1/30 s, od 0.0.6.14; było 20), czerwone
-  kulki, 5 HP za kulkę, seria najwyżej 20 kulek (`SMG_BURST`), losowe odchylenie ~1,7°. Odrzut łukiem: kulka nr k serii
-  podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad (cała seria ≈ 5° w górę i 6° w lewo).
+  kulki, 5 HP za kulkę, seria najwyżej 17 kulek (`SMG_BURST`, od 0.0.6.35; było 20), 100 pocisków z podłogi (`SMG_AMMO`), losowe odchylenie ~1,7°. Odrzut łukiem: kulka nr k serii
+  podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad (`SMG_KICK_SPAN` 20 – odrzut na kulkę jak przy serii 20).
   Trafia: 3–6 kratek ~100%, 10 kratek ~86%, 15 kratek ~60%.
 - **Bazia** (bazooka, niebieska, klawisz `5`, kratka `Z`): jedna wielka kula co 3 s (`BAZOOKA_RELOAD`), leci wolno
   (`BAZOOKA_SPEED` 15,4 kratki/s, od 0.0.6.14; było 14) – serwer przesuwa ją co tick i sprawdza zderzenie z misiem
@@ -337,7 +371,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ### Snajpa – karabin snajperski (od 0.0.6.10, wersja testowa; do 0.0.6.12 „Sniperka”)
 
-- Klawisz `6`, kratka `N`, 6 kul (`AMMO_PICKUP`), szara i ciemnobrązowa w łaty. Celny strzał: `SNIPER_DAMAGE` 1000 HP,
+- Klawisz `6`, kratka `N`, 6 kul (`AMMO_PICKUP`), szara i ciemnobrązowa w łaty. Celny strzał: `SNIPER_DAMAGE` 100 HP (od 0.0.6.35; było 1000),
   zasięg 100 kratek. Po strzale samo przeładowanie `SNIPER_RELOAD` 1,5 s (od 0.0.6.21; było 1 s); w tym czasie bez lunety.
 - Prawy przycisk myszy = luneta (od 0.0.6.11 przełącznik: kliknięcie włącza, następne wyłącza; w lunecie celownik sam się kołysze – `SNIPER_SWAY`, suma trzech sinusów do ~0,028 rad; od 0.0.6.22 od razu (`SNIPER_SWAY_DELAY` 0; w 0.0.6.19 lufa stała 0,3 s, w 0.0.6.20–0.0.6.21 – 0,1 s) kołysze się tak szybko jak do 0.0.6.18 (`SNIPER_SWAY_SPEED` 1,0 od 0.0.6.21; w 0.0.6.19 było 0,3 s i 0,8, w 0.0.6.20 – 0,95); po strzale z lunety widok zostaje 0,5 s (`SNIPER_SCOPE_HOLD`), żeby było widać trafienie, potem przeładowanie bez lunety): pole widzenia / 3 (`SNIPER_ZOOM`, od 0.0.6.13; było / 5), czułość myszy × 0,6 / 3, widok z `tekstury/luneta.png`.
   Gra wysyła `"zm": 1`; z lunety kulka leci dokładnie w krzyż, bez niej – odchylenie `SNIPER_HIP_SPREAD` (~2°;
@@ -377,6 +411,48 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - Kierunki kulek liczy serwer i klienci z numeru strzału (`pellet_offsets` w `common.py`), więc w stanie gry idzie tylko
   numer strzału i odległości kulek. Protokół 10.
 
+## Sieć i płynność gry (0.0.6.25)
+
+- Serwer liczy świat 30 razy na sekundę i tyle razy wysyła stan każdemu graczowi. Stan od 600 B jest pakowany zlib
+  (`common.encode_packed`, `decode` rozpoznaje go po pierwszym bajcie) – nawet z 16 misiami mieści się w jednym
+  kawałku sieci (ok. 1 KB). Protokół 15.
+- Inne misie gra rysuje z opóźnieniem `INTERP_TICKS` (3 ticki = 0,1 s), licząc położenie między dwoma ostatnimi
+  stanami (`Game.add_snapshot`, `Game.sample_bears`); gdy stan się spóźnia, najwyżej 2 ticki ruchu jest zgadywane.
+  Chwilę, którą rysuje (tick z ułamkiem), gra wysyła w `input` jako `"rt"` – serwer cofa misie dokładnie do niej
+  przy sprawdzaniu trafienia (`rewind_positions`).
+- `efekty.install_fast_update` podmienia pętlę klatki Ursiny 8.3 na taką, która nie przegląda wszystkich encji;
+  `efekty.destroy_tree` usuwa encję razem z jej częściami (sam `destroy()` Ursiny zostawia części na liście).
+- 0.0.6.26: broń na podłodze i w łapach misiów to jedna bryła (`efekty.shared_model`: model składany raz,
+  `combine`, potem kopiowany); `KOLOR_SHADER` mnoży kolor przez kolor wierzchołków. Każdy strzał w `"sh"` ma numer
+  `"n"` – gra rozpoznaje powtórzenia po (miś, numer). Protokół 16.
+- 0.0.6.27: miś to 6 brył na stawach (tułów, nogi, głowa, ręce – `make_bear`, `shared_model` z kluczem koloru futra).
+  `efekty.merge_parts` skleja części w C++ Pandy (`transformVertices`, `setColor`, doklejanie bajtów) – ok. 0,01 s
+  zamiast 0,2–0,6 s przy `combine()` Ursiny. `flattenStrong()` się nie nadaje: nie skleja brył większych niż limit
+  sterownika (np. 3000 wierzchołków), a kula Ursiny ma 2880.
+- 0.0.6.28: `efekty.ShotEffects` bierze kulki i kawałki z zapasu (`_Pool`: `stash`/`unstash` zamiast tworzenia
+  i kasowania encji), pozycję, obrót i skalę ustawia metodami Pandy (`setPos`, `setHpr`, `setScale`).
+- 0.0.6.33: miś w stanie gry to lista w kolejności `common.PLAYER_FIELDS` (`Player.to_list`, odbiór
+  `player_from_list`). Broń po zabitych misiach (`"dr"`) idzie tylko przez `DROPS_REPEAT` ticków po zmianie i co
+  `DROPS_REFRESH` (0,5 s) – brak `"dr"` znaczy „bez zmian” (`GameServer.drops_due`, w grze `Game.take_drops`).
+  Protokół 17.
+- 0.1.0.1: stan gry ok. 2× mniejszy (16 misiów: średnio ~1300 → ~600 B, nie jest już dzielony na kawałki IP).
+  Strzał idzie w `SHOT_REPEAT` (3) stanach jako lista `common.SHOT_FIELDS` (`shot_to_list` / `shot_from_list`);
+  zdarzenia (`"ev"`) jak `"dr"` – po zmianie i co 0,5 s (`events_due`, `Game.take_events`); rzadkie pola misia
+  (`common.PLAYER_SLOW`: nick, wynik, bronie, amunicja) po zmianie i co 0,5 s, poza tym krótka lista `PLAYER_FAST`
+  (`slow_due`, `Player.to_fast_list`; gra uzupełnia je w `Game.merge_players`). Strzały ze stanów pominiętych
+  w tej samej klatce gra rysuje razem z najnowszym. Protokół 18.
+
+## Spis broni (0.0.6.30)
+
+- `common.WEAPON_STATS[broń]`: nazwa, znak kratki, rodzaj strzału (`"pistol"`, `"reload"` – pojedyncze strzały
+  z przeładowaniem, `"auto"` – seria), `cooldown` (tempo / przeładowanie), `slack` (serwer przyjmuje strzał po
+  `cooldown × slack`), `burst`, `damage`, `spread`, `range`, `ammo`. Z niego powstają `WEAPON_NAMES`, `AMMO_PICKUP`,
+  `AMMO_MAX`, `RELOAD_TIMES`, `ITEM_WEAPONS` i `ITEM_CHARS`; korzystają `server.can_fire`/`fire`, `ai` i gra.
+- W `client.py` tylko wygląd i dźwięk: `AUTO_FIRE` (odrzut, dźwięk serii), `RELOAD_SOUNDS`, `SHOT_LOOK` (wylot lufy,
+  kulka, dźwięk cudzego strzału), modele broni. Pompka (śrut) i bazia (wolna kula) mają osobny kod strzału.
+- Nowa broń: stałe + wiersz w `WEAPON_STATS`, model (`make_...`, `BEAR_WEAPONS`, `PICKUP_MODELS`), kolor kulek
+  (`BALL_COLORS`), wpis w `AUTO_FIRE`/`RELOAD_SOUNDS` i `SHOT_LOOK`, boty (`ai.pick_weapon`, `BOT_BURSTS`).
+
 ## Pliki
 
 - `common.py` – stałe rozgrywki, protokół (JSON w UDP, z pobieraniem mapy w kawałkach) i klasa `GameMap`: mapa razem z ruchem z kolizjami,
@@ -386,14 +462,19 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
   każdej karty sieciowej; z wersją gry i protokołu, nazwą komputera, mapą, trybem) i lista serwerów w grze.
 - `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze, blokowanie nicków i dziennik.
 - `settings.py` – zapis i odczyt ustawień gracza.
+- `dziennik.py` – dziennik gry i serwera w pliku (`gra.log`, `serwer.log`) z ograniczeniem rozmiaru.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie, schowek map pobranych z serwerów; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
-- `client.py` – klient 3D: arena, misie z ruchomymi kończynami (chód, bieg, skok), broń, HUD, feed zabójstw.
+- `client.py` – klient 3D: arena, ruch misiów (chód, bieg, skok), strzelanie, HUD, feed zabójstw.
+- `modele.py` – modele broni i misiów z prostych brył (od 0.0.6.31; stałe wylotów luf bez Ursiny, modele po `modele.init()`).
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
 - `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.
 - `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
 - `ai.py` – mózg botów działających w serwerze (w CTF biegają po flagę, odnoszą ją i bronią swojej).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
+- `sprawdz_biblioteki.py` – sprawdza wersje zainstalowanych bibliotek według `requirements*.txt` (nic nie instaluje).
+- `sprawdz_edytor.py` – porównuje sprawdzanie map w edytorze (JS, przez Node.js) i w grze.
+- `sprawdz_wersje.py` – sprawdza, czy numer wersji jest ten sam w `common.py`, `wersja.txt`, `edytor_map.html` i `CHANGELOG.md`.
 - `LICENSE`, `Licencja.txt` – licencja MIT (oryginał i polska wersja z listą licencji bibliotek).
 - `Instrukcja.txt` – prosta instrukcja dla graczy (UTF-8 z BOM, CRLF – dla Notatnika).
 - `CHANGELOG.md` – historia wersji.
@@ -434,3 +515,6 @@ Copyright (c) 2026 Krzysztof Markowski. Kod źródłowy: repozytorium **MiskiLL*
 
 Użyte biblioteki zachowują własne licencje: Ursina (MIT), Panda3D (zmodyfikowana BSD, z bibliotekami
 zewnętrznymi m.in. na LGPL), Pillow (MIT-CMU), PyInstaller (GPL z wyjątkiem dla budowanych programów) i inne.
+
+
+Autor: Krzysztof Markowski (StaryDooh)

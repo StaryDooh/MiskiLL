@@ -10,6 +10,267 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.1.0.1] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Stan gry o połowę mniejszy (problem 28).** Przy 16 misiach paczka ze stanem gry miała średnio ~1300 B,
+  a co 5.–7. była większa niż jeden pakiet sieci i system dzielił ją na 2 kawałki (zgubiony kawałek = zgubiony
+  stan, częste na Wi-Fi). Teraz średnio ~600 B, najwięcej ~1000 B – nic nie jest dzielone. 8 misiów: ~810 → ~430 B.
+  - strzał jest w 3 kolejnych stanach (było 9) i zapisany krócej (lista zamiast pól z nazwami),
+  - napisy o zdarzeniach idą tylko po zmianie i co 0,5 s,
+  - nick, wynik, bronie i amunicja misiów – tylko po zmianie i co 0,5 s (pozycja, HP, broń w łapie – jak dotąd
+    w każdym stanie).
+- Gra rysuje też strzały ze stanów, które przyszły w tej samej klatce co nowszy (po chwilowym zacięciu).
+- **Protokół 18 – potrzebna nowa gra i nowy serwer** (starsze się nie połączą).
+
+### Sprawdzone
+- Gra z 30% zgubionych stanów i zmienioną kolejnością: nick, wynik i bronie innych misiów najwyżej ~0,5 s
+  nieaktualne; nienarysowanych strzałów ~3,6% (tylko obraz kulki – trafienia liczy serwer); bez gubienia – 0.
+
+## [0.1.0.0] - 2026-12-21 – WERSJA TESTOWA
+
+Nowy numer 0.1.0.0 (zamiast 0.0.6.43) – decyzja autora: duża zmiana, podsumowanie prac nad wersją 0.0.6
+(nowe bronie, wydajność, sieć) i odporność serwera.
+
+### Poprawiono
+- **Serwer nie zatrzymuje się po błędzie sieci (problem 27).** Dotąd jeden błąd zgłoszony przez Windows przy
+  odbiorze lub wysyłce pakietu – np. przy chwilowo wyłączonej karcie Wi-Fi, uśpieniu, zmianie sieci albo obcym,
+  zbyt dużym pakiecie – kończył pracę serwera na dobre: okno dalej pisało „Działa”, a gracze tracili połączenie.
+  Teraz pakiet po prostu przepada (jak każdy zgubiony), wpis trafia do dziennika (najwyżej co 10 s), a gra trwa.
+- **Serwer przeżywa nieprzewidziany błąd w grze:** pełny opis błędu trafia do `serwer.log`, serwer gra dalej;
+  przy serii błędów (20 w ciągu 10 s) sam zaczyna rundę od nowa.
+- **Okno serwera pilnuje serwera:** gdyby mimo to serwer się zatrzymał, okno to pokazuje i samo uruchamia go
+  ponownie na tej samej mapie (gracze łączą się sami). Po 3 takich restartach w ciągu 5 minut przestaje
+  i prosi o [Restart], wskazując `serwer.log`.
+- Windows: gniazda gry i serwera nie zgłaszają już błędami komunikatów sieci „port nieosiągalny” i „czas
+  życia pakietu minął”. Gra już wcześniej łapała te błędy; `bot.py` (narzędzie testowe) – teraz też.
+- Protokół bez zmian (17) – nowa gra łączy się ze starym serwerem i odwrotnie, ale poprawka działa
+  w nowym serwerze.
+
+## [0.0.6.42] - 2026-12-21 – WERSJA TESTOWA
+
+### Dodano
+- **Dane o ekranie w dzienniku (problem 17 – pełny ekran nie mieści się na monitorze):** przy starcie i po każdej
+  zmianie pełnego ekranu lub rozdzielczości gra zapisuje do `%APPDATA%\MiskiLL\gra.log` wiersz `EKRAN […]`:
+  czy Windows przyjął świadomość DPI (i co odpowiedział), DPI systemu i okna, monitory wg gry, rozmiar ekranu
+  widziany przez grę, rozmiar i pozycję okna oraz monitor, na którym okno leży. Gra działa tak samo – to tylko
+  zapis, potrzebny do znalezienia przyczyny na komputerze z problemem.
+- Gra i protokół bez zmian (17).
+
+## [0.0.6.41] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Gra bez okna konsoli:** `MiskiLL.exe` nie otwiera już czarnego okna obok gry (dzieciom wyglądało jak błąd).
+  Komunikaty i błędy zapisują się w dzienniku `%APPDATA%\MiskiLL\gra.log`; serwer – w `serwer.log`.
+  Uruchomione ze źródeł piszą i do konsoli, i do pliku. Gdy gra .exe zakończy się błędem, okienko pokazuje,
+  gdzie jest dziennik.
+- **Dziennik nie rośnie bez końca:** plik większy niż 1 MB zostaje jako `gra.1.log` / `serwer.1.log` (poprzedni
+  starszy plik jest kasowany) i dziennik zaczyna się od nowa – najwyżej ok. 2 MB na program.
+
+### Poprawiono
+- Konsola serwera: `zablokuj 5`, gdy nie ma gracza nr 5, nie blokuje już po cichu nicku „5” – pisze
+  „Nie ma gracza nr 5” i podpowiada `zablokuj "5"` (nick z samych cyfr w cudzysłowie).
+- Gra i protokół bez zmian (17).
+
+## [0.0.6.40] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Pusta nazwa:** gracz bez nazwy (albo z nazwą, z której zostaje sam przedrostek „Bot-”) dostaje „Wstydliwy_1”,
+  „Wstydliwy_2”… (pierwszy wolny numer; wcześniej losowe imię misia). Zmiana nazwy na pustą w menu Esc trafia teraz
+  do serwera (wcześniej zostawała stara nazwa).
+- **Bezczynność przy otwartym menu Esc:** gra wysyła, że menu jest otwarte (`"mn"` w pakiecie ruchu), a serwer
+  wyrzuca dopiero po 2 minutach bez ruchu (zamiast 30 s) – np. przy zmianie ustawień albo wpisywaniu nicku przy
+  pierwszym uruchomieniu. Otwarcie i zamknięcie menu liczy się jako ruch, więc po zamknięciu jest znowu pełne 30 s.
+- Protokół bez zmian (17). Pełne działanie – nowa gra i nowy serwer (stara gra z nowym serwerem: 30 s jak dotąd).
+
+## [0.0.6.39] - 2026-12-21 – WERSJA TESTOWA
+
+### Dodano (edytor map)
+- **Pytanie przed utratą mapy:** zamknięcie albo odświeżenie karty z niezapisaną mapą – przeglądarka pyta, czy na
+  pewno. Nowa mapa, przykładowa mapa albo wczytanie pliku zamiast niezapisanej mapy – też pytanie.
+- **Kopia robocza:** edytor co chwilę zapisuje mapę w pamięci przeglądarki (`localStorage`). Gdy zostanie zamknięty
+  bez zapisu, przy następnym otwarciu proponuje przywrócenie mapy (OK = przywróć, Anuluj = usuń kopię).
+- **`sprawdz_edytor.py`** (narzędzie autora, wymaga Node.js): uruchamia sprawdzanie map z edytora na wszystkich
+  mapach z `mapy/` i ich losowo zepsutych odmianach i porównuje wynik z grą (`mapa.problems`).
+
+### Poprawiono (edytor map)
+- Test znalazł 2 różnice między edytorem a grą – poprawione w edytorze:
+  - „każdy na każdego”: edytor sprawdzał dojście do innego „pierwszego startu” niż gra (najpierw starty brunatne,
+    potem polarne, potem wspólne; gra – w kolejności kratek), więc przy stopniach, z których da się tylko zeskoczyć,
+    werdykty mogły się różnić;
+  - broń w ciasnym miejscu (za nisko pod stropem) była błędem, choć gra przyjmuje taką mapę – teraz to ostrzeżenie.
+- Najmniejsza mapa 4×4 jak w grze (było 8×8); rozmiary edytor dostaje z `common.py` przy budowaniu (`python mapa.py`).
+- Gra i protokół bez zmian (17).
+
+## [0.0.6.38] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Tryb gry w liście serwerów** (menu Esc): pole trybu z ogłoszenia serwera w sieci jest czyszczone jak nazwa mapy
+  (`clean_text` – bez `<` i `>`). Obcy program w sieci nie zmieni już wyglądu wiersza znacznikami Ursiny (np. `<red>`).
+- Protokół bez zmian (17); wystarczy nowa gra.
+
+## [0.0.6.37] - 2026-12-21 – WERSJA TESTOWA
+
+### Dodano
+- **Nowe imiona botów:** Mariola i Kolanija (razem 14 imion; 15. i 16. bot dostaje numer).
+- **Przedrostek „Bot-” do wyboru:** w oknie serwera pole „Przedrostek „Bot-” przed imionami botów” (domyślnie
+  włączone, jak dotąd), w konsoli opcja `--przedrostek tak|nie`; zapamiętywane w `serwer.json`, działa po [Restart].
+  Bez przedrostka boty nazywają się „Gumiś”, „Mariola”… Gracz, który chce imię bota, dostaje je – ten bot ustępuje mu
+  miejsca pierwszy (wcześniej gracz dostawał „Gumiś 2”).
+- Zwykły gracz nadal nie może mieć przedrostka „Bot-” (także „bot ”, „B0t_”, „B.o.t-” itp.) – serwer go zdejmuje.
+- Protokół bez zmian (17); wystarczy nowy serwer.
+
+## [0.0.6.36] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Wersje bibliotek z górną granicą** (`requirements.txt`): `ursina>=8.3,<8.4` (szybsza pętla klatki działa
+  tylko z Ursiną 8.3), `panda3d>=1.10.15,<1.11`, `customtkinter>=5.2,<6`. CustomTkinter 6.0 (nowy) uruchamia okno
+  serwera poprawnie, ale okienek blokowania nie sprawdzono – na razie zostaje 5.
+- Nowy plik `requirements-narzedzia.txt`: PyInstaller i Pillow (dla `tekstury.py`).
+- Nowy `sprawdz_biblioteki.py`: sprawdza, czy zainstalowane wersje pasują (nic nie instaluje).
+  `Buduj_Instalator.bat` woła go zamiast sprawdzania „czy się importuje”; `pip install -r ...` uruchamia tylko,
+  gdy czegoś brakuje albo wersja jest spoza zakresu (wtedy pip zmienia tylko te biblioteki).
+- Gra bez zmian (protokół 17).
+
+## [0.0.6.35] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono (balans broni, decyzja autora)
+- **Snajpa** zabiera 100 HP za trafienie (było 1000). Miś z pełnym zdrowiem dalej odpada od jednego strzału.
+- **Polewaczka:** seria najwyżej 17 kulek (było 20), potem nowe kliknięcie. Odrzut na kulkę bez zmian, z podłogi
+  dalej 100 pocisków. Seria z bliska zadaje teraz do 85 HP (było 100) – nie zabija już misia jedną serią.
+  Z 10 kratek bez prowadzenia myszą ~43 HP, z 20 – ~15 HP (jak dotąd, bo końcówka serii i tak pudłowała).
+- Potrzebne nowa gra i nowy serwer (serię liczy gra, obrażenia – serwer). Protokół bez zmian (17).
+
+## [0.0.6.34] - 2026-12-21 – WERSJA TESTOWA
+
+### Dodano
+- **`sprawdz_wersje.py`** – sprawdza, czy numer wersji (i dopisek „wersja testowa”) jest ten sam w `common.py`,
+  `wersja.txt`, `edytor_map.html` i najnowszym wpisie `CHANGELOG.md`; przy niezgodności wypisuje, co poprawić,
+  i kończy się kodem 1. `Buduj_Instalator.bat` uruchamia go po przebudowaniu edytora map i przerywa budowanie,
+  gdy coś się nie zgadza (np. zapomniany wpis w CHANGELOG).
+- Gra i protokół bez zmian (17) – wystarczy wersja 0.0.6.33, jeśli nie budujesz instalatora.
+
+## [0.0.6.33] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Mniejszy pakiet stanu gry.** Broń po zabitych misiach (pole `"dr"`) serwer wysyła tylko przez 3 ticki po zmianie
+  i dla pewności co 0,5 s, a nie 30 razy na sekundę – leżąca broń się nie rusza. Każdy miś w stanie gry to teraz lista
+  wartości w stałej kolejności (`common.PLAYER_FIELDS`) zamiast słownika, więc nazwy pól nie lecą w każdym ticku.
+- Pomiar (16 botów, 2 minuty): w zwykłej grze stan średnio 0,77 KB zamiast 0,88 KB. Z bronią rozdawaną botom
+  co 3 s (dużo broni na ziemi) średnio ~1 KB zamiast ~1,4 KB, a stanów większych niż jeden kawałek sieci jest
+  ok. 10% zamiast 50–70%.
+- Gra pamięta ostatnią listę broni na ziemi i bierze ją także ze stanu pominiętego w tej samej klatce; starszy
+  stan nie cofa nowszej listy. Test z 30% zgubionych stanów: broń na ziemi w grze zawsze zgodna z serwerem
+  (z opóźnieniem najwyżej 0,5 s).
+- **Protokół 17** – potrzebne nowa gra i nowy serwer (stara gra nie połączy się z nowym serwerem i odwrotnie).
+
+## [0.0.6.32] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Pakiety ruchu w złej kolejności nie cofają już misia.** Gra numeruje każdy pakiet z pozycją (pole `"q"`),
+  a serwer pomija pakiet starszy niż ostatni przyjęty (sieć czasem zamienia kolejność, zwłaszcza Wi-Fi) – wcześniej
+  taki spóźniony pakiet cofał misia na serwerze na chwilę. Numer to kilka bajtów, a sprawdzenie to jedno porównanie,
+  więc gra nie zwalnia. Gdy gra zacznie liczyć od nowa (np. po ponownym uruchomieniu), serwer to rozpoznaje.
+- Protokół bez zmian (16): stara gra działa z nowym serwerem i odwrotnie, ale poprawka działa dopiero, gdy nowe
+  są i gra, i serwer.
+
+## [0.0.6.31] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Porządki w kodzie (reszta listy z przeglądu).** Wylot lufy własnego strzału liczony w jednym miejscu; serwer
+  składa opis strzału jedną funkcją; modele broni korzystają ze wspólnych pomocników (kostka, kula, rurka, krążek);
+  modele broni i misiów są w nowym pliku `modele.py` (`client.py` krótszy o ok. 600 linii). Usunięty nieużywany kod
+  i stare zgodności: przenoszenie ustawień z czasów „Miśkillerzy” (0.0.0.x), przeliczanie starej czułości myszy,
+  jednorazowe kopiowanie map pobranych przed 0.0.3.6, lista protokołów serwerów 0.0.2.6–0.0.3.8, pole `"vt"`
+  wysyłane przez grę (serwer od 0.0.6.25 używa `"rt"`). Wygląd i działanie bez zmian – sprawdzone zrzutami broni
+  (w ręce, w łapach misiów, na podłodze) i porównaniem stanu gry z botami tick po ticku.
+- **Boty:** licznik serii zaczyna się od nowa, gdy bot zmieni broń (wcześniej był wspólny dla szturmaka
+  i polewaczki, więc po zmianie broni seria bywała krótsza).
+- Krążek w wylocie bazii jest widoczny z obu stron także w broni na podłodze i w łapach misiów (po złączeniu brył
+  w 0.0.6.27 był widoczny tylko z jednej strony).
+- Najlepiej zmienić grę i serwer (0.0.6.31). Protokół bez zmian (16).
+
+## [0.0.6.30] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Porządki w kodzie: jeden spis broni.** Tempo, przeładowanie, seria, obrażenia, rozrzut, zasięg, zapas pocisków
+  i nazwa każdej broni są teraz w jednym miejscu (`WEAPON_STATS` w `common.py`). Serwer, gra i boty biorą je
+  stamtąd zamiast z osobnych łańcuchów „jeśli broń to…”. Nowa broń (np. przy apteczkach i nowych trybach) to
+  odtąd jeden wiersz w spisie plus model i wygląd kulek. Gra działa dokładnie tak samo: na wszystkich 9 mapach
+  w obu trybach z botami stan gry wyszedł identyczny tick po ticku przed i po zmianie.
+- Gra i serwer mogą być w dowolnych wersjach od 0.0.6.26 (protokół bez zmian, 16).
+
+## [0.0.6.29] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Szybsze budowanie ścian przy wczytaniu mapy.** Przy każdej ścianie gra od nowa układała listę ścian przykrytych
+  piętrem wyżej – teraz robi to raz. Świat wychodzi dokładnie taki sam (sprawdzone na wszystkich 9 mapach).
+  Na dzisiejszych mapach zysk jest mały (najwięcej „Smaczne popołudnie”: 6,5 → 1,3 ms), ale rośnie szybko
+  z wielkością mapy z piętrami.
+- Zmienia się tylko gra (serwer może zostać w wersji 0.0.6.27). Protokół bez zmian (16).
+
+## [0.0.6.28] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Kulki i kawałki z zapasu.** Każda kulka (z połyskiem) i każdy kawałek rozpadającej się kulki był nową częścią
+  świata, tworzoną i kasowaną po chwili – a polewaczka to 30 kulek na sekundę na misia, każda rozpada się na
+  9 kawałków. Teraz gra trzyma gotowe kulki i kawałki w zapasie: bierze schowane, a po użyciu chowa je z powrotem
+  (tak jak pszczółki). Wygląd bez zmian. W teście (gęsta strzelanina, 260 kawałków naraz) liczenie efektów trwało
+  ok. 2 razy krócej: 6,1 → 3,1 ms na klatkę.
+- Zmienia się tylko gra (serwer może zostać w wersji 0.0.6.27). Protokół bez zmian (16).
+
+## [0.0.6.27] - 2026-12-20 – WERSJA TESTOWA
+
+### Zmieniono
+- **Misie rysowane z mniejszej liczby brył.** Każdy miś był złożony z ok. 30 osobnych kul (brzuszek, uszy, oczka,
+  nosek, łapy...). Teraz części, które nie ruszają się względem siebie, są jedną bryłą: tułów, każda noga, głowa
+  i każda ręka – razem 6 brył plus broń. Nogi, ręce i głowa ruszają się tak samo jak wcześniej, wygląd jest ten sam
+  (sprawdzony na zrzutach). Na każdego misia karta graficzna ma ok. 20 poleceń rysowania mniej.
+- **Szybsze składanie brył.** Złączenie broni albo misia w jedną bryłę trwało 0,2–0,6 s (gra na chwilę stawała,
+  gdy wchodził gracz w nowym kolorze albo miś pierwszy raz brał broń). Teraz ok. 0,01 s.
+
+### Poprawiono
+- **Gra nie staje na chwilę, gdy misie strzelają z bardzo bliska.** Gdy strzelający miś stał „wtulony” w innego
+  (np. przy odrodzeniu w bazie w trybie flag), serwer wysyłał ujemną odległość strzału, a gry odrzucały wtedy cały
+  stan gry przez 0,3 s – misie stawały, potem skakały. Błąd był też w starszych wersjach.
+- Najlepiej zmienić grę i serwer (0.0.6.27). Protokół bez zmian (16) – stara gra połączy się z nowym serwerem i odwrotnie,
+  ale poprawka zacięć działa dopiero z nowym serwerem.
+
+## [0.0.6.26] - 2026-12-20 – WERSJA TESTOWA
+
+### Poprawiono
+- **Własna bazia znów słychać, a snajpa nie gra dźwięku bazii.** Od 0.0.6.10 wystrzał z bazii był cichy,
+  a snajpa grała jednocześnie swój dźwięk i dźwięk bazii. Ostatni nabój każdej broni też ma już właściwy dźwięk.
+- **Każdy strzał innego misia jest rysowany.** Gdy miś stał w miejscu i strzelał w ten sam punkt (psikacz, pompka,
+  bazia), drugi taki sam strzał gra uznawała za powtórzenie i go nie rysowała. Teraz każdy strzał ma swój numer.
+- **Szturmak strzela równo 10 razy na sekundę** (było ok. 8,6–9,2, zależnie od liczby klatek na sekundę).
+- Po zmianie mapy albo serwera znikają kulki i kawałki z poprzedniej gry.
+
+### Zmieniono
+- **Szybsze rysowanie broni.** Broń leżąca na podłodze i broń w łapie innego misia była złożona z ok. 40 osobnych
+  części – teraz to jedna bryła (wygląd bez zmian, sprawdzony na zrzutach). Na mapie „Smaczne popołudnie”
+  liczba rysowanych brył spadła ok. 3,5 raza (12 botów z bronią: ok. 3000 → ok. 500–750, elementów świata
+  ok. 5000 → ok. 1200).
+- **Potrzebne są nowa gra i nowy serwer (0.0.6.26).** Protokół 16 – starsza gra nie połączy się z nowym serwerem.
+
+## [0.0.6.25] - 2026-12-20 – WERSJA TESTOWA
+
+### Poprawiono
+- **Płynniejsza gra przez sieć (LAN, zwłaszcza Wi-Fi).** Inne misie nie szarpią już, gdy pakiety przychodzą nierówno
+  (czasem dwa naraz, czasem żaden). Gra rysuje je tak, jak stały 0,1 s temu, i liczy położenie między dwoma
+  stanami od serwera, zamiast gonić ostatni. Zmierzone przy sztucznym „Wi-Fi” (opóźnienia 2–45 ms, czasem 80 ms):
+  wahania prędkości biegnącego misia na ekranie spadły z ok. 16% do ok. 4%.
+- **Mniejsze pakiety.** Stan gry z 8 i więcej misiami był większy niż to, co sieć przenosi w jednym kawałku
+  (1,7–4,4 KB): dzielił się na 2–3 części i ginął cały, gdy zginęła choć jedna. Teraz serwer go pakuje
+  (0,5–1,1 KB). Gra i serwer mają też większy bufor na pakiety.
+- **Gra nie zwalnia w trakcie meczu.** Części kulek, broni na podłodze i misiów po zniknięciu zostawały w pamięci
+  gry (ok. 30 na sekundę w czasie walki) i każda klatka trwała coraz dłużej. Usunięte.
+- **Szybsza każda klatka.** Ursina co klatkę przeglądała wszystkie ok. 3000 elementów świata – teraz tylko
+  kilkanaście, które naprawdę coś robią. Napisy na ekranie i włączanie broni zmieniają się tylko wtedy, gdy coś
+  się zmieniło. W teście (12 botów) praca procesora na klatkę spadła ok. 3,5 raza, a klatek było ok. 1,8 raza więcej.
+- Trafienia z poprawki 0.0.6.18 liczone są teraz dokładnie do chwili, którą widzisz na ekranie.
+- **Potrzebne są nowa gra i nowy serwer (0.0.6.25).** Protokół 15 – starsza gra nie połączy się z nowym serwerem.
+
 ## [0.0.6.24] - 2026-12-20 – WERSJA TESTOWA
 
 ### Poprawiono

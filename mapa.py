@@ -30,7 +30,7 @@ import sys
 import threading
 import unicodedata
 
-from common import EMPTY_CHAR, MODE_CTF, WALL_CHARS, GameMap, map_bytes, map_hash, mirror_rows
+from common import MODE_CTF, GameMap, map_bytes, map_hash, mirror_rows
 
 BUILTIN_NAME = "Leśna Polana"
 
@@ -368,37 +368,9 @@ def story_name(game_map, z):
     return STORY_NAMES[k]
 
 
-def warnings(game_map):
-    """Uwagi, które nie przeszkadzają w grze, ale pewnie są pomyłką (pokazuje je edytor i okno serwera)."""
-    m = game_map
-    out = []
-    if not m.has_upper:
-        return out
-    for k in range(1, len(m.stories)):
-        below, upper = m.stories[k - 1], m.stories[k]
-        low = [(x, y) for y in range(m.height) for x in range(m.width)
-               if upper.cell(x, y) != EMPTY_CHAR and below.cell(x, y) not in WALL_CHARS + EMPTY_CHAR
-               and not any(below.base - 0.01 <= s < upper.base - 0.5 for s in m.cell_surfaces(x, y))]
-        if low:
-            out.append(f"{STORY_NAMES[k - 1]}: {len(low)} kratek jest za nisko pod stropem (miś się nie zmieści), "
-                       f"np. ({low[0][0]},{low[0][1]}) – obniż tam podłogę do poziomu 2 albo usuń strop nad nią")
-    starts = m.cells("Sbp")
-    reach = m.reachable(starts[0]) if starts else set()
-    for k in range(1, len(m.stories)):
-        upper = m.stories[k]
-        floors = [(x, y) for y in range(m.height) for x in range(m.width)
-                  if upper.cell(x, y) not in WALL_CHARS + EMPTY_CHAR]
-        if floors and starts:
-            lost = [(x, y) for x, y in floors if (x, y, upper.surface(x, y)) not in reach]
-            if lost:
-                out.append(f"{STORY_NAMES[k]}: na {len(lost)} kratek nie da się wejść (brak schodów z niższego "
-                           f"piętra), np. ({lost[0][0]},{lost[0][1]})")
-    return out
-
-
 def build_editor(examples):
     """Składa edytor_map.html z szablonu, wstawiając przykładowe mapy i numer wersji."""
-    from common import GAME_VERSION
+    from common import GAME_VERSION, MAX_MAP_SIZE, MIN_MAP_SIZE
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "edytor_map_zrodlo.html"), encoding="utf-8") as f:
         html = f.read()
@@ -406,6 +378,8 @@ def build_editor(examples):
     from common import TEST_BUILD
     version = GAME_VERSION + (" (wersja testowa)" if TEST_BUILD else "")
     html = html.replace("/*EXAMPLES*/[]", data).replace("/*VERSION*/", version)
+    # 0.0.6.39: rozmiary mapy z common.py – edytor i gra nie mogą się rozjechać
+    html = html.replace("/*MIN_SIZE*/4", str(MIN_MAP_SIZE)).replace("/*MAX_SIZE*/64", str(MAX_MAP_SIZE))
     out = os.path.join(here, "edytor_map.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -502,27 +476,6 @@ def share_download(game_map, sha=None):
         _save_index()
     print(f"Pobrana mapa „{game_map.name}” zapisana w: {path}", flush=True)
     return path
-
-
-def share_old_downloads():
-    """Jednorazowo (0.0.3.6): mapy pobrane wcześniej – leżące tylko w schowku – trafiają do
-    „Moich map\\pobrane”. Znacznik w schowku pilnuje, żeby usunięte przez gracza nie wracały."""
-    folder = cache_dir()
-    marker = os.path.join(folder, ".udostepnione")
-    if not os.path.isdir(folder) or os.path.exists(marker):
-        return
-    files = sorted((os.path.getmtime(os.path.join(folder, fn)), fn)
-                   for fn in os.listdir(folder) if fn.endswith(".json"))
-    for _mtime, fn in files:                     # od najstarszej: najnowsza wersja mapy wygrywa
-        try:
-            share_download(load_file(os.path.join(folder, fn)))
-        except (OSError, ValueError):
-            pass
-    try:
-        with open(marker, "w", encoding="utf-8") as f:
-            f.write("Mapy z tego schowka skopiowano do Dokumenty/MiskiLL/mapy/pobrane (0.0.3.6).\n")
-    except OSError:
-        pass
 
 
 if __name__ == "__main__":

@@ -2,7 +2,8 @@
 rem ================================================================
 rem  Buduj_Instalator.bat - buduje gre "Miski LL" i jej instalator
 rem
-rem  1) sprawdza Pythona i biblioteki (instaluje tylko brakujace),
+rem  1) sprawdza Pythona i wersje bibliotek (sprawdz_biblioteki.py;
+rem     pip tylko dla brakujacych albo zlych wersji),
 rem  2) buduje pliki .exe w trybie katalogu (PyInstaller)
 rem     -> dist\MiskiLL\,
 rem  3) buduje instalator (Inno Setup 7 lub 6, MiskiLL.iss)
@@ -103,12 +104,6 @@ if errorlevel 1 (
 
 rem --- 2. Biblioteki: pip tylko dla brakujacych ----------------------
 echo [2/4] Sprawdzam biblioteki ...
-call :need ursina "ursina>=8.3"
-if errorlevel 1 goto :fail
-call :need panda3d "panda3d"
-if errorlevel 1 goto :fail
-call :need PyInstaller "pyinstaller>=6.10"
-if errorlevel 1 goto :fail
 rem okno serwera: CustomTkinter (wymaga Tcl/Tk, ktory jest w zwyklym instalatorze Pythona)
 %PY% -c "import tkinter" >nul 2>nul
 if errorlevel 1 (
@@ -116,8 +111,16 @@ if errorlevel 1 (
     echo        Uruchom ponownie instalator Pythona z python.org: Modify - zaznacz "tcl/tk and IDLE".
     goto :fail
 )
-call :need customtkinter "customtkinter>=5.2"
-if errorlevel 1 goto :fail
+rem wersje bibliotek z requirements.txt i requirements-narzedzia.txt; pip tylko, gdy cos nie pasuje
+rem (pip zmienia wtedy tylko to, czego brak albo co ma wersje spoza zakresu)
+%PY% sprawdz_biblioteki.py
+if errorlevel 1 (
+    echo       Instaluje: pip install -r requirements.txt -r requirements-narzedzia.txt
+    %PY% -m pip install -r requirements.txt -r requirements-narzedzia.txt
+    if errorlevel 1 goto :fail
+    %PY% sprawdz_biblioteki.py
+    if errorlevel 1 goto :fail
+)
 
 rem --- 3. Pliki .exe w trybie katalogu -------------------------------
 echo [3/4] Buduje pliki .exe (to potrwa kilka minut) ...
@@ -125,6 +128,9 @@ if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 rem edytor map z aktualnym numerem wersji (edytor_map.html z edytor_map_zrodlo.html)
 %PY% mapa.py >nul
+if errorlevel 1 goto :fail
+rem numer wersji ma byc ten sam w common.py, wersja.txt, edytor_map.html i CHANGELOG.md
+%PY% sprawdz_wersje.py
 if errorlevel 1 goto :fail
 rem przepis MiskiLL.spec jest zapisany na koncu tego pliku (za znacznikiem)
 %PY% -c "import sys; m='### '+'MiskiLL.spec ###'; t=open(sys.argv[1], encoding='ascii').read(); open('MiskiLL.spec', 'w', encoding='ascii').write(t.split(m)[-1].lstrip())" "%~f0"
@@ -154,17 +160,6 @@ echo ================================================================
 start "" explorer /select,"%~dp0MiskiLL-Instalator-%VER%.exe"
 pause
 exit /b 0
-
-rem --- :need modul "pakiet pip" - instaluje tylko, gdy modulu brak --
-:need
-%PY% -c "import %~1" >nul 2>nul
-if not errorlevel 1 (
-    echo       %~1 - jest
-    exit /b 0
-)
-echo       %~1 - brak, instaluje "%~2" ...
-%PY% -m pip install "%~2"
-exit /b %errorlevel%
 
 :fail
 if exist MiskiLL.spec del /q MiskiLL.spec
@@ -256,7 +251,7 @@ def version_resource(description, internal_name):
 
 
 def program(script, name, description, extra_datas=(), with_engine=False, window=False):
-    """with_engine: gra (Ursina/Panda3D, bez tkintera); window: serwer z oknem (bez konsoli)."""
+    """with_engine: gra (Ursina/Panda3D, bez tkintera); window: bez okna konsoli (dziennik w pliku)."""
     analysis = Analysis(
         [str(ROOT / script)],
         pathex=[str(ROOT)],
@@ -271,7 +266,7 @@ def program(script, name, description, extra_datas=(), with_engine=False, window
         pyz, analysis.scripts, [],
         exclude_binaries=True,
         name=name,
-        console=not window,  # gra: konsola z komunikatami; serwer: tylko jego wlasne okno
+        console=not window,  # 0.0.6.41: gra i serwer bez konsoli - komunikaty w %APPDATA%\MiskiLL\gra.log / serwer.log
         upx=False,
         version=version_resource(description, name),
         icon=str(ICON) if ICON.exists() else None,
@@ -279,7 +274,7 @@ def program(script, name, description, extra_datas=(), with_engine=False, window
     return analysis, exe
 
 
-client_a, client_exe = program("client.py", DIST_NAME, f"{APP_NAME} \u2013 gra", with_engine=True)
+client_a, client_exe = program("client.py", DIST_NAME, f"{APP_NAME} \u2013 gra", with_engine=True, window=True)
 server_a, server_exe = program("server.py", f"{DIST_NAME}-Serwer", f"{APP_NAME} \u2013 serwer LAN", window=True)
 
 coll = COLLECT(

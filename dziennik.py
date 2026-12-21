@@ -1,0 +1,125 @@
+"""Dziennik programu w pliku (0.0.6.41): %APPDATA%\\MiskiLL\\gra.log albo serwer.log (Linux: ~/.config/miskill).
+
+Gra w wersji .exe nie ma już okna konsoli (dzieciom wyglądało jak błąd) – wszystko, co wypisuje (print, błędy,
+ślady wyjątków), trafia do pliku. Gdy konsola jest (uruchomienie ze źródeł), tekst idzie i tam, i do pliku.
+
+Plik nie rośnie bez końca: gdy przekroczy MAX_BYTES, staje się <nazwa>.1.log (poprzedni .1.log jest kasowany),
+a dziennik zaczyna się od nowa – na dysku leży więc najwyżej ok. 2 × MAX_BYTES na program.
+"""
+import os
+import sys
+import threading
+import time
+
+MAX_BYTES = 1024 * 1024        # 1 MB na plik (+ jeden starszy plik .1.log)
+
+
+class _LogFile:
+    """Plik dziennika wspólny dla stdout i stderr, z obcinaniem rozmiaru (bezpieczny dla wątków)."""
+
+    def __init__(self, path, max_bytes):
+        self.path, self.max_bytes = path, max_bytes
+        self.lock = threading.Lock()
+        self.file = None
+        self.size = 0
+        self._open()
+
+    def _open(self):
+        try:
+            self.file = open(self.path, "a", encoding="utf-8", errors="replace")
+            self.size = self.file.tell()
+        except OSError:
+            self.file = None
+
+    def _rotate(self):
+        """Za duży plik: zostaje jako .1.log (starszy .1.log znika), piszemy do nowego."""
+        old = os.path.splitext(self.path)[0] + ".1.log"
+        try:
+            self.file.close()
+        except OSError:
+            pass
+        try:
+            os.replace(self.path, old)
+        except OSError:                # np. plik otwarty przez drugą kopię programu – wtedy po prostu od nowa
+            try:
+                open(self.path, "w", encoding="utf-8").close()
+            except OSError:
+                pass
+        self._open()
+
+    def write(self, text):
+        with self.lock:
+            if self.file is None:
+                return
+            try:
+                self.file.write(text)
+                self.size += len(text.encode("utf-8", "replace"))
+                if text.endswith("\n"):
+                    self.file.flush()
+                if self.size > self.max_bytes:
+                    self._rotate()
+            except (OSError, ValueError):
+                pass
+
+    def flush(self):
+        with self.lock:
+            if self.file is not None:
+                try:
+                    self.file.flush()
+                except (OSError, ValueError):
+                    pass
+
+
+class _Stream:
+    """sys.stdout / sys.stderr: tekst do konsoli (jeśli jest) i do wspólnego pliku dziennika."""
+
+    def __init__(self, log, console):
+        self.log, self.console = log, console
+
+    def write(self, text):
+        if self.console is not None:
+            try:
+                self.console.write(text)
+            except (OSError, ValueError, UnicodeError):
+                pass
+        if text:
+            self.log.write(text)
+        return len(text)
+
+    def flush(self):
+        if self.console is not None:
+            try:
+                self.console.flush()
+            except (OSError, ValueError):
+                pass
+        self.log.flush()
+
+    def isatty(self):
+        return False
+
+    @property
+    def encoding(self):
+        return "utf-8"
+
+
+def log_path(name):
+    import settings
+    return os.path.join(settings.settings_dir(), f"{name}.log")
+
+
+def setup(name, header="", max_bytes=MAX_BYTES):
+    """Kieruje sys.stdout i sys.stderr do dziennika `name`.log (też gdy konsoli nie ma – .exe bez konsoli).
+    Zwraca ścieżkę pliku albo None, gdy pliku nie da się otworzyć (wtedy wszystko zostaje jak było)."""
+    path = log_path(name)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) > max_bytes:
+            os.replace(path, os.path.splitext(path)[0] + ".1.log")
+    except OSError:
+        pass
+    log = _LogFile(path, max_bytes)
+    if log.file is None:
+        return None
+    sys.stdout, sys.stderr = _Stream(log, sys.stdout), _Stream(log, sys.stderr)
+    log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} {header}\n")
+    return path

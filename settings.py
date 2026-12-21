@@ -14,7 +14,7 @@ DEFAULTS = {
     "sensitivity": 1.0,      # czułość myszy: 1.0 = 0,03° obrotu na piksel ruchu (od 0.0.0.8)
     "invert_y": False,       # odwrócona oś pionowa myszy
     "fullscreen": True,      # pełny ekran
-    "sens_scale": 2,         # skala czułości: 1 = do 0.0.0.7 (0,1°/px), 2 = od 0.0.0.8 (0,03°/px)
+    "sens_scale": 2,         # skala czułości: 2 = od 0.0.0.8 (0,03°/px); zostaje w pliku, żeby stara gra nie przeliczała
     "fov": 100,              # pole widzenia w stopniach (w poziomie); do 0.0.1.2 na sztywno 90
     "resolution": "",        # "" = natywna rozdzielczość monitora, albo np. "1920x1080"
     "last_server": "",       # ostatnio wybrany serwer z listy w menu: "nazwa-komputera:port" (od 0.0.3.4)
@@ -23,7 +23,6 @@ FOV_MIN, FOV_MAX = 70, 120
 NAME_LIMIT = 16
 SENS_MIN, SENS_MAX = 0.1, 10.0
 DEG_PER_PIXEL = 0.03         # przy czułości 1.0 (do 0.0.0.7 było 0.1 – za szybko)
-OLD_DEG_PER_PIXEL = 0.1
 
 
 def parse_resolution(text):
@@ -77,53 +76,16 @@ def normalize(data):
 
 
 def exists():
-    _migrate_old_name()
     return os.path.exists(settings_path())
 
 
-def _migrate_old_name():
-    """Gra nazywała się wcześniej „Miśkillerzy”: przenieś ustawienia ze starego folderu (raz)."""
-    if sys.platform == "win32":
-        old = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Miskillerzy", "ustawienia.json")
-    else:
-        old = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
-                           "miskillerzy", "ustawienia.json")
-    if not os.path.exists(settings_path()) and os.path.exists(old):
-        try:
-            os.makedirs(settings_dir(), exist_ok=True)
-            with open(old, encoding="utf-8") as src, open(settings_path(), "w", encoding="utf-8") as dst:
-                dst.write(src.read())
-        except OSError:
-            pass
-
-
 def load():
-    _migrate_old_name()
     try:
         with open(settings_path(), encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return dict(DEFAULTS)
-    if isinstance(data, dict) and data.get("sens_scale") != 2:
-        data = _convert_old_sensitivity(data)
-        save(data)
     return normalize(data)
-
-
-def _convert_old_sensitivity(data):
-    """Do 0.0.0.7 czułość 1 była dużo za szybka. Domyślne stare 1 staje się nowym 1,
-    a czułość ustawioną ręcznie przeliczamy tak, żeby mysz obracała tak samo jak wcześniej."""
-    data = dict(data)
-    try:
-        old = float(data.get("sensitivity", 1.0))
-    except (TypeError, ValueError):
-        old = 1.0
-    if abs(old - 1.0) > 1e-6:
-        data["sensitivity"] = old * OLD_DEG_PER_PIXEL / DEG_PER_PIXEL
-    else:
-        data["sensitivity"] = DEFAULTS["sensitivity"]
-    data["sens_scale"] = 2
-    return data
 
 
 def save(data):
