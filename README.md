@@ -1,4 +1,4 @@
-# Miśki LL – wersja 0.0.5.0
+# Miśki LL
 
 Zręcznościowa gra FPS dla dzieci w sieci lokalnej (LAN), w której rywalizują ze sobą misie:
 drużyna misiów brunatnych kontra drużyna misiów polarnych. Historia zmian: [CHANGELOG.md](CHANGELOG.md).
