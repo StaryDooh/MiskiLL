@@ -1,12 +1,13 @@
 {
  "format": "miski-ll-mapa",
- "version": 3,
+ "version": 4,
  "name": "Smaczne popołudnie",
  "author": "Krzysztof Markowski",
  "width": 41,
  "height": 41,
  "modes": [
   "dm",
+  "tdm",
   "ctf"
  ],
  "stories": [

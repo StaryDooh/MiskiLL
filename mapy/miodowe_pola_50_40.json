@@ -1,12 +1,13 @@
 {
  "format": "miski-ll-mapa",
- "version": 3,
+ "version": 4,
  "name": "Miodowe pola",
  "author": "Krzysztof Markowski",
  "width": 50,
  "height": 40,
  "modes": [
   "dm",
+  "tdm",
   "ctf"
  ],
  "stories": [

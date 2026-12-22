@@ -39,9 +39,11 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
 3. Chcesz coś zmienić? Po lewej stronie okna wybierz:
    a) MAPĘ - z listy (przycisk ze strzałką w kółku odświeża listę,
       gdy dodasz nową mapę).
-   b) TRYB GRY - "Flagi (CTF)" albo "Każdy na każdego".
+   b) TRYB GRY - "Flagi (CTF)", "Drużynowa" albo
+      "Każdy na każdego".
    c) DO ILU WYGRYWA SIĘ RUNDĘ: w trybie flag - ile flag,
-      w trybie "Każdy na każdego" - ile fragów (zestrzeleń misiów).
+      w trybie "Każdy na każdego" - ile fragów (zestrzeleń misiów),
+      w trybie "Drużynowa" - ile fragów całej drużyny.
    d) BOTY (misie sterowane przez komputer): od 0 do 16.
       Przykład: 6 -> w grze zawsze będzie 6 misiów.
       Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
@@ -71,7 +73,7 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    (np. "Miś 2"). Nazwy "Bot-..." mają tylko boty.
    Pole "Przedrostek Bot-" w oknie serwera: gdy jest odznaczone, boty
    nazywają się bez "Bot-" (np. "Gumiś" zamiast "Bot-Gumiś").
-   PRZYDZIAŁ DO DRUŻYN (tryb "Zdobądź flagę") - przełącznik w oknie:
+   PRZYDZIAŁ DO DRUŻYN (flagi i walka drużynowa) - przełącznik:
    "Autobalans" - drużyny dobiera serwer i o nic nie pyta.
    "Wybierają gracze" - każdy sam wybiera drużynę, gdy wchodzi do gry.
    Po zmianie kliknij [Restart].
@@ -269,12 +271,25 @@ ZASADY (tryb "Zdobądź flagę")
 
 
 ---------------------------------------------------------------------
+ZASADY (tryb "Walka drużynowa")
+---------------------------------------------------------------------
+- Misie BRUNATNE kontra misie POLARNE, ale bez flag.
+- Trafiaj misie z drugiej drużyny. Każdy zestrzelony miś to punkt
+  dla CAŁEJ Twojej drużyny.
+- Wygrywa drużyna, która pierwsza zdobędzie 30 punktów
+  (wynik widać u góry ekranu).
+- Trafiony miś wraca po 6 sekundach. Swoich nie da się zranić.
+- Drużyny wybiera się tak samo jak w trybie z flagami.
+
+
+---------------------------------------------------------------------
 KONIEC RUNDY I GŁOSOWANIE
 ---------------------------------------------------------------------
 - W trybie "Każdy na każdego" wygrywa miś, który pierwszy
   zestrzeli 15 misiów (u góry ekranu widać, kto prowadzi).
 - Po każdej rundzie gracze głosują:
-  1. najpierw na TRYB GRY - flagi albo każdy na każdego,
+  1. najpierw na TRYB GRY - flagi, walka drużynowa
+     albo każdy na każdego,
   2. potem na NASTĘPNĄ MAPĘ - pierwsza opcja to "Nie zmieniaj"
      (gramy dalej na tej samej mapie), pod nią 5 losowych innych
      map, na których da się grać w wybranym trybie.
@@ -341,6 +356,9 @@ WŁASNE MAPY
 1. Menu Start -> Miśki LL -> "Edytor map".
    Edytor otworzy się w przeglądarce internetowej.
 2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty).
+   Zaznacz "Tryby gry", do których jest Twoja mapa - jeden, dwa
+   albo wszystkie. Bez tego nie da się na niej zagrać.
+   Flagi są potrzebne tylko do trybu "Przechwytywanie flagi".
 3. Kliknij "Zapisz mapę" i zapisz plik w folderze "Moje mapy"
    (Menu Start -> Miśki LL -> "Moje mapy").
 4. W oknie serwera wybierz swoją mapę z listy i kliknij [Restart].

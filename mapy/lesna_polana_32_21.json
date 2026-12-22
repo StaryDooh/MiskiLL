@@ -1,12 +1,13 @@
 {
  "format": "miski-ll-mapa",
- "version": 3,
+ "version": 4,
  "name": "Leśna polana",
  "author": "Krzysztof Markowski",
  "width": 32,
  "height": 21,
  "modes": [
   "dm",
+  "tdm",
   "ctf"
  ],
  "stories": [

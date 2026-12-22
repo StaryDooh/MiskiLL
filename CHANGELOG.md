@@ -10,6 +10,112 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.1.3.6] - 2026-12-22
+
+### Dodano
+- **Dwie nowe mapy** od autora gry: „Domki” i „Dwie wieże” (obie 64×64, parter i piętra 1 i 2).
+  Na obu da się grać we wszystkich trybach.
+
+### Techniczne
+- Protokół (21) i format mapy (4) bez zmian – gra i serwer od 0.1.3.2 współpracują z 0.1.3.6.
+
+## [0.1.3.5] - 2026-12-22
+
+### Naprawiono
+- **Rozłączanie z serwerem na dużych mapach** (np. 64×64 z betonem prawie na całym parterze i dwoma piętrami).
+  Gra budowała taki świat ponad 5 sekund, w tym czasie nie odzywała się do serwera i serwer uznawał,
+  że gracz stracił połączenie. Teraz ta sama mapa wczytuje się w ułamku sekundy, a wygląd map się nie zmienił.
+
+### Techniczne
+- `modele.blocks_mesh`: ściany, podłogi i podwyższenia jako gotowa siatka bez niewidocznych ścianek, zamiast osobnego
+  obiektu na każdą kratkę i `combine()` (czas rósł z kwadratem liczby kratek).
+- Protokół (21) i format mapy (4) bez zmian. Poprawka jest w grze, nie w serwerze – zaktualizować trzeba ją
+  na komputerach graczy; serwer od 0.1.3.2 współpracuje z 0.1.3.5.
+
+## [0.1.3.4] - 2026-12-22
+
+### Dodano
+- **Edytor map: powiększanie rysowanej mapy** – kółkiem myszy (w miejscu kursora), przyciskami „−” i „+” nad mapą
+  albo klawiszami `-` i `+`. Przycisk „Cała mapa” wraca do widoku całości. Na dużych mapach (64×64) kratki nie są już za małe.
+- **Przesuwanie powiększonej mapy:** środkowy przycisk myszy, spacja z lewym przyciskiem, strzałki albo paski przewijania.
+
+### Zmieniono
+- Środkowy przycisk myszy w edytorze już nie rysuje – przesuwa widok.
+
+### Techniczne
+- Protokół (21) i format mapy (4) bez zmian – gra i serwer od 0.1.3.2 współpracują z 0.1.3.4.
+
+## [0.1.3.3] - 2026-12-22
+
+### Naprawiono
+- **Edytor map: „Podłoga” rysuje od razu wybranym rodzajem** (trawa, beton, deski), także na pustych kratkach piętra.
+  Wcześniej nowa podłoga na piętrze była zawsze z desek i trzeba było ją potem przemalować na beton.
+  Kolejność klikania („Podłoga” i „Beton”) nie ma znaczenia, a kolor przy „Podłodze” pokazuje wybrany rodzaj.
+- Start, flaga albo broń postawiona na pustej kratce piętra też dostaje podłogę wybranego rodzaju.
+
+### Dodano
+- **Przycisk „Zmień tylko rodzaj”** w edytorze: przemalowuje gotową podłogę, a starty, flagi, bronie i ściany zostawia.
+
+### Techniczne
+- Protokół (21) i format mapy (4) bez zmian – gra i serwer 0.1.3.2 współpracują z 0.1.3.3.
+
+## [0.1.3.2] - 2026-12-22
+
+### Zmieniono
+- **Edytor map: każdy tryb gry włącza się i wyłącza osobno**, także „Każdy na każdego”. Zaznaczenie „Przechwytywania flagi”
+  nie zaznacza już samo „Walki drużynowej”. W pliku mapy są dokładnie te tryby, które wybrał autor.
+- **Serwer i głosowanie trzymają się wyboru autora:** mapa bez „Każdy na każdego” nie pojawi się w tym trybie.
+  Gdy mapa nie pasuje do wybranego trybu, serwer pisze, do jakich trybów jest przeznaczona.
+
+### Dodano
+- **Przypomnienie w edytorze:** dopóki nie zaznaczysz przynajmniej jednego trybu, nad mapą widać napis „Zaznacz tryb gry!”,
+  a „Sprawdzenie mapy” pokazuje błąd. Nowa mapa zaczyna bez zaznaczonych trybów. Zapisać można także mapę bez trybu
+  (np. niedokończoną), ale nie da się na niej grać.
+
+### Techniczne
+- **Format mapy 4** (`"version": 4`): `modes` to dokładna lista trybów. Mapy ze starszych wersji działają jak dotąd:
+  zawsze „każdy na każdego”, a mapy z flagami także walka drużynowa. Edytor zapisuje każdą mapę już w nowym formacie;
+  starsze wersje gry jej nie wczytają.
+- **Protokół 21** – gra i serwer muszą być w wersji 0.1.3.2.
+
+## [0.1.3.1] - 2026-12-22
+
+### Zmieniono
+- **Edytor map tworzy mapy od 8×8 do 64×64 kratek** (było od 4×4). Gdy wpiszesz inny rozmiar, edytor ustawi najbliższy
+  dozwolony i to napisze. Stare, mniejsze mapy dalej działają w grze; edytor je wczyta, ale przed zapisem poprosi o powiększenie.
+- **README opisuje obecną grę:** trzy tryby, sześć broni (tabela z klawiszami, obrażeniami i pociskami), amunicja,
+  bronie botów i format map z bronią. Zniknęły numer wersji z tytułu i dopiski „od wersji…” – historia zmian jest tylko tutaj.
+- **Nowe zrzuty ekranu** gry, menu ustawień i edytora map; wszystkie trzy są teraz w README.
+
+### Naprawiono
+- `Instrukcja.txt` znowu ma końce linii Windows (CRLF).
+
+### Techniczne
+- Protokół bez zmian (20) – gra i serwer 0.1.3.0 współpracują z 0.1.3.1.
+
+## [0.1.3.0] - 2026-12-22
+
+### Dodano
+- **Nowy tryb gry: „Walka drużynowa” (`tdm`).** Misie brunatne kontra polarne, bez flag. Każde zestrzelenie misia
+  z drugiej drużyny to punkt całej drużyny; wygrywa drużyna, która pierwsza zdobędzie 30 punktów. Trafiony miś wraca
+  po 6 s, swoich nie da się zranić.
+  - Drużyny działają jak w trybie flag: autobalans albo wybór przez graczy, różnica najwyżej 1 miś, żadna drużyna
+    nie jest pusta. Gdy po głosowaniu tryb zmienia się z flag na walkę drużynową (albo odwrotnie), drużyny zostają.
+  - Tryb jest w oknie serwera („Drużynowa”), w `serwer.cfg` (`tryb "tdm"`), w opcji `--mode tdm` i w głosowaniu po rundzie.
+  - Limit punktów (1–100) ustawia suwak w oknie serwera, `fragi_druzyn` w `serwer.cfg` albo opcja `--fragi-druzyn`.
+- **Na każdej mapie z flagami da się grać w walkę drużynową** – flagi i podesty baz są wtedy ukryte. Dotyczy to też
+  własnych map zapisanych w starszym edytorze: nie trzeba ich zapisywać od nowa.
+- **Edytor map: oznaczenie „Walka drużynowa”.** Zaznaczenie „Przechwytywania flagi” samo zaznacza też walkę drużynową.
+  Mapa tylko z „Walką drużynową” nie potrzebuje flag (wystarczą starty obu drużyn) i nie nadaje się do trybu flag.
+  Gdy na takiej mapie zostały flagi, edytor podpowiada, że w grze nie będzie ich widać.
+
+### Zmieniono
+- Wszystkie 9 map dołączonych do gry ma oznaczenie „Walka drużynowa”.
+
+### Techniczne
+- **Protokół 20** – gra i serwer muszą być w wersji 0.1.3.0.
+- Format mapy bez zmian (3). Nowe oznaczenie zmienia skróty map z flagami, więc spis skrótów (`skroty_map.json`) liczy się raz od nowa.
+
 ## [0.1.2.2] - 2026-12-22
 
 ### Zmieniono

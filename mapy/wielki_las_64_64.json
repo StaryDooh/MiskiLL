@@ -1,12 +1,13 @@
 {
  "format": "miski-ll-mapa",
- "version": 3,
+ "version": 4,
  "name": "Wielki las",
  "author": "Krzysztof Markowski",
  "width": 64,
  "height": 64,
  "modes": [
   "dm",
+  "tdm",
   "ctf"
  ],
  "stories": [

@@ -82,6 +82,36 @@ def tube_mesh(sides=20):
         tris += [a, b, c, b, d, c]
     return Mesh(vertices=verts, triangles=tris, normals=norms)
 
+
+# --- Bryły świata (ściany, podłogi, podwyższenia) ---------------------
+def blocks_mesh(cells, y0, y1):
+    """Jedna siatka z prostopadłościanów 1×1 na kratkach cells, od wysokości y0 do y1 (0.1.3.5).
+
+    Ścianki między sąsiednimi kratkami tej samej bryły są niewidoczne, więc ich nie ma."""
+    # (sąsiad, za którym ścianka jest niewidoczna; normalna; rogi: x, góra?, z)
+    faces = (
+        ((0, -1), (0, 0, -1), ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0))),
+        ((0, 1), (0, 0, 1), ((1, 0, 1), (0, 0, 1), (0, 1, 1), (1, 1, 1))),
+        ((-1, 0), (-1, 0, 0), ((0, 0, 1), (0, 0, 0), (0, 1, 0), (0, 1, 1))),
+        ((1, 0), (1, 0, 0), ((1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0))),
+        (None, (0, 1, 0), ((0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1))),
+        (None, (0, -1, 0), ((0, 0, 1), (1, 0, 1), (1, 0, 0), (0, 0, 0))),
+    )
+    corner_uvs = ((0, 0), (1, 0), (1, 1), (0, 1))
+    present = set(cells)
+    verts, tris, norms, uvs = [], [], [], []
+    for ix, iy in cells:
+        for side, normal, corners in faces:
+            if side is not None and (ix + side[0], iy + side[1]) in present:
+                continue
+            i = len(verts)
+            verts += [(ix + x, y1 if up else y0, iy + z) for x, up, z in corners]
+            norms += [normal] * 4
+            uvs += corner_uvs
+            tris += (i, i + 1, i + 2, i + 2, i + 3, i)
+    return Mesh(vertices=verts, triangles=tris, normals=norms, uvs=uvs)
+
+
 # --- Kolorowy pistolecik na kulki (0.0.5.0) ----------------------------
 # Wzór od autora: pistolet do paintballa – grafitowy korpus, turkusowe wstawki, pomarańczowe dodatki,
 # przezroczysty zasobnik pełen kolorowych kulek na górze. Tylko wygląd: strzela jak dawny Miodomiot.

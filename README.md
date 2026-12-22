@@ -1,10 +1,20 @@
-# Miśki LL – wersja 0.0.5.0
+# Miśki LL
 
 Zręcznościowa gra FPS dla dzieci w sieci lokalnej (LAN), w której rywalizują ze sobą misie:
-drużyna misiów brunatnych kontra drużyna misiów polarnych. Historia zmian: [CHANGELOG.md](CHANGELOG.md).
+drużyna misiów brunatnych kontra drużyna misiów polarnych albo każdy na każdego.
 Klient w prawdziwym 3D (Ursina / Panda3D), serwer w czystym Pythonie (UDP).
+Historia zmian: [CHANGELOG.md](CHANGELOG.md).
 
-![Zrzut ekranu](zrzut_ekranu.png)
+![Walka misiów na mapie „Miodowy most”](zrzut_ekranu.png)
+
+**W skrócie:**
+
+- do 16 misiów naraz – ludzie i boty; boty zajmują wolne miejsca, więc da się grać także w pojedynkę,
+- trzy tryby: **przechwytywanie flagi**, **walka drużynowa** i **każdy na każdego**; po rundzie gracze głosują na tryb i mapę,
+- sześć broni na kolorowe kulki: psikacz, pompka, szturmak, polewaczka, bazia i snajpa,
+- 9 map, część z jednym albo dwoma piętrami, i **edytor map** w przeglądarce; nową mapę gracze dostają od serwera sami,
+- okno serwera: mapa, tryb, boty i ich poziom, podział na drużyny, blokowanie graczy,
+- gra sama znajduje serwer w sieci lokalnej; instalator dla Windows.
 
 ## Instalator (dla graczy)
 
@@ -16,10 +26,10 @@ Najprościej: uruchom **`MiskiLL-Instalator-<wersja>.exe`**. Instalator:
 - instaluje grę (domyślnie dla wszystkich użytkowników; w okienku można wybrać „tylko dla mnie”, wtedy bez administratora),
 - dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Aktualizacja** (strona najnowszego wydania na GitHubie), **Moje mapy**, opcjonalnie na pulpicie,
 - może dodać regułę Zapory Windows dla sieci prywatnej (sieć domowa powinna być w Windows ustawiona jako *prywatna*);
-  od 0.0.4.12 po zaznaczeniu tej opcji pyta w osobnym oknie, czy zezwolić na grę także w sieciach *publicznych*
+  po zaznaczeniu tej opcji pyta w osobnym oknie, czy zezwolić na grę także w sieciach *publicznych*
   („Tak” = reguła `profile=private,public`, domyślnie „Nie”; instalacja cicha = tylko prywatna),
 - folderu na własne mapy (`Dokumenty\MiskiLL\mapy`) nie tworzy – zakłada go sama gra albo serwer przy starcie,
-  zawsze w Dokumentach osoby, która gra (od 0.0.4.0; ważne, gdy grę instaluje rodzic hasłem administratora
+  zawsze w Dokumentach osoby, która gra (ważne, gdy grę instaluje rodzic hasłem administratora
   na koncie dziecka). Skróty „Moje mapy” i „Edytor map” uruchamiają `MiskiLL-Serwer.exe --otworz-mapy` / `--edytor`,
   który zakłada folder i otwiera go (albo edytor), bez okna serwera.
 
@@ -52,7 +62,7 @@ Potrzebny Python 3.11 lub nowszy (3.10 na Windows nierówno odmierza ticki serwe
 pip install -r requirements.txt
 ```
 
-Wersje bibliotek mają górną granicę (od 0.0.6.36): Ursina 8.3 (szybsza pętla klatki `efekty.install_fast_update`
+Wersje bibliotek mają górną granicę: Ursina 8.3 (szybsza pętla klatki `efekty.install_fast_update`
 zna tylko tę wersję), Panda3D 1.10, CustomTkinter 5. Nowszą wersję dopuszczać świadomie, po sprawdzeniu gry.
 Narzędzia autora (PyInstaller, Pillow dla `tekstury.py`) są w `requirements-narzedzia.txt`;
 `python sprawdz_biblioteki.py` pokazuje, czy zainstalowane biblioteki pasują.
@@ -69,14 +79,14 @@ Ursina jest potrzebna tylko klientowi. Serwer potrzebuje CustomTkintera (okno se
 
 Ten katalog można też po prostu skopiować na inny komputer i uruchomić `MiskiLL.exe` – bez instalatora.
 
-**Dziennik (od 0.0.6.41):** gra i serwer w wersji .exe nie mają okna konsoli. Komunikaty i błędy zapisują się
+**Dziennik:** gra i serwer w wersji .exe nie mają okna konsoli. Komunikaty i błędy zapisują się
 w `%APPDATA%\MiskiLL\gra.log` i `serwer.log` (ze źródeł – także w konsoli). Plik większy niż 1 MB staje się
 `gra.1.log` (starszy jest kasowany), więc na dysku leżą najwyżej ok. 2 MB na program (`dziennik.py`).
 Gdy gra .exe zakończy się błędem, okienko podaje ścieżkę do dziennika.
-Od 0.0.6.42 gra zapisuje tam też wiersze `EKRAN […]` (DPI, monitory, rozmiar okna) – przy kłopotach z pełnym
+Gra zapisuje tam też wiersze `EKRAN […]` (DPI, monitory, rozmiar okna) – przy kłopotach z pełnym
 ekranem warto przysłać `gra.log`.
 
-**Odporność serwera (od 0.1.0.0):** błąd sieci (np. chwilowo wyłączone Wi-Fi) ani nieprzewidziany błąd w grze
+**Odporność serwera:** błąd sieci (np. chwilowo wyłączone Wi-Fi) ani nieprzewidziany błąd w grze
 nie zatrzymują serwera – trafiają do `serwer.log`, a gra trwa. Gdyby serwer mimo to stanął, okno serwera samo
 uruchomi go ponownie (najwyżej 3 razy w ciągu 5 minut).
 Katalog `_internal` musi zostać obok plików .exe. Windows może ostrzec przed nieznanym wydawcą
@@ -88,7 +98,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
 
 1. Na jednym komputerze uruchom serwer. Otwiera się **okno serwera** (CustomTkinter) i serwer od razu
    działa z ostatnimi ustawieniami; przy pierwszym uruchomieniu: „Leśna Polana 32-21”, 6 botów, poziom 30.
-   W oknie zmienia się mapę, tryb (flagi / każdy na każdego), limit flag albo fragów, liczbę botów i ich poziom;
+   W oknie zmienia się mapę, tryb (flagi / walka drużynowa / każdy na każdego), limit flag albo fragów, liczbę botów i ich poziom;
    **[Restart]** uruchamia serwer z nowymi ustawieniami po 5 sekundach (gracze dostają ostrzeżenie
    w grze, a potem same łączą się ponownie i wczytują nową mapę). Okno pokazuje też graczy z wynikami,
    dziennik i adres komputera. Ustawienia są w pliku `serwer.cfg` (niżej: „Plik ustawień
@@ -96,26 +106,26 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    **Blokowanie nicków:** kliknięcie nicka gracza na liście w oknie serwera (i potwierdzenie) blokuje
    ten nick na stałe – gracz od razu wylatuje z gry, a przy próbie wejścia widzi
    „Widzę Cię!!! Zmień nazwę użytkownika!” i menu z polem na nową nazwę. Wielkość liter i spacje
-   nie mają znaczenia („Zły Miś” = „złymiś”), a od 0.0.3.8 także kropki i inne znaki, liczba na końcu, ogonki,
+   nie mają znaczenia („Zły Miś” = „złymiś”), a także kropki i inne znaki, liczba na końcu, ogonki,
    powtórzone litery, cyfry udające litery („Z1y M1ś”) i podobne litery z cyrylicy lub greki.
    Blokada nicku z numerem („Miś 2”) nie wpuści też „Misia” – to ta sama rodzina nicków.
-   **Nicki bez powtórzeń (od 0.0.3.8):** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
+   **Nicki bez powtórzeń:** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
    („Miś 2”); przedrostek „Bot-” mają tylko boty – człowiekowi serwer go zdejmuje („Bot-Panda” → „Panda”).
    Gdy nick się zwolni, „Miś 2” sam wraca do nicku „Miś”.
-   **Przedrostek „Bot-” (od 0.0.6.37):** w oknie serwera pole „Przedrostek „Bot-” przed imionami botów” (albo opcja
+   **Przedrostek „Bot-”:** w oknie serwera pole „Przedrostek „Bot-” przed imionami botów” (albo opcja
    `--przedrostek tak|nie`, w `serwer.cfg`: `przedrostek`). Bez przedrostka boty nazywają się „Gumiś”,
    „Mariola”…; gracz, który chce imię bota, dostaje je – ten bot ustępuje mu miejsca pierwszy. Imion botów jest 16
    (`ai.BOT_NAMES`) – tyle, ile miejsc w grze.
-   **Drużyny w trybie flag (od 0.1.1.0):** przełącznik „Przydział do drużyn:” w oknie serwera (albo opcja
+   **Drużyny w trybie flag i w walce drużynowej:** przełącznik „Przydział do drużyn:” w oknie serwera (albo opcja
    `--druzyny auto|wybor`, w `serwer.cfg`: `druzyny`). „Autobalans” – drużyny dobiera serwer;
    „Wybierają gracze” – gra pyta o drużynę przy wejściu, a w menu Esc można ją zmienić. Zasady – niżej, w „Zasady trybu CTF”.
-   **Powrót po awarii (od 0.0.4.3):** gdy gra się wysypie albo zostanie zamknięta bez wychodzenia z menu,
+   **Powrót po awarii:** gdy gra się wysypie albo zostanie zamknięta bez wychodzenia z menu,
    a gracz od razu uruchomi ją znowu z tym samym nickiem, dostaje z powrotem swojego misia (wynik, drużyna,
    miejsce na mapie) – zamiast nowego misia z numerem obok „ducha”.
-   **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>` (nick z samych cyfr: `zablokuj "5"`; sam numer bez takiego gracza – komunikat, od 0.0.6.41), `odblokuj <nick>`, `zablokowane`, `pomoc`.
+   **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>` (nick z samych cyfr: `zablokuj "5"`; sam numer bez takiego gracza – komunikat), `odblokuj <nick>`, `zablokowane`, `pomoc`.
    Przycisk **Zablokowane nicki** pokazuje listę,
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.cfg`.
-   **Blokowanie adresów IP (od 0.0.3.10):** dla graczy, którzy notorycznie łamią zasady. Kliknięcie gracza
+   **Blokowanie adresów IP:** dla graczy, którzy notorycznie łamią zasady. Kliknięcie gracza
    na liście pyta: „Zablokuj nick”, „Zablokuj IP” albo „Nick i IP” (lista graczy pokazuje adres IP każdego
    człowieka). Zablokowany komputer nie wejdzie pod żadną nazwą i widzi „Ten komputer ma zakaz gry na tym
    serwerze!” (od razu, mapy też nie dostaje). Przycisk **Zablokowane IP** pokazuje listę (adres, nick
@@ -138,21 +148,23 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --mapa miodowe_wzgorza_32_21   # mapa z folderu mapy
    python server.py --limit 5      # CTF do 5 przechwyceń
    python server.py --mode dm      # każdy na każdego
+   python server.py --mode tdm     # walka drużynowa (bez flag)
+   python server.py --fragi-druzyn 40   # walka drużynowa do 40 fragów drużyny (domyślnie 30)
    python server.py --fragi 20     # każdy na każdego do 20 fragów (domyślnie 15)
    python server.py --przedrostek nie   # boty bez przedrostka „Bot-” („Gumiś” zamiast „Bot-Gumiś”)
-   python server.py --druzyny wybor     # tryb flag: drużyny wybierają gracze (auto = dobiera serwer)
+   python server.py --druzyny wybor     # flagi i walka drużynowa: drużyny wybierają gracze (auto = dobiera serwer)
    python server.py --bezczynnosc 60   # wyrzucaj stojących bez ruchu po 60 s (domyślnie 30, 0 = nigdy)
    python server.py --konsola      # bez okna (pyta o ustawienia: Enter = jak ostatnio, Z = zmień)
    python server.py --otworz-mapy  # tylko otwórz folder „Moje mapy” (założy go) – skrót z menu Start
    python server.py --edytor       # tylko otwórz edytor map w przeglądarce (najpierw założy „Moje mapy”)
    ```
-   **Wyrzucanie nieaktywnych (od 0.0.3.9):** kto przez 30 s nie chodzi, nie skacze, nie obraca się
+   **Wyrzucanie nieaktywnych:** kto przez 30 s nie chodzi, nie skacze, nie obraca się
    i nie strzela, wylatuje z gry (to nie blokada). Czas, gdy miś czeka na odrodzenie albo trwa przerwa
    po rundzie, się nie liczy. Wyrzucony widzi napis „Twój miś za długo stał bez ruchu” i wraca do gry
    jednym kliknięciem w okno (gra łączy się wtedy od nowa). Na jego miejsce wchodzi bot.
-   Od 0.0.6.40: z otwartym menu Esc (ustawienia, wpisywanie nicku) gra wysyła w `input` pole `"mn": 1`, a serwer
+   Z otwartym menu Esc (ustawienia, wpisywanie nicku) gra wysyła w `input` pole `"mn": 1`, a serwer
    czeka wtedy 2 minuty (`MENU_IDLE_TIMEOUT`); otwarcie i zamknięcie menu liczy się jako ruch.
-   **Pusta nazwa (od 0.0.6.40):** gracz bez nazwy (albo z samym „Bot-”) dostaje „Wstydliwy_1”, „Wstydliwy_2”…
+   **Pusta nazwa:** gracz bez nazwy (albo z samym „Bot-”) dostaje „Wstydliwy_1”, „Wstydliwy_2”…
    (pierwszy wolny numer) – także po zmianie nazwy na pustą w menu.
 2. Na każdym komputerze (także na tym z serwerem) uruchom klienta:
    ```
@@ -166,12 +178,12 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    Gdy przy starcie nie ma żadnego serwera, gra szuka dalej i sama połączy się z pierwszym, który się pojawi.
    Jeśli to nie pomoże, podaj adres ręcznie:
    `python client.py --host 192.168.1.20` (albo nazwa komputera z serwerem, np. `--host pokoj-tata`).
-   Gra przyjmuje pakiety tylko od tego serwera (od 0.0.3.2) – inny komputer w sieci nie podrzuci fałszywego stanu gry.
-   Uszkodzony pakiet (np. od serwera z innej wersji) gra pomija i działa dalej (od 0.0.3.3).
+   Gra przyjmuje pakiety tylko od tego serwera – inny komputer w sieci nie podrzuci fałszywego stanu gry.
+   Uszkodzony pakiet (np. od serwera z innej wersji) gra pomija i działa dalej.
 3. Firewall musi przepuszczać **UDP 27960** (gra) i **UDP 27961** (wyszukiwanie serwera).
    Windows zwykle zapyta o to przy pierwszym uruchomieniu – zezwól dla sieci prywatnej.
 
-### Plik ustawień serwera – `serwer.cfg` (od 0.1.2.0)
+### Plik ustawień serwera – `serwer.cfg`
 
 Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer tworzy go przy pierwszym uruchomieniu
 (z opisem każdego ustawienia) i czyta przy każdym starcie, w oknie i w konsoli.
@@ -184,9 +196,10 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
 |---|---|---|---|
 | `port` | 1–65535 | 27960 | port UDP serwera |
 | `mapa` | plik z folderu `mapy`, `moje/…`, `pobrane/…` albo pełna ścieżka | `lesna_polana_32_21.json` | mapa na start |
-| `tryb` | `ctf`, `dm` | `ctf` | flagi albo każdy na każdego |
+| `tryb` | `ctf`, `tdm`, `dm` | `ctf` | flagi, walka drużynowa albo każdy na każdego |
 | `limit` | 1–20 | 3 | flagi: ile przechwyceń wygrywa rundę |
 | `fragi` | 1–50 | 15 | każdy na każdego: ile fragów wygrywa rundę |
+| `fragi_druzyn` | 1–100 | 30 | walka drużynowa: ile fragów całej drużyny wygrywa rundę |
 | `druzyny` | `auto`, `wybor` | `auto` | przydział do drużyn: serwer albo gracze |
 | `boty` | 0–16 | 6 | miejsca dla botów |
 | `poziom` | 1–100 | 30 | celność botów w procentach |
@@ -208,14 +221,15 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
 
 Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 
+![Edytor map](zrzut_edytora.png)
+
 - Wybierz narzędzie po lewej (albo klawisz 1–9, 0) i maluj lewym przyciskiem myszy; prawy przywraca podłogę.
-- **Niezapisane zmiany (od 0.0.6.39):** zamknięcie albo odświeżenie karty z niezapisaną mapą – przeglądarka pyta,
+- **Niezapisane zmiany:** zamknięcie albo odświeżenie karty z niezapisaną mapą – przeglądarka pyta,
   czy na pewno. Co chwilę mapa trafia też do kopii roboczej przeglądarki (`localStorage`): po zamknięciu bez zapisu
   edytor przy następnym otwarciu proponuje jej przywrócenie. Nowa mapa, przykład albo plik zamiast niezapisanej
-  mapy – też pytanie. Mapa od 4×4 do 64×64 kratek (jak w grze; wcześniej edytor pozwalał od 8×8).
-- **Bronie** (od 0.0.6.0) – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Snajpa** (`N`) to podłoga, na której leży ta broń do podniesienia.
-  Mapa z bronią zapisuje się w formacie 3 (starsze wersje gry jej nie wczytają, napiszą, że jest z nowszej wersji);
-  mapa bez broni – dalej w formacie 2.
+  mapy – też pytanie. Mapa ma od 8×8 do 64×64 kratek. Starą, mniejszą mapę
+  gra i edytor dalej wczytują, ale przed zapisem w edytorze trzeba ją powiększyć.
+- **Bronie** – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Snajpa** (`N`) to podłoga, na której leży ta broń do podniesienia.
 - **Parter, Piętro 1 i Piętro 2** – zakładki nad siatką (albo klawisz `P`). Każde piętro maluje się osobno.
   Piętro 1 leży na wysokości poziomu 6 parteru, piętro 2 – na wysokości poziomu 6 piętra 1. Na piętrze jest dodatkowe narzędzie **Pusto (dziura)** –
   tam nie ma stropu: widać parter i można spaść. W pustych kratkach piętra edytor pokazuje tylko
@@ -226,31 +240,36 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
   (z parteru na piętro 1, z piętra 1 na piętro 2).
 - Ściana (na parterze albo piętrze 1), nad którą nie ma wyższego piętra, kończy się **murkiem** 1 m nad podłogą następnego piętra: z piętra widać
   cały parter i można strzelać w dół, ale na murek nie da się wejść ani wskoczyć. Wyższą ścianę stawia się na piętrze.
-- **Tryby gry** – zaznacz, do jakich trybów nadaje się mapa („każdy na każdego” zawsze, „przechwytywanie flagi”
-  do wyboru). Serwer nie uruchomi trybu flagi na mapie, która nie jest do niego oznaczona.
+- **Tryby gry** – zaznacz, do jakich trybów przeznaczasz mapę: „każdy na każdego”, „walka drużynowa”,
+  „przechwytywanie flagi” – każdy osobno. Dopóki nie ma żadnego, edytor pokazuje nad mapą przypomnienie.
+  Do walki drużynowej wystarczą starty obu drużyn (flagi, jeśli są na mapie, są wtedy ukryte), do przechwytywania
+  flagi potrzebne są też obie flagi. Serwer nie uruchomi trybu na mapie, która nie jest do niego oznaczona.
 - **Wysokość** maluje poziom podłogi 0–6 (pół misia na poziom). Różnica 1 poziomu to schody,
   2 poziomy trzeba przeskoczyć, wyższe stopnie są nie do przejścia (ale zeskoczyć można z każdej wysokości).
   Podwyższenia i schody są betonowe. W grze miś wchodzi na stopień od razu, a kamera dojeżdża płynnie
-  (od 0.0.6.24, `step_smooth` w `client.py`: ok. 0,2 s, najwyżej jeden stopień w tyle).
-- **Rodzaj podłogi** maluje się osobno – zmienia tylko wygląd: na parterze trawa, beton albo deski, na piętrze deski albo beton.
-- **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa CTF jest uczciwa.
+  (`step_smooth` w `client.py`: ok. 0,2 s, najwyżej jeden stopień w tyle).
+- **Powiększanie:** kółko myszy nad mapą (w miejscu kursora), przyciski **−** / **+** albo klawisze `-` / `+`;
+  **Cała mapa** wraca do widoku całości. Powiększoną mapę przesuwa się środkowym przyciskiem myszy, spacją z lewym przyciskiem,
+  strzałkami albo paskami przewijania.
+- **Rodzaj podłogi** (tylko wygląd): na parterze trawa, beton albo deski, na piętrze deski albo beton. Wybierz rodzaj i rysuj –
+  narzędzie „Podłoga” maluje od razu wybranym. **Zmień tylko rodzaj** zmienia gotową podłogę, a starty, flagi, bronie i ściany zostawia.
+- **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa drużynowa jest uczciwa.
 - Po prawej jest obracany podgląd 3D (z piętrem albo bez) i **Sprawdzenie mapy** (flagi, starty, czy da się dojść
   do flag także po schodach, czy na całe piętro da się wejść, czy miś mieści się pod stropem).
 - **Zapisz mapę** zapisuje plik `.json`. Włóż go do folderu **`Dokumenty\MiskiLL\mapy`** (skrót „Moje mapy”
   w menu Start) albo do folderu `mapy` obok serwera i uruchom serwer:
   wybierz mapę z listy w oknie serwera (i kliknij [Restart]) albo podaj `--mapa nazwa_pliku`. Gracze dostają mapę od serwera automatycznie.
 
-**Rozpowszechnianie map (od 0.0.3.6):** mapa pobrana z cudzego serwera trafia też do
+**Rozpowszechnianie map:** mapa pobrana z cudzego serwera trafia też do
 `Dokumenty\MiskiLL\mapy\pobrane`. Okno serwera pokazuje ją na liście z dopiskiem „(pobrana)”, więc każdy,
 kto zagrał na tej mapie, może postawić z nią własny serwer (a od niego pobiorą ją kolejni). Nowsza wersja
 mapy o tej samej nazwie zastępuje starszą; mapy, które gracz już ma w swoich folderach, nie są kopiowane.
-Mapy pobrane przed 0.0.3.6 (ze schowka) są kopiowane raz, przy pierwszym otwarciu listy map w serwerze.
 
-**Mapy o tej samej nazwie pliku (od 0.0.3.7):** serwer zapamiętuje mapę razem z folderem:
+**Mapy o tej samej nazwie pliku:** serwer zapamiętuje mapę razem z folderem:
 `plik.json` – mapa dołączona do gry, `moje/plik.json` – „Moje mapy”, `pobrane/plik.json` – mapa pobrana.
 Na liście w oknie serwera mapy z „Moich map” mają dopisek „(moja)”, a pobrane – „(pobrana)”, więc przerobiona
 `lesna_polana_32_21.json` w „Moich mapach” to osobna pozycja i serwer wczyta właśnie ją.
-Te same nazwy działają w `--mapa` (np. `--mapa moje/lesna_polana_32_21`); sama nazwa pliku, jak dawniej,
+Te same nazwy działają w `--mapa` (np. `--mapa moje/lesna_polana_32_21`); sama nazwa pliku
 oznacza najpierw folder gry, potem „Moje mapy”.
 
 Jak gra dostaje mapę od serwera: serwer podaje tylko nazwę mapy i jej **skrót SHA-256** (kilkadziesiąt bajtów).
@@ -265,11 +284,13 @@ W schowku zostaje 100 ostatnio używanych map.
 Żeby nie wczytywać przy tym wszystkich map z folderów, gra pamięta skrót każdego pliku mapy (ścieżka, czas
 zmiany i rozmiar pliku → nazwa i skrót) w `%APPDATA%\MiskiLL\skroty_map.json` (Linux: `~/.config/miskill/`).
 Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usunąć – gra zbuduje go od nowa.
-- Mapy domyślne (także przykłady w edytorze) – od 0.0.6.12 przerobione przez autora pod nowe bronie
-  (bronie leżą na podłodze): „Biegajnik” 64×64, „Leśna polana” 32×21, „Miodowa wieża” 32×21 (piętra 1 i 2),
-  „Miodowe pola” 50×40, „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Podniesienie” 32×21
-  (piętra 1 i 2), „Smaczne popołudnie” 41×41 (piętro 1) i „Wielki las” 64×64. Instalator przed kopiowaniem
-  usuwa cały folder `mapy` w folderze gry, więc stare mapy nie zostają.
+
+**Mapy dołączone do gry** (także przykłady w edytorze; na każdej leżą bronie i na każdej da się grać
+we wszystkich trybach): „Biegajnik” 64×64, „Domki” 64×64 (piętra 1 i 2), „Dwie wieże” 64×64 (piętra 1 i 2),
+„Leśna polana” 32×21, „Miodowa wieża” 32×21 (piętra 1 i 2),
+„Miodowe pola” 50×40, „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Podniesienie” 32×21
+(piętra 1 i 2), „Smaczne popołudnie” 41×41 (piętro 1) i „Wielki las” 64×64. Instalator przed kopiowaniem
+usuwa cały folder `mapy` w folderze gry, więc stare mapy nie zostają.
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
 (wstawia przykładowe mapy, numer wersji i rozmiary mapy z `common.py`). Format pliku mapy jest opisany w `mapa.py`.
@@ -277,27 +298,31 @@ Edytor ma własną (JavaScript) kopię zasad ruchu i sprawdzania mapy (`buildWor
 `python sprawdz_edytor.py` (wymaga Node.js) uruchamia ją na wszystkich mapach z `mapy/` i setkach ich losowo
 zepsutych odmian i porównuje werdykt z grą (`mapa.problems`) – po każdej zmianie zasad ruchu lub sprawdzania.
 
-**Wersja formatu mapy.** Od 0.0.3.0 edytor zapisuje mapy w formacie **2** (`"version": 2`): lista pięter
-`stories` (parter, piętro 1, od 0.0.3.1 także piętro 2) i tryby gry `modes`. Gra i edytor dalej wczytują stare mapy (format 1 = sam parter).
+**Wersja formatu mapy.** Edytor zapisuje format **4** (`"version": 4`): lista pięter
+`stories` (parter, piętro 1, piętro 2) i tryby gry `modes` – dokładnie te, które zaznaczył autor. Gra i edytor dalej
+wczytują stare mapy: format 1 = sam parter, formaty 2 i 3 (z bronią) nadają się zawsze do „każdy na każdego”,
+a z flagami także do walki drużynowej.
 Mapa z formatu nowszego niż gra jest odrzucana komunikatem „ta mapa jest z nowszej wersji gry” – nie wczyta się
-po cichu bez pięter. Starsze wersje gry (do 0.0.2.7) nie wczytają mapy w formacie 2 (zgłoszą błąd, zamiast jej spłaszczyć).
+po cichu bez pięter albo broni.
 
 ### Boty
 
 Boty działają wewnątrz serwera. Liczba podana przy starcie to **miejsca dla botów**:
 każdy człowiek, który dołącza, zajmuje miejsce jednego bota, a gdy wychodzi, bot wraca.
 Przykład: `--boty 6`, gra 2 ludzi → na mapie są 4 boty; dołącza trzeci człowiek → 3 boty.
-W CTF boty dopełniają drużyny ludzi do równych; bot może przejść do drugiej drużyny. Samotny człowiek ma w CTF
-zawsze choć jednego bota przeciwko sobie (jeśli miejsc dla botów jest więcej niż 0).
-W trybie każdy na każdego boty walczą w ruchu (bieg na boki, trzymanie dystansu, pościg za celem)
+W trybach drużynowych (flagi, walka drużynowa) boty dopełniają drużyny ludzi do równych; bot może przejść do drugiej
+drużyny. Samotny człowiek ma wtedy zawsze choć jednego bota przeciwko sobie (jeśli miejsc dla botów jest więcej niż 0).
+W trybach bez flag (każdy na każdego, walka drużynowa) boty walczą w ruchu (bieg na boki, trzymanie dystansu, pościg za celem)
 i wędrują po całej mapie. Na mapach z piętrem boty chodzą po schodach, wchodzą na piętro, zeskakują
 z niego i strzelają w dół albo w górę – ale tylko tam, gdzie nie zasłania strop (przez otwory i z krawędzi).
+Boty podnoszą bronie, przez które przechodzą, i dobierają je do odległości: bazia 2,5–14 kratek, snajpa od 6 kratek
+(po 0,9 s celowania), pompka do 7 kratek, poza tym polewaczka, szturmak albo psikacz (`ai.pick_weapon`).
 Boty nie skaczą: na podwyższenie wyższe o 2 poziomy nie wejdą. Gdy flaga leży w takim miejscu, czekają,
 aż wróci do bazy. Drogę liczą po grafie mapy, który serwer buduje raz przy starcie, a odległości do celu
 (flagi, bazy) są wspólne dla wszystkich botów – nawet 16 botów na mapie 64×64 zajmuje serwerowi ułamek
 milisekundy na tick.
 
-**Gdy nikt nie gra, gra stoi** (od 0.0.4.14). Bez żadnego człowieka na serwerze boty zatrzymują się tam, gdzie są,
+**Gdy nikt nie gra, gra stoi**. Bez żadnego człowieka na serwerze boty zatrzymują się tam, gdzie są,
 serwer nie liczy ticków i nie zużywa procesora – budzi się tylko na pakiety i raz na sekundę, żeby rozgłosić się
 w sieci. Pierwszy gracz, który wejdzie, od razu wznawia grę. Między pakietami serwer śpi w `select()` aż do
 następnego ticku (zamiast budzić się co 2 ms).
@@ -327,6 +352,8 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 
 ## Ustawienia
 
+![Menu ustawień](zrzut_menu.png)
+
 Ustawienia zapisują się same przy każdej zmianie w menu (Esc), w pliku `ustawienia.json`:
 
 - Windows: `%APPDATA%\MiskiLL\ustawienia.json`
@@ -334,15 +361,14 @@ Ustawienia zapisują się same przy każdej zmianie w menu (Esc), w pliku `ustaw
 
 Plik leży w folderze użytkownika, a nie w katalogu gry, więc ustawienia zostają po wgraniu
 nowszej wersji. Czułość 1,0 oznacza 0,03° obrotu na każdy piksel ruchu myszy (zakres 0,1–10).
-Do wersji 0.0.0.7 czułość 1,0 była ponad 3 razy szybsza; zapisane ustawienia są przeliczane automatycznie.
 **Pole widzenia** (70–120°, domyślnie 100°) – im większe, tym szerzej widać i tym mniejsze są misie z bliska.
 **Rozdzielczość**: „natywna” (rozdzielczość monitora) albo jedna z typowych mniejszych. Pełny ekran to zawsze
 okno bez ramek na cały monitor – gra nie zmienia trybu monitora. Mniejsza rozdzielczość na pełnym ekranie dotyczy
 tylko obrazu 3D (rozciąganego na cały ekran; napisy i menu zostają ostre) – przydaje się na słabym komputerze;
 w oknie to rozmiar okna. Nowa rozdzielczość działa na próbę: gra pyta „Czy obraz jest dobry?” i bez potwierdzenia
 w 10 s wraca do ustawienia fabrycznego: 1280x720 (na mniejszym monitorze – jego rozdzielczość). Od tego ustawienia
-gra zaczyna przy pierwszym uruchomieniu; zapisane wcześniej ustawienia zostają. Na Windowsie z powiększeniem ekranu (125%, 150%) gra rysuje w pełnej
-rozdzielczości monitora (wcześniej system rozciągał mniejszy obraz).
+gra zaczyna przy pierwszym uruchomieniu. Na Windowsie z powiększeniem ekranu (125%, 150%) gra rysuje w pełnej
+rozdzielczości monitora.
 Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ## Zasady trybu CTF (przechwytywanie flagi)
@@ -359,19 +385,28 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - Wygrywa drużyna, która pierwsza zdobędzie 3 punkty (zmienisz to opcją `--limit` albo w oknie serwera).
 - Nie da się zranić misia z własnej drużyny.
 
-## Koniec rundy i głosowanie (od 0.0.4.4)
+## Zasady walki drużynowej
 
-- **Każdy na każdego** ma teraz koniec rundy: wygrywa miś, który pierwszy zdobędzie 15 fragów (suwak
+- Brunatne kontra Polarne, bez flag. Podział na drużyny działa tak samo jak w trybie flag (wyżej).
+- Każdy frag to punkt całej drużyny. Wygrywa drużyna, która pierwsza zdobędzie 30 punktów (suwak „Wygrana po fragach
+  całej drużyny” w oknie serwera, 1–100, albo opcja `--fragi-druzyn`). Wynik widać na górze ekranu.
+- Trafiony miś wraca po 6 s na starcie swojej drużyny. Swoich nie da się zranić.
+- Gra się na mapach oznaczonych „Walka drużynowa” (jeśli mapa ma flagi, są ukryte).
+
+## Koniec rundy i głosowanie
+
+- **Każdy na każdego**: rundę wygrywa miś, który pierwszy zdobędzie 15 fragów (suwak
   „Wygrana po fragach” w oknie serwera, 1–50, albo opcja `--fragi`). Na górze ekranu: „Gramy do 15 fragów”
   i kto prowadzi.
-- Po wygranej rundzie przez 3 s widać napis o zwycięzcy, potem gracze głosują klawiszami (od 0.1.2.2 – najpierw tryb):
+- **Flagi** i **walka drużynowa**: rundę wygrywa drużyna, która pierwsza zdobędzie limit punktów (wyżej).
+- Po wygranej rundzie przez 3 s widać napis o zwycięzcy, potem gracze głosują klawiszami:
   1. **na tryb gry** – tylko tryby, w które da się grać na choć jednej mapie serwera; gdy jest jeden taki tryb,
      tego głosowania nie ma;
   2. **na następną mapę** (klawisze 1–6) – opcja 1 to **„Nie zmieniaj”** (obecna mapa), pod nią 5 map losowanych
      od nowa w każdej rundzie spośród pozostałych map serwera, które mają wybrany tryb (`VOTE_MAPS`). Gdy obecna mapa
      nie ma wybranego trybu, „Nie zmieniaj” nie ma, a losowanych map jest 6. Gdy pasujących map jest mniej,
      widać wszystkie; gdy nie ma z czego wybierać, głosowania na mapę nie ma.
-- Każde głosowanie trwa najwyżej 10 s (`VOTE_TIME`, od 0.1.2.2; było 5 s) albo kończy się od razu, gdy zagłosują wszyscy gracze. Głos można
+- Każde głosowanie trwa najwyżej 10 s (`VOTE_TIME`) albo kończy się od razu, gdy zagłosują wszyscy gracze. Głos można
   zmienić do końca głosowania. Boty nie głosują. Wygrywa najwięcej głosów; remis – losowo spośród map (trybów)
   z największą liczbą głosów. Gdy na mapę nikt nie zagłosuje, mapa zostaje
   (napis „Nikt nie zagłosował – mapa zostaje”); gdy nikt nie
@@ -383,10 +418,10 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 ## Zasady walki
 
-- Każdy miś ma 100 HP, trafienie zabiera 7 HP (15 trafień = frag).
-- Strzał jest natychmiastowy, najwyżej ~3 strzały na sekundę. Kolorowa kulka (każda w innym kolorze) pokazuje, dokąd
-  poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
-- Dźwięki: „pyk” przy strzale, „plask” przy rozpadzie kulki (cichszy, im dalej), mokre „chlap” w futro, gdy Twoja
+- Każdy miś ma 100 HP. Ile zabiera trafienie, zależy od broni (tabela niżej); apteczek nie ma.
+- Kolorowa kulka pokazuje, dokąd poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
+  Strzały są natychmiastowe (trafienie liczy serwer w chwili strzału) – oprócz wolnej kuli bazi.
+- Dźwięki: strzał (każda broń ma swój), „plask” przy rozpadzie kulki (cichszy, im dalej), mokre „chlap” w futro, gdy Twoja
   kulka trafi przeciwnika, i ciche, miękkie tupnięcie łap misiów przy każdym kroku (w rytm ruchu nóg; cudze kroki
   słychać do ok. 15 kratek, im bliżej, tym głośniej, zza ściany tak samo jak na otwartej przestrzeni; własne kroki
   są jeszcze cichsze). Kroki słychać na każdej podłodze: na parterze, na piętrach i na schodach.
@@ -394,104 +429,101 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
   pokazuje, ile czasu zostało, i znika, gdy miś wraca do gry.
 - Pocisk trafia tylko, jeśli na swojej wysokości przechodzi przez misia,
   więc skok potrafi uratować życie.
-- Kompensacja opóźnienia (od 0.0.6.18): klient wysyła w `input` pole `"vt"` – numer ticku ostatniego stanu, który
-  widzi. Serwer pamięta pozycje misiów z 16 ostatnich ticków (`history`) i przy strzale człowieka sprawdza trafienie
-  w pozycjach z ticku `vt − 2,5` (`VIEW_LAG_TICKS`: płynne dociąganie misiów na ekranie ≈ 2 ticki), najwyżej
-  9 ticków (0,3 s) wstecz. Dotyczy strzałów natychmiastowych; kula bazi i strzały botów – bez cofania.
+- Kompensacja opóźnienia: serwer pamięta pozycje misiów z 16 ostatnich ticków (`history`) i strzał człowieka sprawdza
+  w pozycjach, które gracz widział na ekranie, najwyżej 9 ticków (0,3 s) wstecz. Dotyczy strzałów natychmiastowych;
+  kula bazi i strzały botów – bez cofania.
 
-### Polewaczka i bazia (od 0.0.6.7)
+## Bronie
 
-- **Kolory kulek (od 0.0.6.14):** kulki mają dominujący kolor broni – pompka zielone, szturmak pomarańczowe,
-  polewaczka czerwone, bazia niebieskie (kula, kawałki i odłamki), snajpa szare i brązowe; psikacz dalej
-  różnokolorowe. Kulki pompki, polewaczki, snajpy i odłamki bazi są wielkości kulek szturmaka (0,06);
-  kulki psikacza zostały większe (0,08), wielka kula bazi – 0,22.
+| Klawisz | Broń | Kolor | Kratka mapy | Strzał | Obrażenia | Pociski z podłogi |
+|---|---|---|---|---|---|---|
+| `1` | **Psikacz** | różnokolorowy | – (ma go każdy miś) | co 0,3 s | 7 HP | bez końca |
+| `2` | **Pompka** (strzelba) | zielona | `G` | 10 kulek śrutu naraz, przeładowanie 1 s | do 10 HP za kulkę | 6 |
+| `3` | **Szturmak** (karabin szturmowy) | pomarańczowy | `K` | seria do 9 kulek, 10 na sekundę | 7 HP za kulkę | 45 |
+| `4` | **Polewaczka** (uzi) | czerwona | `U` | seria do 17 kulek, 30 na sekundę | 5 HP za kulkę | 100 |
+| `5` | **Bazia** (bazooka) | niebieska | `Z` | jedna wolna, wielka kula co 3 s | 400 HP wprost, odłamek 50 HP | 6 |
+| `6` | **Snajpa** (karabin snajperski) | szaro-brązowa | `N` | jeden strzał, przeładowanie 1,5 s; luneta | 100 HP | 6 |
 
-- **Polewaczka** (uzi, czerwona, klawisz `4`, kratka `U`): 30 kulek na sekundę (`SMG_COOLDOWN` 1/30 s, od 0.0.6.14; było 20), czerwone
-  kulki, 5 HP za kulkę, seria najwyżej 17 kulek (`SMG_BURST`, od 0.0.6.35; było 20), 100 pocisków z podłogi (`SMG_AMMO`), losowe odchylenie ~1,7°. Odrzut łukiem: kulka nr k serii
-  podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad (`SMG_KICK_SPAN` 20 – odrzut na kulkę jak przy serii 20).
-  Trafia: 3–6 kratek ~100%, 10 kratek ~86%, 15 kratek ~60%.
-- **Bazia** (bazooka, niebieska, klawisz `5`, kratka `Z`): jedna wielka kula co 3 s (`BAZOOKA_RELOAD`), leci wolno
-  (`BAZOOKA_SPEED` 15,4 kratki/s, od 0.0.6.14; było 14) – serwer przesuwa ją co tick i sprawdza zderzenie z misiem
-  (promień kuli 0,11; od 0.0.6.14 kula jest o 10% większa).
-  Trafienie prosto: 400 HP (od 0.0.6.13; wcześniej 300 i 200). Po uderzeniu (miś, ściana, podłoga, koniec zasięgu 40) – 8 odłamków (`BAZOOKA_FRAGMENTS`)
-  prawie poziomo dookoła, do 5 kratek, po 50 HP (400 / 8). Odłamki nie ranią strzelca ani kolegów z drużyny.
-  Klient dostaje dwa wpisy strzału: wystrzał (`"r"` – numer kuli) i wybuch (`"e":1`, kierunki i odległości odłamków).
-- Obie leżą na podłodze i odnawiają się po 30 s jak pompka; giną z misiem. Protokół 12.
+Kulki mają kolor broni (psikacz – różne kolory). Liczby są w `common.py` (`WEAPON_STATS`).
 
-### Snajpa – karabin snajperski (od 0.0.6.10; do 0.0.6.12 „Sniperka”)
+### Podnoszenie broni i amunicja
 
-- Klawisz `6`, kratka `N`, 6 kul (`AMMO_PICKUP`), szara i ciemnobrązowa w łaty. Celny strzał: `SNIPER_DAMAGE` 100 HP (od 0.0.6.35; było 1000),
-  zasięg 100 kratek. Po strzale samo przeładowanie `SNIPER_RELOAD` 1,5 s (od 0.0.6.21; było 1 s); w tym czasie bez lunety.
-- Prawy przycisk myszy = luneta (od 0.0.6.11 przełącznik: kliknięcie włącza, następne wyłącza; w lunecie celownik sam się kołysze – `SNIPER_SWAY`, suma trzech sinusów do ~0,028 rad; od 0.0.6.22 od razu (`SNIPER_SWAY_DELAY` 0; w 0.0.6.19 lufa stała 0,3 s, w 0.0.6.20–0.0.6.21 – 0,1 s) kołysze się tak szybko jak do 0.0.6.18 (`SNIPER_SWAY_SPEED` 1,0 od 0.0.6.21; w 0.0.6.19 było 0,3 s i 0,8, w 0.0.6.20 – 0,95); po strzale z lunety widok zostaje 0,5 s (`SNIPER_SCOPE_HOLD`), żeby było widać trafienie, potem przeładowanie bez lunety): pole widzenia / 3 (`SNIPER_ZOOM`, od 0.0.6.13; było / 5), czułość myszy × 0,6 / 3, widok z `tekstury/luneta.png`.
-  Gra wysyła `"zm": 1`; z lunety kulka leci dokładnie w krzyż, bez niej – odchylenie `SNIPER_HIP_SPREAD` (~2°;
-  trafienie bez lunety: 10 kratek ~75%, 18 kratek ~43%). Ze snajpą w łapie i bez lunety nie ma krzyżyka.
-- Boty: snajpa na cele dalsze niż 6 kratek po 0,9 s celowania. Protokół 14.
-- Kulka snajpy (sam obraz) leci 240 kratek/s (od 0.0.6.17; było 120). Trafienie liczy serwer w chwili strzału.
+- Bronie 2–6 leżą na podłodze na swoich kratkach. Miś podnosi broń, przechodząc przez kratkę (do 0,7 kratki od środka),
+  i od razu bierze ją do łapy. Po 30 s (`ITEM_RESPAWN`) na kratce leży nowa. Broń w łapach widać też u innych misiów.
+- Każda kulka serii zużywa jeden pocisk (strzał z pompki – też jeden). Pusta broń znika z łapy i wraca psikacz.
+- Kratka z bronią, którą miś już ma, dokłada drugi taki zapas, najwyżej do dwóch zapasów (`AMMO_MAX`). Z pełnym zapasem
+  broń na kratce zostaje dla innych.
+- Zabity miś traci bronie. Każda z pociskami leży po nim na ziemi (białe kółko) przez 30 s (`DROP_LIFE`); podnieść ją można
+  po 0,6 s. Miś bierze tyle pocisków, ile się zmieści, reszta leży dalej.
 
-### Amunicja i broń po zabitym misiu (od 0.0.6.9)
+### Pompka
 
-- Psikacz strzela bez końca. Broń z kratki daje zapas `AMMO_PICKUP`: pompka 6, szturmak 45 (5 × 9), polewaczka 100 (5 × 20),
-  bazia 6, snajpa 6 (od 0.0.6.10). Każda kulka serii zużywa jeden pocisk. Pusta broń znika z łapy (wraca psikacz).
-- Kratka z bronią, którą miś już ma, dokłada drugi taki zapas; limit `AMMO_MAX` = 2 × zapas z kratki. Z pełnym zapasem
-  kratka zostaje dla innych. Broń na kratce odnawia się po 30 s (`ITEM_RESPAWN`, wcześniej 15 s).
-- Zabity miś zostawia każdą broń z pociskami (`Drop`, białe kółko) na `DROP_LIFE` = 30 s; podnieść ją można po 0,6 s.
-  Podniesienie bierze tyle pocisków, ile się zmieści, reszta leży dalej. Protokół 13 (`"am"`, `"dr"`).
+- 10 kulek śrutu leci w stożku o promieniu ~5,6°. Każda liczy się osobno: do 3 kratek zabiera 10 HP
+  (wszystkie 10 = cały miś), dalej coraz mniej (liniowo do 1 HP na 12 kratkach); zasięg 18 kratek.
+  Średnio za strzał (pomiar 200 strzałów): 3 kratki – 99 HP, 4 – 73, 6 – 33, 8 – 17, 10 – 8, 12 – 2.
+- Bez serii: każdy strzał to nowe kliknięcie; kliknięcie w czasie przeładowania przepada.
+- Kierunki kulek serwer i gra liczą z numeru strzału (`pellet_offsets` w `common.py`), więc w stanie gry idzie tylko
+  numer strzału i odległości kulek.
 
-### Szturmak – karabin szturmowy (od 0.0.6.4; nazwa i kolory od 0.0.6.5)
+### Szturmak
 
-- Leży na podłodze na kratkach `K` (edytor: **Bronie** → **Szturmak**), podnoszony i odnawiany tak jak pompka. Klawisz `3`.
-- Seria: 10 strzałów na sekundę, dopóki trzymasz lewy przycisk, ale najwyżej 9 kulek (`RIFLE_BURST`) – potem nowe kliknięcie.
-  Odrzut: każda kulka serii podbija celownik o 0,012 rad w górę i 0,006 rad w prawo (9 kulek ≈ 6° i 3°), broń w widoku też idzie w górę i w prawo; 7 HP za trafienie (od 0.0.6.23; wcześniej 20, 10 i 6; 15 trafień = miś).
-  Każda kulka ma losowe odchylenie ~1,3° (z daleka seria się rozsiewa: na 15 kratkach trafia ~78%). Zasięg jak psikacz.
-- Boty z karabinem strzelają krótkimi seriami; pompkę wolą z bliska (do 7 kratek).
-- Kolory, po których rozróżnia się bronie (0.0.6.5): psikacz różnokolorowy, pompka zielona, szturmak pomarańczowy.
-- Psikacz od 0.0.6.4 jest o 40% mniejszy, od 0.0.6.5 jeszcze o 15% mniejszy i bliżej gracza.
+- Seria trwa, dopóki trzymasz lewy przycisk, ale najwyżej 9 kulek (`RIFLE_BURST`) – potem nowe kliknięcie.
+- Odrzut: każda kulka podbija celownik o 0,012 rad w górę i 0,006 rad w prawo (cała seria ≈ 6° i 3°).
+- Losowe odchylenie kulki ~1,3°: z daleka seria się rozsiewa (na 15 kratkach trafia ~78%).
 
-### Pompka – strzelba (od 0.0.6.0; nazwy „psikacz” i „pompka” od 0.0.6.3)
+### Polewaczka
 
-- Leży na podłodze na kratkach `G` (w edytorze: grupa **Bronie** → **Pompka**). Miś podnosi ją, przechodząc
-  przez kratkę (do 0,7 kratki od środka), i od razu bierze do łapy. Po 30 s (od 0.0.6.9) na kratce leży nowa. Śmierć = utrata pompki (zostaje na ziemi, jeśli miała pociski).
-- Klawisz `2` (albo kółko myszy) – pompka, `1` – psikacz. Inne misie i boty widać z pompką w łapach.
-- Strzał to 10 kulek śrutu w stożku o promieniu ~5,6° (od 0.0.6.2; wcześniej ~4,3°). Każda kulka liczy się osobno (hitscan na serwerze):
-  do 3 kratek zabiera 10 HP (wszystkie 10 kulek = cały miś), dalej coraz mniej (liniowo do 1 HP na 12 kratkach),
-  a kulki lecą najwyżej 18 kratek. Średnio (pomiar 200 strzałów): 3 kratki – 99 HP, 4 – 73, 6 – 33, 8 – 17, 10 – 8, 12 – 2.
-- Bez serii: każdy strzał wymaga nowego kliknięcia, przeładowanie (pompka) trwa 1 s – kliknięcie w trakcie przepada.
-- Boty, które podniosą pompkę, strzelają z niej do celu bliżej niż 7 kratek, dalej – z psikacza.
-- Kierunki kulek liczy serwer i klienci z numeru strzału (`pellet_offsets` w `common.py`), więc w stanie gry idzie tylko
-  numer strzału i odległości kulek. Protokół 10.
+- Seria najwyżej 17 kulek (`SMG_BURST`), losowe odchylenie ~1,7°. Trafia: 3–6 kratek ~100%, 10 kratek ~86%, 15 kratek ~60%.
+- Odrzut łukiem: kulka nr k serii podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad
+  (`SMG_KICK_SPAN` = 20).
 
-## Sieć i płynność gry (0.0.6.25)
+### Bazia
+
+- Kula leci 15,4 kratki/s (`BAZOOKA_SPEED`), więc można przed nią uskoczyć. Serwer przesuwa ją co tick i sprawdza
+  zderzenie z misiem (promień kuli 0,11).
+- Po uderzeniu (miś, ściana, podłoga albo koniec zasięgu 40 kratek) pęka na 8 odłamków (`BAZOOKA_FRAGMENTS`), które lecą
+  prawie poziomo dookoła, do 5 kratek. Odłamki nie ranią strzelca ani kolegów z drużyny.
+- Gra dostaje dwa wpisy strzału: wystrzał (`"r"` – numer kuli) i wybuch (`"e":1`, kierunki i odległości odłamków).
+
+### Snajpa
+
+- Zasięg 100 kratek. Bez lunety strzał ma odchylenie ~2° (`SNIPER_HIP_SPREAD`; trafienie: 10 kratek ~75%,
+  18 kratek ~43%), a na ekranie nie ma krzyżyka.
+- Prawy przycisk myszy włącza i wyłącza lunetę: pole widzenia / 3 (`SNIPER_ZOOM`), wolniejsza mysz, kulka leci dokładnie
+  w krzyż. Celownik sam się kołysze (`SNIPER_SWAY`, do ~0,028 rad) – trzeba go poprawiać myszą.
+- Po strzale z lunety widok zostaje jeszcze 0,5 s (`SNIPER_SCOPE_HOLD`), potem broń przeładowuje się bez lunety.
+
+## Sieć i płynność gry
+
+Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 20). Gra i serwer muszą mieć ten sam.
 
 - Serwer liczy świat 30 razy na sekundę i tyle razy wysyła stan każdemu graczowi. Stan od 600 B jest pakowany zlib
-  (`common.encode_packed`, `decode` rozpoznaje go po pierwszym bajcie) – nawet z 16 misiami mieści się w jednym
-  kawałku sieci (ok. 1 KB). Protokół 15.
+  (`common.encode_packed`, `decode` rozpoznaje go po pierwszym bajcie). Przy 16 misiach to średnio ok. 600 B,
+  więc mieści się w jednym kawałku sieci.
+- Żeby stan był mały: miś to lista w kolejności `common.PLAYER_FIELDS`; rzadko zmieniane pola (`PLAYER_SLOW`: nick, wynik,
+  bronie, amunicja), zdarzenia (`"ev"`) i broń po zabitych misiach (`"dr"`) idą tylko po zmianie i co 0,5 s – ich brak
+  znaczy „bez zmian”. Strzał (`common.SHOT_FIELDS`) idzie w 3 kolejnych stanach (`SHOT_REPEAT`) i ma numer `"n"`,
+  po którym gra rozpoznaje powtórzenia.
 - Inne misie gra rysuje z opóźnieniem `INTERP_TICKS` (3 ticki = 0,1 s), licząc położenie między dwoma ostatnimi
   stanami (`Game.add_snapshot`, `Game.sample_bears`); gdy stan się spóźnia, najwyżej 2 ticki ruchu jest zgadywane.
   Chwilę, którą rysuje (tick z ułamkiem), gra wysyła w `input` jako `"rt"` – serwer cofa misie dokładnie do niej
   przy sprawdzaniu trafienia (`rewind_positions`).
+- Drużyny: serwer co 0,5 s wysyła graczowi `"teams"` (`ask` – ma wybrać, `ok` – które drużyny są otwarte,
+  `h`/`b` – ilu tam ludzi i botów, `s` – sekundy do wyboru), gra odpowiada `"team"` z `i` = 0, 1 albo -1 (losowo)
+  i ponawia prośbę. Miś gracza, który wybiera (`Player.choosing`), nie jest w grze. Podział: `team_open`,
+  `bot_targets`, `balance_teams` w `GameServer`; okienko: `TeamPicker` w `client.py`.
+- Tryby: `TEAMPLAY_MODES` w `common.py` = tryby z drużynami; w serwerze `teamplay` (drużyny) i `ctf` (flagi).
+  W stanie gry `"ts"`, `"lim"`, `"win"` są w obu trybach drużynowych, `"fl"` tylko w `ctf`.
 - `efekty.install_fast_update` podmienia pętlę klatki Ursiny 8.3 na taką, która nie przegląda wszystkich encji;
   `efekty.destroy_tree` usuwa encję razem z jej częściami (sam `destroy()` Ursiny zostawia części na liście).
-- 0.0.6.26: broń na podłodze i w łapach misiów to jedna bryła (`efekty.shared_model`: model składany raz,
-  `combine`, potem kopiowany); `KOLOR_SHADER` mnoży kolor przez kolor wierzchołków. Każdy strzał w `"sh"` ma numer
-  `"n"` – gra rozpoznaje powtórzenia po (miś, numer). Protokół 16.
-- 0.0.6.27: miś to 6 brył na stawach (tułów, nogi, głowa, ręce – `make_bear`, `shared_model` z kluczem koloru futra).
-  `efekty.merge_parts` skleja części w C++ Pandy (`transformVertices`, `setColor`, doklejanie bajtów) – ok. 0,01 s
+- Broń to jedna bryła, a miś to 6 brył na stawach (tułów, nogi, głowa, ręce – `make_bear`). Modele są składane raz
+  i potem kopiowane (`efekty.shared_model`). `efekty.merge_parts` skleja części w C++ Pandy – ok. 0,01 s
   zamiast 0,2–0,6 s przy `combine()` Ursiny. `flattenStrong()` się nie nadaje: nie skleja brył większych niż limit
   sterownika (np. 3000 wierzchołków), a kula Ursiny ma 2880.
-- 0.0.6.28: `efekty.ShotEffects` bierze kulki i kawałki z zapasu (`_Pool`: `stash`/`unstash` zamiast tworzenia
-  i kasowania encji), pozycję, obrót i skalę ustawia metodami Pandy (`setPos`, `setHpr`, `setScale`).
-- 0.0.6.33: miś w stanie gry to lista w kolejności `common.PLAYER_FIELDS` (`Player.to_list`, odbiór
-  `player_from_list`). Broń po zabitych misiach (`"dr"`) idzie tylko przez `DROPS_REPEAT` ticków po zmianie i co
-  `DROPS_REFRESH` (0,5 s) – brak `"dr"` znaczy „bez zmian” (`GameServer.drops_due`, w grze `Game.take_drops`).
-  Protokół 17.
-- 0.1.0.1: stan gry ok. 2× mniejszy (16 misiów: średnio ~1300 → ~600 B, nie jest już dzielony na kawałki IP).
-  Strzał idzie w `SHOT_REPEAT` (3) stanach jako lista `common.SHOT_FIELDS` (`shot_to_list` / `shot_from_list`);
-  zdarzenia (`"ev"`) jak `"dr"` – po zmianie i co 0,5 s (`events_due`, `Game.take_events`); rzadkie pola misia
-  (`common.PLAYER_SLOW`: nick, wynik, bronie, amunicja) po zmianie i co 0,5 s, poza tym krótka lista `PLAYER_FAST`
-  (`slow_due`, `Player.to_fast_list`; gra uzupełnia je w `Game.merge_players`). Strzały ze stanów pominiętych
-  w tej samej klatce gra rysuje razem z najnowszym. Protokół 18.
+- `efekty.ShotEffects` bierze kulki i kawałki z zapasu (`_Pool`) zamiast tworzyć i kasować encje, a pozycję, obrót
+  i skalę ustawia metodami Pandy (`setPos`, `setHpr`, `setScale`).
 
-## Spis broni (0.0.6.30)
+## Dodawanie broni
 
 - `common.WEAPON_STATS[broń]`: nazwa, znak kratki, rodzaj strzału (`"pistol"`, `"reload"` – pojedyncze strzały
   z przeładowaniem, `"auto"` – seria), `cooldown` (tempo / przeładowanie), `slack` (serwer przyjmuje strzał po
@@ -501,10 +533,6 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
   kulka, dźwięk cudzego strzału), modele broni. Pompka (śrut) i bazia (wolna kula) mają osobny kod strzału.
 - Nowa broń: stałe + wiersz w `WEAPON_STATS`, model (`make_...`, `BEAR_WEAPONS`, `PICKUP_MODELS`), kolor kulek
   (`BALL_COLORS`), wpis w `AUTO_FIRE`/`RELOAD_SOUNDS` i `SHOT_LOOK`, boty (`ai.pick_weapon`, `BOT_BURSTS`).
-- 0.1.1.0: drużyny. Serwer co 0,5 s wysyła graczowi `"teams"` (`ask` – ma wybrać, `ok` – które drużyny są otwarte,
-  `h`/`b` – ilu tam ludzi i botów, `s` – sekundy do wyboru), gra odpowiada `"team"` z `i` = 0, 1 albo -1 (losowo)
-  i ponawia prośbę. Miś gracza, który wybiera (`Player.choosing`), nie jest w grze. Podział: `team_open`,
-  `bot_targets`, `balance_teams` w `GameServer`; okienko: `TeamPicker` w `client.py`. Protokół 19.
 
 ## Pliki
 
@@ -520,11 +548,11 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie, schowek map pobranych z serwerów; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, ruch misiów (chód, bieg, skok), strzelanie, HUD, feed zabójstw.
-- `modele.py` – modele broni i misiów z prostych brył (od 0.0.6.31; stałe wylotów luf bez Ursiny, modele po `modele.init()`).
+- `modele.py` – modele broni i misiów z prostych brył (stałe wylotów luf bez Ursiny, modele po `modele.init()`).
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
 - `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.
 - `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
-- `ai.py` – mózg botów działających w serwerze (w CTF biegają po flagę, odnoszą ją i bronią swojej).
+- `ai.py` – mózg botów działających w serwerze (w CTF biegają po flagę, odnoszą ją i bronią swojej; wybór broni).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
 - `sprawdz_biblioteki.py` – sprawdza wersje zainstalowanych bibliotek według `requirements*.txt` (nic nie instaluje).
 - `sprawdz_edytor.py` – porównuje sprawdzanie map w edytorze (JS, przez Node.js) i w grze.
@@ -540,10 +568,11 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 
 Mapy tworzy się w edytorze (wyżej). Plik mapy ma listę pięter `stories`; w każdym piętrze `tiles` to znaki kratek:
 `#` cegła, `W` drewno, `M` miód, `.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi,
+`G`/`K`/`U`/`Z`/`N` bronie (pompka, szturmak, polewaczka, bazia, snajpa),
 a na piętrze także `-` (pusto); `heights` to cyfry 0–6 (poziom podłogi), `floors` to `t` (trawa), `c` (beton)
-albo `d` (deski). `modes` to tryby gry (`dm`, `ctf`). Liczby (obrażenia, prędkość itd.) też są w `common.py`.
+albo `d` (deski). `modes` to tryby gry (`dm`, `tdm`, `ctf`). Liczby (obrażenia, prędkość itd.) też są w `common.py`.
 
-## Założenia prototypu
+## Założenia i ograniczenia
 
 - **Ruch liczy klient**, a serwer tylko pilnuje, żeby miś nie teleportował się ani nie wchodził w ściany.
   Dzięki temu ruch jest płynny bez kodu przewidywania; w LAN ze znajomymi to wystarcza.
@@ -553,7 +582,7 @@ albo `d` (deski). `modes` to tryby gry (`dm`, `ctf`). Liczby (obrażenia, prędk
 - Mapa ma parter i najwyżej dwa piętra (piętro 1 i piętro 2).
   W środku gry każda kratka to „słupek” z listą pełnych odcinków (podłoga, ściana, strop), więc pod mostem
   da się przejść, a strzały, skoki i boty liczą się tak samo na parterze, na piętrze i pod stropem.
-- **Jedna broń**, bez amunicji, apteczek i power-upów.
+- Nie ma apteczek ani power-upów.
 - **Dźwięki bez kierunku i bez ścian** – głośność zależy tylko od odległości (nie słychać, z której strony
   ktoś idzie, a ściana nie tłumi dźwięku).
 - Misie są złożone z kul (bez gotowego modelu 3D); kończyny animuje kod, bez szkieletu i plików animacji.

@@ -5,7 +5,7 @@ Uruchom:  python client.py                          (szuka serwera w LAN)
           python client.py --okno                   (w oknie zamiast pełnego ekranu)
 
 Sterowanie: mysz – rozglądanie, LPM – strzał, WASD – ruch, spacja – skok,
-Tab – tabela wyników (w CTF podzielona na drużyny), Esc – menu ustawień
+Tab – tabela wyników (w trybach drużynowych podzielona na drużyny), Esc – menu ustawień
 (nazwa, czułość myszy, pełny ekran, wyjście), F11 – pełny ekran / okno.
 Ustawienia zapisują się same (patrz settings.py).
 """
@@ -25,7 +25,7 @@ import settings
 
 from common import (
     EYE_HEIGHT, FIRE_COOLDOWN, GAME_PORT, GAME_VERSION, GRAVITY,
-    JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
+    JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_CTF, MODE_NAMES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
     EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
     TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, decode, encode, enlarge_buffers, quiet_udp_errors,
     clock, keep_apart, pellet_offsets,
@@ -288,7 +288,7 @@ def clean_state(msg):
         # zdarzenia; None = bez zmian (0.1.0.1: lista idzie tylko po zmianie i co 0,5 s)
         "ev": None if "ev" not in msg else [str(e)[:200] for e in _list(msg["ev"])][:20],
         "sh": [clean_shot(sh) for sh in _list(msg.get("sh", []))],
-        "ctf": {},
+        "tp": {},                                   # tryby drużynowe: wynik drużyn, limit, flagi (tylko ctf)
         "ms": str(msg.get("ms", ""))[:64],          # początek skrótu mapy serwera (zmienia się po głosowaniu)
         "rw": str(msg.get("rw", ""))[:120],         # kto wygrał rundę ("" – runda trwa)
         "flim": _int(msg.get("flim", 0), 0, 1000),  # „każdy na każdego”: fragi do wygranej
@@ -298,13 +298,13 @@ def clean_state(msg):
         "dr": None if "dr" not in msg else [(_int(d[0]), _num(d[1]), _num(d[2]), _num(d[3]), d[4]) for d in _list(msg.get("dr", []))[:200]
                if isinstance(d, list) and len(d) == 5 and d[4] in WEAPONS and d[4] != WEAPON_PISTOL],
     }
-    if mode == MODE_CTF:
+    if mode in TEAMPLAY_MODES:
         ts = _list(msg.get("ts", [0, 0]))
         if len(ts) != 2:
             raise ValueError("zły wynik drużyn")
         win = _int(msg.get("win", -1), -1, len(TEAM_NAMES) - 1)
-        state["ctf"] = {"fl": [clean_flag(f) for f in _list(msg.get("fl", []))],
-                        "ts": [_int(ts[0]), _int(ts[1])], "lim": _int(msg.get("lim", 0)), "win": win}
+        state["tp"] = {"fl": [clean_flag(f) for f in _list(msg.get("fl", []))],
+                       "ts": [_int(ts[0]), _int(ts[1])], "lim": _int(msg.get("lim", 0)), "win": win}
     return state
 
 
@@ -635,11 +635,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             if not cells:
                 return
             height = y1 - y0
-            group = Entity(parent=root)
-            for ix, iy in cells:
-                Entity(parent=group, model="cube", position=(ix + 0.5, y0 + height / 2, iy + 0.5),
-                       scale=(1, height, 1))
-            group.combine(include_normals=True)
+            # 0.1.3.5: siatka liczona od razu (wcześniej Entity na kratkę i combine() – czas rósł z kwadratem
+            # liczby kratek, na dużych mapach ponad 5 s ciszy i serwer uznawał gracza za rozłączonego)
+            group = Entity(parent=root, model=modele.blocks_mesh(cells, y0, y1))
             group.texture = texture
             group.color = col
             group.texture_scale = (1, max(1, round(height)))
@@ -1288,7 +1286,7 @@ void main() { col = texture(scene, uv); }
             self.recoil = 0.0
             self.mode = ""
             self.team = None
-            self.ctf = {}              # ostatni stan CTF: flagi, wynik drużyn, zwycięzca
+            self.teamplay = {}         # tryby drużynowe: ostatni wynik drużyn, limit, zwycięzca, flagi (tylko CTF)
             self.round_text = ""       # kto wygrał rundę (w przerwie po rundzie i w czasie głosowania)
             self.frag_limit = 0        # „każdy na każdego”: fragi do wygranej
             self.vote = None           # trwające głosowanie po rundzie (od serwera)
@@ -1522,7 +1520,7 @@ void main() { col = texture(scene, uv); }
             self.bears, self.targets, self.flags, self.bases = {}, {}, {}, []
             self.snapshots, self.tick_offset, self.render_tick = [], None, None
             self.world = self.bees = None
-            self.players, self.ctf, self.mode, self.team = [], {}, "", None
+            self.players, self.teamplay, self.mode, self.team = [], {}, "", None
             self.round_text, self.vote, self.frag_limit = "", None, 0
             self.teams = self.team_wish = None
             self.changing_team, self.team_note_until = False, 0.0
@@ -1575,7 +1573,7 @@ void main() { col = texture(scene, uv); }
             self.players = msg["p"]
             self.mode = msg["m"]
             is_ctf = self.mode == MODE_CTF
-            self.ctf = msg["ctf"]
+            self.teamplay = msg["tp"]
             for b in self.bases:
                 show(is_ctf, b)
             for item, up in zip(self.pickups, msg["it"]):
@@ -1599,7 +1597,7 @@ void main() { col = texture(scene, uv); }
                 if pid == self.my_id:
                     self.apply_own(pl)
                     continue
-                team = pl.get("tm") if is_ctf else None
+                team = pl.get("tm") if self.teamplay else None
                 if pid in self.bears and self.bears[pid].team != team:
                     destroy_tree(self.bears.pop(pid))     # zmiana trybu/drużyny: nowy kolor futra
                 if pid not in self.bears:
@@ -1780,7 +1778,7 @@ void main() { col = texture(scene, uv); }
                 self.respawn_total = max(pl.get("rs", RESPAWN_TIME), 0.1)   # pełna długość paska
             self.alive = pl["al"]
             self.respawn_left = pl.get("rs", 0.0) if not self.alive else 0.0
-            team = pl.get("tm") if self.mode == MODE_CTF else None
+            team = pl.get("tm") if self.teamplay else None
             if team != self.team:
                 if team is not None and self.team is not None and not self.changing_team:
                     self.team_note = f"Wyrównanie drużyn – grasz teraz w drużynie {TEAM_NAMES[team]}!"
@@ -2186,7 +2184,7 @@ void main() { col = texture(scene, uv); }
                 show(alive, bear.tag)
 
             # flagi
-            for f in self.ctf.get("fl", []):
+            for f in self.teamplay.get("fl", []):
                 flag = self.flags.get(f["t"])
                 if flag is None:
                     continue
@@ -2203,7 +2201,7 @@ void main() { col = texture(scene, uv); }
                     flag.position = map_to_world(f["x"], f["y"], h + (0.12 if f["st"] == "base" else 0.0))
                     flag.scale = 1.0
                 flag.cloth.rotation_y += dt * 90
-            if not self.ctf:
+            if self.mode != MODE_CTF:         # walka drużynowa na mapie z flagami: flagi ukryte
                 for flag in self.flags.values():
                     show(False, flag)
 
@@ -2211,7 +2209,7 @@ void main() { col = texture(scene, uv); }
             effects.update(dt)
             if self.bees is not None:
                 self.bees.update(dt, camera.world_position)
-            self.update_ctf_hud()
+            self.update_team_hud()
             if now < self.team_note_until and not self.menu_open():
                 set_text(info_text, self.team_note)
             self.update_teams(now)
@@ -2261,20 +2259,20 @@ void main() { col = texture(scene, uv); }
 
         def scoreboard(self):
             def line(pl):
-                caps = f"{pl.get('c', 0):>2} flag  " if self.ctf else ""
+                caps = f"{pl.get('c', 0):>2} flag  " if self.mode == MODE_CTF else ""
                 return f"  {pl['n']:<16} {caps}{pl['s']:>3} fragów  {pl['d']:>3} zgonów  "
             rows = sorted(self.players, key=lambda pl: (-pl.get("c", 0), -pl["s"], pl["d"]))
-            if not self.ctf:
+            if not self.teamplay:
                 return "  Miśki LL – wyniki  \n\n" + "\n".join(line(pl) for pl in rows)
-            out = ["  Miśki LL – przechwytywanie flagi  "]
+            out = [f"  Miśki LL – {MODE_NAMES[self.mode].lower()}  "]
             for team in (0, 1):
                 out.append("")
-                out.append(f"  Misie {TEAM_NAMES[team].lower()}: {self.ctf['ts'][team]}  ")
+                out.append(f"  Misie {TEAM_NAMES[team].lower()}: {self.teamplay['ts'][team]}  ")
                 out += [line(pl) for pl in rows if pl.get("tm") == team]
             return "\n".join(out)
 
-        def update_ctf_hud(self):
-            if not self.ctf or self.team is None:
+        def update_team_hud(self):
+            if not self.teamplay or self.team is None:
                 for hud in (flag_text, team_text, info_text):
                     set_text(hud, "")
                 set_text(team_score_text, "")
@@ -2283,12 +2281,16 @@ void main() { col = texture(scene, uv); }
                     set_text(team_score_text, f"Gramy do {self.frag_limit} fragów")
                     set_text(flag_text, f"Prowadzi: {lead['n']} ({lead['s']})")
                 return
-            ts = self.ctf["ts"]
-            set_text(team_score_text, f"Brunatne {ts[0]} : {ts[1]} Polarne   (do {self.ctf['lim']})")
+            ts = self.teamplay["ts"]
+            set_text(team_score_text, f"Brunatne {ts[0]} : {ts[1]} Polarne   (do {self.teamplay['lim']})")
             set_text(team_text, f"Drużyna: {TEAM_NAMES[self.team]}")
             team_text.color = TEAM_TAG_COLORS[self.team]
+            if self.mode != MODE_CTF:
+                set_text(flag_text, "")
+                set_text(info_text, "")
+                return
             names = {pl["id"]: pl["n"] for pl in self.players}
-            flags = {f["t"]: f for f in self.ctf["fl"]}
+            flags = {f["t"]: f for f in self.teamplay["fl"]}
             own, enemy = flags.get(self.team), flags.get(1 - self.team)
             if not own or not enemy:
                 return
@@ -2580,11 +2582,11 @@ void main() { col = texture(scene, uv); }
                     self.refresh()
 
         def refresh_team(self):
-            """Wiersz z drużyną (tylko tryb flag): zmiana, gdy serwer na nią pozwala, inaczej – dlaczego nie."""
+            """Wiersz z drużyną (tylko tryby drużynowe): zmiana, gdy serwer na nią pozwala, inaczej – dlaczego nie."""
             if self.confirm_n is not None:
                 return
             team, info = self.game.team, self.game.team_info()
-            show(team is not None and self.game.mode == MODE_CTF, self.team_btn)
+            show(team is not None and self.game.mode in TEAMPLAY_MODES, self.team_btn)
             if not self.team_btn.enabled:
                 return
             can = info is not None and info["ok"][1 - team]
@@ -2683,7 +2685,7 @@ void main() { col = texture(scene, uv); }
                 game.x, game.y, game.z, game.a, game.p = (float(v) for v in view.split(","))
                 return
             others = [(pl["x"], pl["y"]) for pl in game.players if pl["id"] != game.my_id]
-            targets = [game.map.flag_bases[1 - game.team]] if game.team is not None else others[:1]
+            targets = [game.map.flag_bases[1 - game.team]] if game.mode == MODE_CTF and game.team is not None else others[:1]
             for tx, ty, *_ in targets:
                 for ang in [i * math.pi / 8 for i in range(16)]:
                     if game.map.cast_ray(tx, ty, ang)[0] > 3.3:

@@ -19,10 +19,11 @@ import shutil
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_CTF, MODE_DM
+from common import CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_CTF, MODE_DM, MODE_TDM, TEAM_FRAG_LIMIT
 
 FILE_NAME = "serwer.cfg"
 FRAG_LIMIT_MAX = 50                          # najwięcej fragów do wygranej, jakie da się ustawić
+TEAM_FRAG_LIMIT_MAX = 100                    # ...i fragów całej drużyny (walka drużynowa)
 TEAMS_AUTO, TEAMS_CHOICE = "auto", "wybor"   # 0.1.1.0: kto dobiera drużyny
 FIRST_MAP = "lesna_polana_32_21.json"        # pierwsze uruchomienie: mała, prosta mapa
 
@@ -81,10 +82,13 @@ SETTINGS = [
     Setting("mapa", FIRST_MAP, ["Mapa na start: nazwa pliku z folderu „mapy” obok serwera.",
                                 "Mapa z folderu Dokumenty/MiskiLL/mapy: moje/plik.json, pobrana z innego serwera: pobrane/plik.json",
                                 "Można też podać pełną ścieżkę do pliku."]),
-    Setting("tryb", MODE_CTF, ["Tryb gry: ctf = flagi (dwie drużyny), dm = każdy na każdego"], choices=(MODE_CTF, MODE_DM)),
+    Setting("tryb", MODE_CTF, ["Tryb gry: ctf = flagi (dwie drużyny), tdm = walka drużynowa (dwie drużyny, bez flag),",
+                               "dm = każdy na każdego"], choices=(MODE_CTF, MODE_TDM, MODE_DM)),
     Setting("limit", CAPTURE_LIMIT, ["Tryb flag: ile przechwyceń wygrywa rundę (1–20)"], 1, 20),
     Setting("fragi", FRAG_LIMIT, [f"Każdy na każdego: ile fragów wygrywa rundę (1–{FRAG_LIMIT_MAX})"], 1, FRAG_LIMIT_MAX),
-    Setting("druzyny", TEAMS_AUTO, ["Przydział do drużyn (tryb flag): auto = dobiera serwer, wybor = wybierają gracze"],
+    Setting("fragi_druzyn", TEAM_FRAG_LIMIT, [f"Walka drużynowa: ile fragów całej drużyny wygrywa rundę (1–{TEAM_FRAG_LIMIT_MAX})"],
+            1, TEAM_FRAG_LIMIT_MAX),
+    Setting("druzyny", TEAMS_AUTO, ["Przydział do drużyn (tryby ctf i tdm): auto = dobiera serwer, wybor = wybierają gracze"],
             choices=(TEAMS_AUTO, TEAMS_CHOICE)),
     Setting("boty", 6, ["Miejsca dla botów (0–16); każdy człowiek zajmuje miejsce jednego bota, 0 = bez botów"], 0, 16),
     Setting("poziom", 30, [f"Poziom botów, czyli ile strzałów na 100 trafiają ({LEVEL_MIN}–{LEVEL_MAX})"], LEVEL_MIN, LEVEL_MAX),

@@ -5,7 +5,7 @@ co klatkę serwer wywołuje BotBrain.think(), a bot sam przesuwa swojego
 misia i oddaje strzały przez GameServer.fire().
 
 W trybie CTF bot biegnie po flagę przeciwników, odnosi ją do swojej bazy
-i goni misia, który porwał flagę jego drużyny. W trybie każdy na każdego
+i goni misia, który porwał flagę jego drużyny. W trybach bez flag (każdy na każdego, walka drużynowa)
 wędruje po mapie do losowo wybranych miejsc, a w walce nie stoi: biega na boki
 (zmieniając co chwilę kierunek), podchodzi do dalekiego przeciwnika i odskakuje
 od bliskiego, a gdy cel zniknie mu z oczu, idzie tam, gdzie go ostatnio widział.
@@ -44,7 +44,7 @@ SNIPER_BOT_RANGE = 6.0     # ze sniperki bot strzela do celów dalszych niż tyl
 SNIPER_AIM_TIME = 0.9      # ...i dopiero gdy celuje w ten sam cel tyle sekund (jak człowiek z lunetą)
 SHOTGUN_BOT_RANGE = 7.0    # do tej odległości bot ze strzelbą strzela z niej (dalej – z pistoleciku)
 REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę (też gdy wyszło, że do celu nie dojdzie)
-# tryb każdy na każdego: walka w ruchu
+# tryby bez flag: walka w ruchu
 FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
 STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki (poziom 100)
 STRAFE_TIME_SLOW = (1.6, 2.6)   # ...a tak na poziomie 1 (pomiędzy – liniowo)
@@ -206,7 +206,7 @@ class BotBrain:
         return math.atan2(vy, vx)
 
     def dm_move(self, seen, now):
-        """Każdy na każdego: walka w ruchu, pościg za znikniętym celem albo wędrówka po mapie."""
+        """Każdy na każdego i walka drużynowa: walka w ruchu, pościg za znikniętym celem albo wędrówka po mapie."""
         me = self.p
         if seen:
             dist, ang, target, _ = seen

@@ -4,7 +4,7 @@ Uruchom:  python bot.py [--host 127.0.0.1] [--count 3] [--passive]
 
 Bot łączy się jak zwykły klient. W trybie CTF biegnie po flagę
 przeciwników, odnosi ją do swojej bazy i goni misia, który porwał flagę
-jego drużyny. W trybie każdy na każdego łazi po mapie. Zawsze strzela do
+jego drużyny. W trybach bez flag (każdy na każdego, walka drużynowa) łazi po mapie. Zawsze strzela do
 widocznych przeciwników (z lekkim rozrzutem, żeby dało się z nim wygrać).
 """
 import argparse
@@ -16,7 +16,7 @@ import socket
 import threading
 import time
 
-from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, MOVE_SPEED, PROTOCOL_VERSION, GameMap, player_from_list, MapDownload, clock, decode, encode
+from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, GameMap, player_from_list, MapDownload, clock, decode, encode
 
 BOT_NAMES = ["Bot-Gumiś", "Bot-Kudłacz", "Bot-Pluszak", "Bot-Mruczek", "Bot-Łapa", "Bot-Futrzak",
              "Bot-Miodek", "Bot-Pazur"]
@@ -81,7 +81,7 @@ class Bot:
             pass
 
     def is_enemy(self, pl):
-        return pl["id"] != self.my_id and (self.mode != MODE_CTF or pl.get("tm") != self.team)
+        return pl["id"] != self.my_id and (self.mode not in TEAMPLAY_MODES or pl.get("tm") != self.team)
 
     def ctf_goal(self):
         """Dokąd biec w CTF."""

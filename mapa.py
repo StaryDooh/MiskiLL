@@ -5,12 +5,12 @@ albo we własnym folderze gracza Dokumenty/MiskiLL/mapy. Mapy pobrane z cudzych 
 odkłada do Dokumenty/MiskiLL/mapy/pobrane – można potem postawić z nimi własny serwer (od 0.0.3.6).
 Tworzy się je w edytorze edytor_map.html (otwierany w przeglądarce, bez internetu).
 
-Format pliku (wersja 2, od 0.0.3.0):
+Format pliku (wersja 4, od 0.1.3.2):
 {
-  "format": "miski-ll-mapa", "version": 2,
+  "format": "miski-ll-mapa", "version": 4,
   "name": "Leśna Polana", "author": "Krzysztof Markowski",
   "width": 32, "height": 21,
-  "modes": ["dm", "ctf"],          # do jakich trybów gry nadaje się mapa (dm – zawsze)
+  "modes": ["dm", "tdm", "ctf"],   # do jakich trybów gry autor przeznaczył mapę (każdy osobno)
   "stories": [                     # piętra: najpierw parter, potem (opcjonalnie) piętro 1
     {"tiles":   ["#####...", ...],   # znak na kratkę, opis znaków w common.py
      "heights": ["00000...", ...],   # poziom podłogi 0–6 na kratkę
@@ -20,6 +20,7 @@ Format pliku (wersja 2, od 0.0.3.0):
     {...}                            # piętro 2 (opcjonalnie, od 0.0.3.1) – jak piętro 1, 3 m wyżej
   ]
 }
+Wersje 2 i 3 (do 0.1.3.1) wyglądają tak samo, ale nadają się zawsze do dm, a z ctf – także do tdm.
 Wersja 1 (do 0.0.2.7) miała "tiles"/"heights"/"floors" na wierzchu – to sam parter; gra dalej ją wczytuje.
 Mapę w wersji nowszej niż gra odrzucamy z komunikatem „ta mapa jest z nowszej wersji gry”.
 """
@@ -30,7 +31,7 @@ import sys
 import threading
 import unicodedata
 
-from common import MODE_CTF, GameMap, map_bytes, map_hash, mirror_rows
+from common import MODE_CTF, MODE_NAMES, TEAMPLAY_MODES, GameMap, map_bytes, map_hash, mirror_rows
 
 BUILTIN_NAME = "Leśna Polana"
 
@@ -169,6 +170,7 @@ def save_file(game_map, path):
 # (%APPDATA%\MiskiLL\skroty_map.json), więc gra uruchomiona drugi raz od razu wie, jakie ma mapy.
 # Przy trafieniu po skrócie mapa jest i tak wczytywana i sprawdzana – stary wpis nikogo nie oszuka.
 INDEX_FILE = "skroty_map.json"
+INDEX_VERSION = 3          # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map): 3 = format mapy 4 (0.1.3.2)
 _index = None              # ścieżka -> {"t": czas zmiany w ns, "s": rozmiar, "n": nazwa, "h": skrót} (None = zła mapa)
 _index_dirty = False
 _index_lock = threading.Lock()   # okno serwera i wątek serwera (głosowanie) mogą pytać naraz
@@ -188,7 +190,8 @@ def _load_index():
     try:
         with open(_index_path(), encoding="utf-8") as f:
             data = json.load(f)
-        for path, e in (data.get("mapy") or {}).items():
+        entries = data.get("mapy") if data.get("wersja") == INDEX_VERSION else None
+        for path, e in (entries or {}).items():
             if isinstance(e, dict) and isinstance(e.get("t"), int) and isinstance(e.get("s"), int):
                 ok = isinstance(e.get("h"), str) and len(e["h"]) == 64 and isinstance(e.get("n"), str)
                 _index[path] = {"t": e["t"], "s": e["s"], "n": e["n"], "h": e["h"]} if ok else \
@@ -211,7 +214,7 @@ def _save_index():
         os.makedirs(os.path.dirname(target), exist_ok=True)
         tmp = f"{target}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"wersja": 1, "mapy": _index}, f, ensure_ascii=False)
+            json.dump({"wersja": INDEX_VERSION, "mapy": _index}, f, ensure_ascii=False)
         os.replace(tmp, target)
     except OSError:
         pass                                       # bez spisu gra działa tak samo, tylko wolniej
@@ -322,16 +325,20 @@ def builtin_map():
     return GameMap(mirror_rows(_LEFT_TOP), name=BUILTIN_NAME)
 
 
-def problems(game_map, ctf=True):
-    """Lista błędów, przez które na mapie nie da się grać (pusta = w porządku)."""
+def problems(game_map, mode=MODE_CTF):
+    """Lista błędów, przez które na mapie nie da się grać w trybie mode (pusta = w porządku)."""
+    ctf = mode == MODE_CTF
     errors = []
     m = game_map
     count = {ch: sum(row.count(ch) for st in m.stories for row in st.tiles) for ch in "BPbpS"}
-    if ctf:
-        if MODE_CTF not in m.modes:
-            errors.append("mapa nie jest oznaczona do trybu „przechwytywanie flagi” (zaznacz to w edytorze map)")
+    if not m.modes:
+        errors.append("mapa nie ma zaznaczonego żadnego trybu gry (zaznacz przynajmniej jeden w edytorze map)")
+    elif mode not in m.modes:
+        errors.append(f"mapa nie jest oznaczona do trybu „{MODE_NAMES[mode].lower()}”, tylko do: "
+                      + ", ".join(MODE_NAMES[k].lower() for k in m.modes) + " (można to zmienić w edytorze map)")
+    if mode in TEAMPLAY_MODES:
         for ch, team in (("B", "brunatnych"), ("P", "polarnych")):
-            if count[ch] != 1:
+            if ctf and count[ch] != 1:
                 errors.append(f"mapa musi mieć dokładnie jedną bazę z flagą misiów {team} (jest {count[ch]})")
         if count["b"] + count["S"] == 0:
             errors.append("brak punktu odrodzenia dla misiów brunatnych")
@@ -347,7 +354,7 @@ def problems(game_map, ctf=True):
             errors.append(f"punkt ({int(x)},{int(y)}, {story_name(m, z)}): miś się tu nie zmieści – za nisko pod stropem")
     if errors:
         return errors[:5]
-    # osiągalność: z każdego punktu odrodzenia da się dojść do obu baz
+    # osiągalność: z każdego punktu odrodzenia da się dojść do obu baz (bez flag: do pierwszego punktu odrodzenia)
     # (liczone na samym obiekcie mapy – nic nie podmieniamy, serwer może w tym czasie grać)
     targets = m.cells("BP") if ctf else m.cells("Sbp")[:1]
     for sx, sy, sz in m.cells("Sbp"):
@@ -370,7 +377,7 @@ def story_name(game_map, z):
 
 def build_editor(examples):
     """Składa edytor_map.html z szablonu, wstawiając przykładowe mapy i numer wersji."""
-    from common import GAME_VERSION, MAX_MAP_SIZE, MIN_MAP_SIZE
+    from common import EDITOR_MIN_MAP_SIZE, GAME_VERSION, MAX_MAP_SIZE, MIN_MAP_SIZE
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "edytor_map_zrodlo.html"), encoding="utf-8") as f:
         html = f.read()
@@ -380,6 +387,7 @@ def build_editor(examples):
     html = html.replace("/*EXAMPLES*/[]", data).replace("/*VERSION*/", version)
     # 0.0.6.39: rozmiary mapy z common.py – edytor i gra nie mogą się rozjechać
     html = html.replace("/*MIN_SIZE*/4", str(MIN_MAP_SIZE)).replace("/*MAX_SIZE*/64", str(MAX_MAP_SIZE))
+    html = html.replace("/*NEW_MIN_SIZE*/8", str(EDITOR_MIN_MAP_SIZE))
     out = os.path.join(here, "edytor_map.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -484,6 +492,7 @@ if __name__ == "__main__":
     examples = []
     for path in sorted(glob.glob(os.path.join(maps_dir(), "*.json"))):
         gm = load_file(path)
-        print(path, problems(gm) or "OK")
+        wrong = [e for mode in gm.modes or [MODE_CTF] for e in problems(gm, mode)]
+        print(path, ", ".join(gm.modes), wrong or "OK")
         examples.append(gm)
     print(build_editor(examples or [builtin_map()]))

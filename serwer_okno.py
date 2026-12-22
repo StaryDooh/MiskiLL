@@ -32,7 +32,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import GAME_VERSION, MODE_CTF, MODE_DM, TEAM_NAMES, TEST_BUILD
+from common import GAME_VERSION, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, TEAM_NAMES, TEST_BUILD
 import mapa
 import server
 
@@ -40,7 +40,7 @@ WINDOW_TITLE = "Miśki LL – serwer"   # początek tytułu okna (po nim szuka g
 RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowymi ustawieniami
 AUTO_RESTARTS, AUTO_RESTART_WINDOW = 3, 300   # 0.1.0.0: tyle samoczynnych restartów po awarii w tylu sekundach
 HONEY, HONEY_HOVER = "#e0a020", "#c08410"
-MODES = {"Flagi (CTF)": MODE_CTF, "Każdy na każdego": MODE_DM}
+MODES = {"Flagi (CTF)": MODE_CTF, "Drużynowa": MODE_TDM, "Każdy na każdego": MODE_DM}
 TEAM_LABELS = {"Autobalans": server.TEAMS_AUTO, "Wybierają gracze": server.TEAMS_CHOICE}   # 0.1.1.0
 
 
@@ -108,7 +108,7 @@ class ServerWindow(ctk.CTk):
 
         self.limit_label = ctk.CTkLabel(box, text="")
         self.limit_label.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
-        # jeden suwak: w trybie flag – ile przechwyceń, w „każdy na każdego” – ile fragów wygrywa rundę
+        # jeden suwak: w trybie flag – ile przechwyceń, w pozostałych – ile fragów (misia albo całej drużyny) wygrywa rundę
         self.limit = ctk.CTkSlider(box, from_=1, to=10, number_of_steps=9, command=lambda _v: self.update_labels())
         self.limit.grid(row=6, column=0, columnspan=2, sticky="ew", padx=14)
 
@@ -127,7 +127,7 @@ class ServerWindow(ctk.CTk):
         self.prefix = ctk.CTkCheckBox(box, text="Przedrostek „Bot-” przed imionami botów")
         self.prefix.grid(row=11, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 0))
 
-        # 0.1.1.0: kto dobiera drużyny w trybie flag
+        # 0.1.1.0: kto dobiera drużyny (flagi i walka drużynowa)
         ctk.CTkLabel(box, text="Przydział do drużyn:").grid(row=12, column=0, sticky="w", padx=14, pady=(10, 0))
         self.teams_btn = ctk.CTkSegmentedButton(box, values=list(TEAM_LABELS))
         self.teams_btn.grid(row=13, column=0, columnspan=2, sticky="ew", padx=14)
@@ -201,7 +201,8 @@ class ServerWindow(ctk.CTk):
 
     def show_cfg(self, cfg):
         self.mode_btn.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
-        self.limits = {MODE_CTF: cfg["limit"], MODE_DM: cfg.get("fragi", server.FRAG_LIMIT)}
+        self.limits = {MODE_CTF: cfg["limit"], MODE_DM: cfg.get("fragi", server.FRAG_LIMIT),
+                       MODE_TDM: cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT)}
         self.limit_mode = None
         self.mode_changed()
         self.bots.set(cfg["boty"])
@@ -211,22 +212,23 @@ class ServerWindow(ctk.CTk):
         self.update_labels()
 
     def mode_changed(self):
-        """Inny tryb: suwak limitu przełącza się między flagami (1–10) a fragami (1–50)."""
+        """Inny tryb: suwak limitu przełącza się między flagami (1–10), fragami misia (1–50) i fragami drużyny (1–100)."""
         mode = MODES[self.mode_btn.get()]
         if self.limit_mode is not None:
             self.limits[self.limit_mode] = int(self.limit.get())
         self.limit_mode = mode
         # suwak flag kończy się na 10, ale w serwer.cfg można wpisać do 20 – wtedy sięga do tej wartości
-        top = max(10, self.limits[mode]) if mode == MODE_CTF else server.FRAG_LIMIT_MAX
+        top = {MODE_CTF: max(10, self.limits[MODE_CTF]), MODE_DM: server.FRAG_LIMIT_MAX,
+               MODE_TDM: server.TEAM_FRAG_LIMIT_MAX}[mode]
         self.limit.configure(from_=1, to=top, number_of_steps=top - 1)
         self.limit.set(self.limits[mode])
         self.update_labels()
 
     def update_labels(self):
-        ctf = MODES[self.mode_btn.get()] == MODE_CTF
+        what = {MODE_CTF: "Wygrana po przechwyceniu flag", MODE_DM: "Wygrana po fragach",
+                MODE_TDM: "Wygrana po fragach całej drużyny"}[MODES[self.mode_btn.get()]]
         value = int(self.limit.get())
-        self.limit_label.configure(text=f"Wygrana po przechwyceniu flag: {value}" if ctf
-                                   else f"Wygrana po fragach: {value}")
+        self.limit_label.configure(text=f"{what}: {value}")
         bots = int(self.bots.get())
         self.bots_label.configure(text=f"Miejsca dla botów: {bots}")
         level = int(self.level.get())
@@ -236,6 +238,7 @@ class ServerWindow(ctk.CTk):
         self.limits[self.limit_mode] = int(self.limit.get())
         return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
                 "tryb": MODES[self.mode_btn.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
+                "fragi_druzyn": self.limits[MODE_TDM],
                 "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
                 "druzyny": TEAM_LABELS[self.teams_btn.get()]}
 
@@ -264,14 +267,16 @@ class ServerWindow(ctk.CTk):
         self.baseline = self.chosen_cfg()          # co okno pokazuje przed zmianami administratora
 
     def start_first_game(self):
-        game_map, error = server.read_map(self.cfg["mapa"], self.cfg["tryb"] == MODE_CTF)
-        if game_map is None:                       # zapisana mapa zniknęła albo nie pasuje: mapa nr 1
+        game_map, error = server.read_map(self.cfg["mapa"], self.cfg["tryb"])
+        if game_map is None:                       # zapisana mapa zniknęła albo nie pasuje: pierwsza grywalna z listy
             self.write_log(error)
-            first = next(iter(self.map_files.values()))
-            self.cfg.update(mapa=first, tryb=MODE_CTF)
-            self.load_map_list()
-            self.show_cfg(self.cfg)
-            game_map, error = server.read_map(first, True)
+            for first, mode in ((f, m) for f in self.map_files.values() for m in (MODE_CTF, MODE_TDM, MODE_DM)):
+                game_map, error = server.read_map(first, mode)
+                if game_map is not None:
+                    self.cfg.update(mapa=first, tryb=mode)
+                    self.load_map_list()
+                    self.show_cfg(self.cfg)
+                    break
         if game_map is None:
             self.write_log(error)
             self.say("Nie da się uruchomić serwera: " + error, error=True)
@@ -284,6 +289,7 @@ class ServerWindow(ctk.CTk):
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
                                      idle_timeout=cfg["bezczynnosc"],
                                      frag_limit=cfg.get("fragi", server.FRAG_LIMIT),
+                                     team_frag_limit=cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT),
                                      bot_prefix=cfg.get("przedrostek", True),
                                      team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE)
         except OSError as exc:
@@ -308,7 +314,7 @@ class ServerWindow(ctk.CTk):
         with self.lock:
             name, mode = self.game.map.name, self.game.mode
         cfg = self.cfg
-        label = "flagi (CTF)" if mode == MODE_CTF else "każdy na każdego"
+        label = "flagi (CTF)" if mode == MODE_CTF else MODE_NAMES[mode].lower()
         text = f"Działa: {name} · {label} · botów {cfg['boty']} · poziom {cfg['poziom']}"
         if text != self.status.cget("text"):
             self.status.configure(text=text)
@@ -339,7 +345,7 @@ class ServerWindow(ctk.CTk):
             self.write_log(f"Nowy port ({cfg['port']}) zacznie działać po zamknięciu i ponownym otwarciu okna serwera.")
             cfg["port"] = self.args.port
         cfg["mapa"] = mapa.canonical_key(cfg["mapa"]) or cfg["mapa"]
-        game_map, error = server.read_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)   # serwer gra dalej
+        game_map, error = server.read_map(cfg["mapa"], cfg["tryb"])   # serwer gra dalej
         if game_map is not None and self.game is not None:
             with self.lock:                         # dziennik zdarzeń serwera – krótko, pod blokadą
                 self.game.add_event(f"Serwer uruchomi się ponownie za {RESTART_DELAY} s (mapa: {game_map.name})")
@@ -414,15 +420,15 @@ class ServerWindow(ctk.CTk):
                 players = sorted(game.players.values(), key=lambda p: (p.team, -p.score, p.name))
                 table = [(p.name, p.team, p.score, p.deaths, p.captures, p.is_bot, p.alive,
                           "" if p.is_bot else str(p.addr[0]), p.choosing) for p in players]
-                ctf, score = game.ctf, list(game.team_score)
-            if ctf:
+                teamplay, score = game.teamplay, list(game.team_score)
+            if teamplay:
                 rows.append(f"Wynik:  {TEAM_NAMES[0]} {score[0]} : {score[1]} {TEAM_NAMES[1]}")
                 rows.append("")
             rows.append(f"{'Miś':<18}{'drużyna':<11}{'fragi':>6}{'śmierci':>9}{'flagi':>7}   {'kto':<17}")
             for name, team, frags, deaths, caps, bot, alive, ip, choosing in table:
                 who = "bot" if bot else ip
                 state = "" if alive else "  (wybiera drużynę)" if choosing else "  (czeka na odrodzenie)"
-                tname = TEAM_NAMES[team] if ctf and not choosing else "–"
+                tname = TEAM_NAMES[team] if teamplay and not choosing else "–"
                 rows.append(f"{name[:16]:<18}{tname:<11}{frags:>6}{deaths:>9}{caps:>7}   {who:<17}{state}")
                 if not bot:
                     row_players[len(rows)] = (name, ip)    # wiersze tk.Text liczone od 1

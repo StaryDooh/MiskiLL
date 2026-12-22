@@ -36,8 +36,8 @@ TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła 
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
-PROTOCOL_VERSION = 19         # 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.1.2.2"
+PROTOCOL_VERSION = 21         # 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
+GAME_VERSION = "0.1.3.6"
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -141,6 +141,8 @@ RELOAD_TIMES = {w: st.cooldown for w, st in WEAPON_STATS.items() if st.fire == "
 # --- Tryby gry i drużyny -----------------------------------------------
 MODE_CTF = "ctf"           # przechwytywanie flagi: misie brunatne kontra polarne
 MODE_DM = "dm"             # każdy na każdego
+MODE_TDM = "tdm"           # walka drużynowa (0.1.3.0): brunatne kontra polarne bez flag, liczą się fragi całej drużyny
+TEAMPLAY_MODES = (MODE_CTF, MODE_TDM)   # tryby, w których misie grają w drużynach
 TEAM_BROWN, TEAM_POLAR = 0, 1
 TEAM_NAMES = ["Brunatne", "Polarne"]
 TEAM_FUR = [(139, 90, 43), (236, 236, 230)]   # kolor futra drużyny
@@ -148,11 +150,12 @@ FLAG_TOUCH = 0.8           # z jakiej odległości miś podnosi / oddaje flagę
 FLAG_RETURN_TIME = 20.0    # po tylu sekundach porzucona flaga sama wraca do bazy
 CAPTURE_LIMIT = 3          # tyle przechwyceń wygrywa rundę
 FRAG_LIMIT = 15            # „każdy na każdego”: tyle fragów wygrywa rundę (0.0.4.4)
+TEAM_FRAG_LIMIT = 30       # walka drużynowa: tyle fragów całej drużyny wygrywa rundę (0.1.3.0)
 ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie, gdy nie ma głosowania (same boty)
 VOTE_DELAY = 3.0           # po wygranej: tyle sekund sam napis o zwycięzcy, potem głosowanie
 VOTE_TIME = 10.0           # najdłuższy czas głosowania na tryb gry i (osobno, potem) na mapę (0.1.2.2; było 5)
 VOTE_MAPS = 5              # tyle losowych innych map w głosowaniu (pod opcją 1 „Nie zmieniaj”; 0.1.2.2)
-MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_DM: "Każdy na każdego"}
+MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_TDM: "Walka drużynowa", MODE_DM: "Każdy na każdego"}
 
 # --- Mapa ---------------------------------------------------------------
 # Mapa to siatka kratek na jednym albo dwóch piętrach (parter i piętro 1).
@@ -178,15 +181,17 @@ UPPER_FLOOR_CHARS = "cd"    # na piętrze nie ma trawy (domyślnie deski)
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
 MAX_LEVEL = 6
 STEP_UP = 0.55             # na tyle wysoki stopień miś wchodzi bez skakania
-MIN_MAP_SIZE = 4           # 0.0.6.39: najmniejsza mapa (z brzegiem) – edytor dostaje tę samą wartość przy budowaniu
+MIN_MAP_SIZE = 4           # najmniejsza mapa (z brzegiem), którą gra i edytor wczytają
+EDITOR_MIN_MAP_SIZE = 8    # 0.1.3.1: najmniejsza mapa, którą edytor tworzy i zapisuje (mniejsze stare mapy dalej działają)
 MAX_MAP_SIZE = 64
 STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 1 nad ziemią
 SLAB = 0.2                 # grubość stropu (podłogi piętra)
 MAX_STORIES = 3            # parter, piętro 1 i piętro 2
 MAP_FORMAT = "miski-ll-mapa"
-MAP_VERSION = 3            # 3 = mapa z bronią na podłodze ('G'); 2 = lista pięter ("stories") i tryby gry ("modes");
-                           # 1 = sam parter. Mapa bez broni zapisuje się dalej jako 2 (starsze gry ją wczytają).
-MAP_MODES = (MODE_DM, MODE_CTF)   # tryby, które mapa może mieć zaznaczone (każdy na każdego – zawsze)
+MAP_VERSION = 4            # 4 = "modes" to dokładnie te tryby, które zaznaczył autor (0.1.3.2; także żadnego);
+                           # 3 = mapa z bronią na podłodze ('G'); 2 = lista pięter ("stories") i tryby gry ("modes");
+                           # 1 = sam parter. Zapisujemy zawsze najnowszą wersję.
+MAP_MODES = (MODE_DM, MODE_TDM, MODE_CTF)   # tryby, które mapa może mieć zaznaczone, każdy osobno
 HEADROOM = BEAR_HEIGHT + 0.05     # tyle miejsca nad podłogą potrzebuje miś, żeby tam stanąć
 # Na mapie z piętrem ściana (parteru albo piętra 1), nad którą nie ma wyższego piętra, kończy się murkiem
 # PARAPET nad podłogą następnego piętra: z góry widać parter i można strzelać w dół, a na murek nie da się wejść ani wskoczyć.
@@ -244,6 +249,11 @@ class Story:
         return self.base + self.level(ix, iy) * LEVEL_HEIGHT
 
 
+def old_map_modes(modes):
+    """Tryby mapy zapisanej przed 0.1.3.2 (format 1–3): „każdy na każdego” zawsze, a ctf oznaczało też tdm."""
+    return [MODE_DM, *modes] + ([MODE_TDM] if MODE_CTF in modes else [])
+
+
 class GameMap:
     """Mapa gry: piętra (parter i ewentualnie piętro 1), punkty odrodzenia i bazy oraz wszystko,
     co od mapy zależy – ruch z kolizjami, wysokość podłogi, lot pocisku i szukanie drogi.
@@ -271,7 +281,7 @@ class GameMap:
         self._build_columns()
         self._nav = None                        # graf drogi dla botów (liczony przy pierwszym szukaniu drogi)
         self._fields = OrderedDict()            # zapamiętane mapy odległości do celów (najnowsze na końcu)
-        # punkty odrodzenia: wszystkie (tryb każdy na każdego) i drużynowe (CTF); bazy z flagami.
+        # punkty odrodzenia: wszystkie (tryb każdy na każdego) i drużynowe (CTF, walka drużynowa); bazy z flagami.
         # Punkt to (x, y, z): środek kratki i wysokość podłogi, na której stoi.
         self.spawn_points = self.cells("Sbp") or self.cells(".")
         self.team_spawns = {TEAM_BROWN: self.cells("b") or self.spawn_points,
@@ -285,8 +295,8 @@ class GameMap:
         # serwer wysyła w stanie gry, które z nich leżą (lista 0/1 w tej samej kolejności)
         self.items = [(x, y, z, ch) for ch in ITEM_CHARS for x, y, z in self.cells(ch)]
         if modes is None:                       # stara mapa (wersja 1): tryby wg tego, co na niej jest
-            modes = [MODE_DM] + ([MODE_CTF] if len(self.flag_bases) == 2 else [])
-        self.modes = [m for m in MAP_MODES if m == MODE_DM or m in modes]
+            modes = old_map_modes([MODE_CTF] if len(self.flag_bases) == 2 else [])
+        self.modes = [m for m in MAP_MODES if m in modes]
 
     @property
     def has_upper(self):
@@ -669,12 +679,11 @@ class GameMap:
 
     # --- zapis i odczyt ---------------------------------------------------
     def to_dict(self):
-        """Mapa w formacie pliku (zawsze wersja 2: lista pięter i tryby gry)."""
+        """Mapa w formacie pliku (zawsze najnowsza wersja: lista pięter i dokładne tryby gry)."""
         stories = [{"tiles": st.tiles,
                     "heights": ["".join(str(v) for v in row) for row in st.levels],
                     "floors": ["".join(row) for row in st.floors]} for st in self.stories]
-        version = MAP_VERSION if self.items else 2    # bez broni – format 2, jak dotąd (ten sam skrót mapy)
-        return {"format": MAP_FORMAT, "version": version, "name": self.name, "author": self.author,
+        return {"format": MAP_FORMAT, "version": MAP_VERSION, "name": self.name, "author": self.author,
                 "width": self.width, "height": self.height, "modes": list(self.modes), "stories": stories}
 
     @classmethod
@@ -684,6 +693,8 @@ class GameMap:
         Wersja 1 (do 0.0.2.7): siatki "tiles"/"heights"/"floors" na wierzchu – sam parter.
         Wersja 2 (od 0.0.3.0): "stories" – lista pięter (parter, piętro 1) i "modes" – tryby gry.
         Wersja 3 (od 0.0.6.0): jak 2, ale na kratkach może leżeć broń ('G' – strzelba).
+        Wersja 4 (od 0.1.3.2): "modes" to dokładnie tryby zaznaczone przez autora. W starszych mapach „każdy na
+        każdego” był zawsze, a mapa z flagami nadawała się też do walki drużynowej – patrz old_map_modes.
         Mapy z wersji nowszej niż ta gra są odrzucane z czytelnym komunikatem, zamiast wczytać je po cichu źle."""
         if not isinstance(data, dict):
             raise ValueError("to nie jest plik mapy")
@@ -702,6 +713,8 @@ class GameMap:
                 raise ValueError(f"mapa ma {len(stories)} poziomów – ta wersja gry obsługuje parter, piętro 1 i piętro 2")
             if modes is not None and (not isinstance(modes, list) or not all(isinstance(m, str) for m in modes)):
                 raise ValueError("pole 'modes' musi być listą trybów gry")
+            if modes is not None and version < 4:
+                modes = old_map_modes(modes)
         parsed = []
         size = None
         for k, story in enumerate(stories):

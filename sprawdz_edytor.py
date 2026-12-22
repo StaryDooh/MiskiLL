@@ -2,7 +2,7 @@
 
 Edytor map ma własną kopię zasad ruchu (słupki kratek, murki, osiągalność: buildWorld, reachable, check),
 a serwer – common.GameMap i mapa.problems. Ten skrypt wycina model z edytor_map_zrodlo.html, uruchamia go
-w Node.js i dla każdej mapy z folderu mapy/ (oba tryby) oraz dla wielu jej losowo zepsutych odmian
+w Node.js i dla każdej mapy z folderu mapy/ (wszystkie tryby) oraz dla wielu jej losowo zepsutych odmian
 (ściany, wysokości, usunięte starty i flagi) porównuje werdykt: „da się grać” / „nie da się”.
 
 Uruchomienie:  python sprawdz_edytor.py [ile_odmian_na_mapę=40]
@@ -22,7 +22,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
-from common import GameMap, MODE_CTF  # noqa: E402
+from common import GameMap  # noqa: E402
 import mapa  # noqa: E402
 
 JS_START = '"use strict";'
@@ -35,7 +35,7 @@ const out = [];
 for (const c of cases) {
   let msgs = [], ok;
   try {
-    map = fromJSON(c.data); map.ctf = c.ctf; world = buildWorld(map);
+    map = fromJSON(c.data); map.dm = c.mode === "dm"; map.tdm = c.mode === "tdm"; map.ctf = c.mode === "ctf"; world = buildWorld(map);
     const holder = { innerHTML: "" };
     document.getElementById = () => holder;
     ok = check();
@@ -55,12 +55,12 @@ def editor_model():
     return html[start:end]
 
 
-def python_verdict(data, ctf):
+def python_verdict(data, mode):
     try:
         gm = GameMap.from_dict(copy.deepcopy(data))
     except ValueError as exc:
         return None, [f"wyjątek: {exc}"]
-    errors = mapa.problems(gm, ctf)
+    errors = mapa.problems(gm, mode)
     return not errors, errors
 
 
@@ -105,26 +105,26 @@ def main(argv):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         name = os.path.basename(path)
-        modes = data.get("modes") or ["dm", "ctf"]
-        for ctf in ([False, True] if MODE_CTF in modes else [False]):
-            cases.append((f"{name} {'ctf' if ctf else 'dm'}", data, ctf))
+        modes = GameMap.from_dict(copy.deepcopy(data)).modes
+        for mode in modes:
+            cases.append((f"{name} {mode}", data, mode))
             for i in range(variants):
-                cases.append((f"{name} {'ctf' if ctf else 'dm'} odmiana {i + 1}", mutate(data, rng), ctf))
+                cases.append((f"{name} {mode} odmiana {i + 1}", mutate(data, rng), mode))
     with tempfile.TemporaryDirectory() as tmp:
         js = os.path.join(tmp, "model.js")
         with open(js, "w", encoding="utf-8") as f:
             f.write(JS_RUNNER.replace("%MODEL%", editor_model()))
         inp = os.path.join(tmp, "cases.json")
         with open(inp, "w", encoding="utf-8") as f:
-            json.dump([{"data": d, "ctf": c} for _, d, c in cases], f)
+            json.dump([{"data": d, "mode": c} for _, d, c in cases], f)
         res = subprocess.run([node, js, inp], capture_output=True, text=True, encoding="utf-8")
     if res.returncode != 0:
         print("Node.js zakończył się błędem:\n" + res.stderr[-2000:])
         return 1
     js_out = json.loads(res.stdout)
     differ, ok_count = [], 0
-    for (label, data, ctf), js in zip(cases, js_out):
-        py_ok, py_msgs = python_verdict(data, ctf)
+    for (label, data, mode), js in zip(cases, js_out):
+        py_ok, py_msgs = python_verdict(data, mode)
         if py_ok == js["ok"]:
             ok_count += 1
         else:

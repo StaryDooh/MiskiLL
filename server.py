@@ -6,8 +6,10 @@ Uruchom:  python server.py                 (okno serwera; start od razu z ostatn
           python server.py --poziom 50     (celność botów 1–100: procent trafionych strzałów)
           python server.py --mapa miodowe_wzgorza_32_21   (mapa z folderu "mapy")
           python server.py --mode dm       (każdy na każdego)
+          python server.py --mode tdm      (walka drużynowa, bez flag)
           python server.py --limit 5       (ile przechwyceń wygrywa rundę)
           python server.py --fragi 20      (ile fragów wygrywa rundę w trybie „każdy na każdego”)
+          python server.py --fragi-druzyn 40   (ile fragów drużyny wygrywa rundę w walce drużynowej)
 
 Po każdej rundzie gracze (nie boty) głosują najpierw na tryb gry, potem na mapę z tym trybem („Nie zmieniaj”
 + 5 losowych) – każde po VOTE_TIME s albo do chwili, gdy zagłosują wszyscy. Gdy na serwerze są same boty, głosowania nie ma.
@@ -47,8 +49,8 @@ from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_l
 from common import (
     BEAR_HEIGHT, BEAR_SPACING, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, DISCOVERY_PORT, EYE_HEIGHT, 
     FLAG_RETURN_TIME, FLAG_TOUCH, GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
-    TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MODE_CTF, MODE_DM, MODE_NAMES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
-    FRAG_LIMIT, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
+    TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
+    FRAG_LIMIT, TEAM_FRAG_LIMIT, TEAMPLAY_MODES, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
     ITEM_RESPAWN, ITEM_TOUCH, ITEM_WEAPONS, AMMO_PICKUP, AMMO_MAX, DROP_LIFE, SHOTGUN_RANGE,
     WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_BAZOOKA,
     BAZOOKA_SPEED, BAZOOKA_RADIUS, BAZOOKA_DAMAGE,
@@ -59,7 +61,7 @@ from common import (
 import dziennik
 import mapa
 import settings
-from serwer_cfg import BY_NAME, FIRST_MAP, FRAG_LIMIT_MAX, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
+from serwer_cfg import BY_NAME, FIRST_MAP, FRAG_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
 from siec import beacon_message, broadcast_addresses, computer_name, local_ip, new_server_id
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
@@ -568,13 +570,8 @@ _vote_cache = {}   # ścieżka mapy -> ((czas zmiany, rozmiar), (skrót, mapa, t
 
 
 def map_modes(game_map):
-    """Tryby, w które da się grać na mapie ([] – na mapie nie da się grać wcale)."""
-    if mapa.problems(game_map, False):
-        return []
-    ok = [MODE_DM]
-    if MODE_CTF in game_map.modes and not mapa.problems(game_map, True):
-        ok.append(MODE_CTF)
-    return ok
+    """Tryby, w które da się grać na mapie: zaznaczone przez autora i bez błędów ([] – nie da się grać wcale)."""
+    return [m for m in game_map.modes if not mapa.problems(game_map, m)]
 
 
 def vote_candidates():
@@ -612,13 +609,15 @@ def vote_candidates():
 class GameServer:
     def __init__(self, port, game_map, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
                  log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None, frag_limit=FRAG_LIMIT,
-                 map_source=vote_candidates, bot_prefix=True, team_choice=False):
+                 map_source=vote_candidates, bot_prefix=True, team_choice=False,
+                 team_frag_limit=TEAM_FRAG_LIMIT):
         self.port = port
         self.bot_prefix = bool(bot_prefix)   # 0.0.6.37: czy boty mają przedrostek „Bot-” („Bot-Gumiś” albo „Gumiś”)
-        # 0.1.1.0, tryb flag: True – drużynę wybiera gracz (w granicach równych drużyn), False – autobalans bez pytania
+        # 0.1.1.0, tryby drużynowe: True – drużynę wybiera gracz (w granicach równych drużyn), False – autobalans bez pytania
         self.team_choice = bool(team_choice)
         self.uneven_since = None   # od kiedy drużyny ludzi są za nierówne (patrz balance_teams)
         self.frag_limit = max(1, frag_limit)   # „każdy na każdego”: fragi potrzebne do wygrania rundy
+        self.team_frag_limit = max(1, team_frag_limit)   # walka drużynowa: fragi drużyny do wygrania rundy
         self.map_source = map_source       # skąd brać mapy do głosowania (testy podają własne)
         self.idle_timeout = max(0, idle_timeout)   # sekundy bez ruchu do wyrzucenia z gry; 0 = nie wyrzucamy
         self.map = game_map        # GameMap, na której gra ten serwer (każdy serwer ma własną)
@@ -656,7 +655,7 @@ class GameServer:
         self.rocket_counter = 0
         self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
         self.team_score = [0, 0]
-        self.winner = -1           # drużyna, która wygrała rundę (CTF, w trakcie przerwy)
+        self.winner = -1           # drużyna, która wygrała rundę (tryby drużynowe, w trakcie przerwy)
         self.round_over = False    # runda skończona: przerwa, głosowanie, za chwilę nowa runda
         self.round_text = ""       # kto wygrał rundę (napis dla graczy)
         self.round_ended = 0.0
@@ -673,7 +672,13 @@ class GameServer:
 
     @property
     def ctf(self):
+        """Tryb flag."""
         return self.mode == MODE_CTF
+
+    @property
+    def teamplay(self):
+        """Misie grają w drużynach: flagi albo walka drużynowa."""
+        return self.mode in TEAMPLAY_MODES
 
     # --- pomocnicze -----------------------------------------------------
     def log(self, text):
@@ -688,7 +693,7 @@ class GameServer:
         self.log(text)
 
     def enemies(self, a, b):
-        return a is not b and (not self.ctf or a.team != b.team)
+        return a is not b and (not self.teamplay or a.team != b.team)
 
     # --- drużyny (0.1.1.0) ------------------------------------------------
     def team_people(self, skip=None):
@@ -706,10 +711,10 @@ class GameServer:
         return counts
 
     def bots_wanted(self, people):
-        """Ile botów ma grać przy tylu ludziach. W trybie flag samotny człowiek zawsze ma przeciwnika,
+        """Ile botów ma grać przy tylu ludziach. W trybach drużynowych samotny człowiek zawsze ma przeciwnika,
         jeśli serwer ma choć jedno miejsce na bota."""
         wanted = max(0, self.bot_slots - people)
-        if self.ctf and people == 1 and self.bot_slots:
+        if self.teamplay and people == 1 and self.bot_slots:
             wanted = max(1, wanted)
         return wanted
 
@@ -765,7 +770,7 @@ class GameServer:
             self.respawn(p)
 
     def balance_teams(self, now):
-        """Co tick w trybie flag. Gdy ktoś wyszedł i ludzi w jednej drużynie jest za dużo, jeden z nich
+        """Co tick w trybach drużynowych. Gdy ktoś wyszedł i ludzi w jednej drużynie jest za dużo, jeden z nich
         przechodzi do drugiej: przy swoim odrodzeniu (respawn_human), a najpóźniej po BALANCE_WAIT s.
         Gdy druga drużyna jest pusta – od razu, bo nie ma z kim grać."""
         team = self.uneven_team()
@@ -788,7 +793,7 @@ class GameServer:
 
     def respawn_or_move(self, p):
         """Odrodzenie po śmierci; gdy w drużynie jest za dużo ludzi, miś odradza się w drugiej."""
-        if self.ctf and not p.is_bot and self.uneven_team() == p.team:
+        if self.teamplay and not p.is_bot and self.uneven_team() == p.team:
             self.move_to_other_team(p)
             self.sync_bots()
         else:
@@ -814,7 +819,7 @@ class GameServer:
     def pick_team(self, p, wanted):
         """Prośba gracza o drużynę: 0/1 albo -1 = losowo (serwer dobiera). Zamknięta drużyna – prośba przepada,
         a gra dostaje aktualny spis drużyn."""
-        if not (self.ctf and self.team_choice) or p.waiting_map:
+        if not (self.teamplay and self.team_choice) or p.waiting_map:
             return
         if p.choosing:
             team = self.choose_team(me=p) if wanted == -1 else wanted
@@ -845,15 +850,15 @@ class GameServer:
     def join_game(self, p):
         """Miś człowieka wchodzi do gry (od razu po połączeniu albo po wybraniu drużyny)."""
         self.respawn(p)
-        team = f" (drużyna {TEAM_NAMES[p.team]})" if self.ctf else ""
+        team = f" (drużyna {TEAM_NAMES[p.team]})" if self.teamplay else ""
         self.add_event(f"{p.name} wchodzi do gry{team}{p.join_note}")
         p.join_note = ""
         self.sync_bots(newcomer=p)
         self.restore_names()                 # np. „Gumiś 2” -> „Gumiś”, gdy ustąpił mu bot Gumiś
 
     def pick_spawn(self, me):
-        """Wybiera punkt odrodzenia (w CTF – we własnej bazie) najdalej od żywych przeciwników."""
-        points = self.map.team_spawns[me.team] if self.ctf else self.map.spawn_points
+        """Wybiera punkt odrodzenia (w trybach drużynowych – własnej drużyny) najdalej od żywych przeciwników."""
+        points = self.map.team_spawns[me.team] if self.teamplay else self.map.spawn_points
         others = [p for p in self.players.values() if self.enemies(me, p) and p.alive]
         # punkt zajęty przez innego misia (np. kolegę z drużyny) tylko w ostateczności –
         # inaczej misie odrodzone jeden w drugim odpychają się nawzajem
@@ -990,7 +995,7 @@ class GameServer:
         self.next_id += 1
         self.players[p.addr] = p
         self.respawn(p)
-        team = f" (drużyna {TEAM_NAMES[p.team]})" if self.ctf else ""
+        team = f" (drużyna {TEAM_NAMES[p.team]})" if self.teamplay else ""
         self.add_event(f"{p.name} wchodzi do gry{team}")
 
     def remove_bot(self, newcomer=None, team=None):
@@ -1010,11 +1015,11 @@ class GameServer:
         self.remove(bot.addr, f"{bot.name} ustępuje miejsca{who}")
 
     def sync_bots(self, newcomer=None):
-        """Pilnuje, żeby botów było: miejsca na boty minus liczba ludzi, a w trybie flag – żeby dopełniały
+        """Pilnuje, żeby botów było: miejsca na boty minus liczba ludzi, a w trybach drużynowych – żeby dopełniały
         drużyny ludzi do równych (różnica najwyżej 1 miś)."""
         people = self.team_people()
         wanted = self.bots_wanted(sum(people))
-        if not self.ctf:
+        if not self.teamplay:
             while len(self.bots()) > wanted:
                 self.remove_bot(newcomer)
             while len(self.bots()) < wanted:
@@ -1144,7 +1149,7 @@ class GameServer:
         if not pool:
             self.restart_round()
             return
-        modes = [m for m in (MODE_DM, MODE_CTF) if any(m in entry[2] for entry in pool)]
+        modes = [m for m in (MODE_DM, MODE_TDM, MODE_CTF) if any(m in entry[2] for entry in pool)]
         if len(modes) == 1:
             if modes[0] != self.mode:
                 self.add_event(f"Tryb gry: {MODE_NAMES[modes[0]]}")
@@ -1181,12 +1186,13 @@ class GameServer:
         if sha != self.map_package.sha:
             self.switch_map(game_map)
         if mode != self.mode:
+            had_teams = self.teamplay
             self.mode = mode                         # napis o trybie był już po głosowaniu na tryb
-            for p in self.humans():                  # 0.1.1.0: w „każdy na każdego” drużyn nie było – gracze wybierają teraz
-                if self.ctf and self.team_choice:
-                    self.ask_team(p)
-                else:
+            for p in self.humans():
+                if not self.teamplay:
                     p.choosing = False
+                elif self.team_choice and not had_teams:   # 0.1.1.0: w „każdy na każdego” drużyn nie było – gracze
+                    self.ask_team(p)                       # wybierają teraz (flagi <-> walka drużynowa: drużyny zostają)
         self.restart_round()
 
     def switch_map(self, game_map):
@@ -1216,7 +1222,7 @@ class GameServer:
         self.items_back = [0.0] * len(self.map.items)
         self.rockets = []
         self.drops = []
-        if self.ctf:
+        if self.teamplay:
             self.balance_now()
         for p in self.players.values():
             p.score = p.deaths = p.captures = 0
@@ -1269,7 +1275,7 @@ class GameServer:
                 p.join_note = self.renamed_note(wanted, name)
                 self.next_id += 1
                 self.players[addr] = p
-                if self.ctf and self.team_choice:    # 0.1.1.0: najpierw okienko wyboru drużyny
+                if self.teamplay and self.team_choice:    # 0.1.1.0: najpierw okienko wyboru drużyny
                     self.ask_team(p)
                     self.log(f"{p.name} łączy się i wybiera drużynę")
                 else:
@@ -1607,7 +1613,7 @@ class GameServer:
 
         Odległości liczymy w poziomie (rzut na mapę), a wysokość pocisku na
         danym dystansie to: oczy strzelca + tan(pochylenie) * dystans.
-        W CTF pocisk przelatuje przez misie z własnej drużyny.
+        W trybach drużynowych pocisk przelatuje przez misie z własnej drużyny.
         """
         if self.round_over:
             return
@@ -1760,7 +1766,12 @@ class GameServer:
             self.add_event(f"{shooter.name} rozprawił się z {best.name}")
             self.drop_flag_of(best)
             self.drop_weapons_of(best)
-            if not self.ctf and shooter.score >= self.frag_limit:
+            if self.mode == MODE_TDM:                # walka drużynowa: frag to punkt całej drużyny
+                self.team_score[shooter.team] += 1
+                if self.team_score[shooter.team] >= self.team_frag_limit:
+                    self.end_round(f"Misie {TEAM_NAMES[shooter.team].lower()} wygrywają rundę! "
+                                   f"({self.team_score[0]}:{self.team_score[1]})", shooter.team)
+            elif self.mode == MODE_DM and shooter.score >= self.frag_limit:
                 self.end_round(f"{shooter.name} wygrywa rundę! "
                                f"({count_word(shooter.score, 'frag', 'fragi', 'fragów')})")
 
@@ -1782,7 +1793,7 @@ class GameServer:
                 self.update_choosing(p, now)
             elif not p.alive and now >= p.respawn_at and not p.waiting_map:
                 self.respawn_or_move(p)
-        if self.ctf:
+        if self.teamplay:
             self.balance_teams(now)
         if self.round_over:
             self.update_round_end(now)
@@ -1920,15 +1931,15 @@ class GameServer:
             msg["it"] = self.items_state(clock())
         if self.drops_due():
             msg["dr"] = [[d.id, round(d.x, 2), round(d.y, 2), round(d.z, 2), d.weapon] for d in self.drops]
-        if not self.ctf:
+        if not self.teamplay:
             msg["flim"] = self.frag_limit
         if self.vote is not None:
             msg["vote"] = self.vote.to_dict(clock(), self.voters())
+        if self.teamplay:
+            msg.update({"ts": self.team_score, "lim": self.capture_limit if self.ctf else self.team_frag_limit,
+                        "win": self.winner})
         if self.ctf:
-            msg.update({
-                "fl": [f.to_dict() for f in self.flags.values()],
-                "ts": self.team_score, "lim": self.capture_limit, "win": self.winner,
-            })
+            msg["fl"] = [f.to_dict() for f in self.flags.values()]
         return encode_packed(msg)
 
     def broadcast_state(self):
@@ -1937,7 +1948,7 @@ class GameServer:
             if p.is_bot:
                 continue
             self.send(state, addr)
-            if self.ctf and self.team_choice and not p.waiting_map and (self.tick + p.id) % TEAMS_EVERY == 0:
+            if self.teamplay and self.team_choice and not p.waiting_map and (self.tick + p.id) % TEAMS_EVERY == 0:
                 self.send_teams(p)
 
     def send_beacon(self, now):
@@ -1954,7 +1965,7 @@ class GameServer:
 
     def start(self, console=True):
         """Wypisuje powitanie i wpuszcza boty; potem wołaj step() w pętli (robi to run())."""
-        mode = "CTF (brunatne kontra polarne)" if self.ctf else "każdy na każdego"
+        mode = MODE_NAMES[self.mode].lower() + (" (brunatne kontra polarne)" if self.teamplay else "")
         end = " Ctrl+C kończy." if console else ""
         self.log(f"Serwer Miśki LL {GAME_VERSION}{' (wersja testowa)' if TEST_BUILD else ''}, tryb: {mode}, UDP {self.port}.{end}")
         self.log(f"Mapa: {self.map.name} ({self.map.width}x{self.map.height}{', pięter nad parterem: ' + str(len(self.map.stories) - 1) if self.map.has_upper else ''}, "
@@ -1962,7 +1973,7 @@ class GameServer:
         self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "
                  f"poziom botów: {self.bot_level} (trafiają średnio {self.bot_level} na 100 strzałów), "
                  + ("imiona botów z przedrostkiem „Bot-”" if self.bot_prefix else "imiona botów bez przedrostka „Bot-”"))
-        self.log("Przydział do drużyn (tryb flag): " + ("wybierają gracze, serwer pilnuje równych drużyn" if self.team_choice
+        self.log("Przydział do drużyn (flagi i walka drużynowa): " + ("wybierają gracze, serwer pilnuje równych drużyn" if self.team_choice
                                             else "autobalans – dobiera serwer, bez pytania graczy"))
         ip = local_ip()
         if ip:
@@ -2152,7 +2163,7 @@ def ask_number(prompt, default, low, high):
 TEAM_MODES = {TEAMS_AUTO: "autobalans (dobiera serwer)", TEAMS_CHOICE: "wybierają gracze"}
 
 
-def read_map(file_name, ctf):
+def read_map(file_name, mode):
     """Wczytuje mapę (nazwa pliku, nazwa mapy albo ścieżka; "" = mapa wbudowana) i ją sprawdza.
 
     Zwraca (mapa, None) albo (None, opis problemu)."""
@@ -2165,15 +2176,14 @@ def read_map(file_name, ctf):
         game_map = mapa.load_file(path)
     except (OSError, ValueError) as exc:
         return None, f"Nie da się wczytać mapy {path}: {exc}"
-    errors = mapa.problems(game_map, ctf)
+    errors = mapa.problems(game_map, mode)
     if errors:
-        mode = "CTF" if ctf else "każdy na każdego"
-        return None, f"Na mapie '{game_map.name}' nie da się grać w trybie {mode}: " + "; ".join(errors)
+        return None, f"Na mapie '{game_map.name}' nie da się grać w trybie „{MODE_NAMES[mode].lower()}”: " + "; ".join(errors)
     return game_map, None
 
 
-def load_map(file_name, ctf):
-    game_map, error = read_map(file_name, ctf)
+def load_map(file_name, mode):
+    game_map, error = read_map(file_name, mode)
     if error:
         print(error)
     return game_map
@@ -2188,7 +2198,7 @@ def initial_config(args):
     warnings = list(args.config.warnings)
     cfg = dict(in_file)
     for name, value in (("port", args.port), ("mapa", args.mapa), ("tryb", args.mode), ("limit", args.limit),
-                        ("fragi", args.fragi), ("druzyny", args.druzyny), ("boty", args.boty),
+                        ("fragi", args.fragi), ("fragi_druzyn", args.fragi_druzyn), ("druzyny", args.druzyny), ("boty", args.boty),
                         ("poziom", args.poziom), ("bezczynnosc", args.bezczynnosc)):
         if value is None:
             continue
@@ -2223,7 +2233,7 @@ def configure(args, cfg):
         print(f"  boty:   {cfg['boty']}")
         print(f"  poziom botów: {cfg['poziom']} (celność w procentach)")
         print(f"  przedrostek „Bot-” przed imionami botów: {'tak' if cfg['przedrostek'] else 'nie'}")
-        print(f"  przydział do drużyn (tryb flag): {TEAM_MODES[cfg['druzyny']]}")
+        print(f"  przydział do drużyn (flagi i walka drużynowa): {TEAM_MODES[cfg['druzyny']]}")
         try:
             text = input("Enter = graj z tymi ustawieniami, Z + Enter = zmień je: ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -2240,9 +2250,9 @@ def configure(args, cfg):
         cfg["poziom"] = ask_number(
             f"Poziom botów, czyli ich celność w procentach ({LEVEL_MIN} = prawie nie trafiają, "
             f"{LEVEL_MAX} = zawsze trafiają)", cfg["poziom"], LEVEL_MIN, LEVEL_MAX)
-    if args.druzyny is None and cfg["tryb"] == MODE_CTF:
+    if args.druzyny is None and cfg["tryb"] in TEAMPLAY_MODES:
         modes = list(TEAM_MODES)
-        number = ask_number("Przydział do drużyn w trybie flag: 1 = autobalans (dobiera serwer), 2 = wybierają gracze",
+        number = ask_number("Przydział do drużyn: 1 = autobalans (dobiera serwer), 2 = wybierają gracze",
                             modes.index(cfg["druzyny"]) + 1, 1, len(modes))
         cfg["druzyny"] = modes[number - 1]
     args.config.save({k: v for k, v in cfg.items() if v != before[k]})
@@ -2286,11 +2296,13 @@ def main():
     ap.add_argument("--cfg", default=None, metavar="PLIK",
                     help="plik ustawień serwera (domyślnie serwer.cfg w folderze ustawień; powstanie, jeśli go nie ma)")
     ap.add_argument("--port", type=int, default=None, help=f"port UDP serwera (domyślnie {GAME_PORT})")
-    ap.add_argument("--mode", choices=[MODE_CTF, MODE_DM], default=None,
-                    help="ctf = przechwytywanie flagi (domyślnie), dm = każdy na każdego")
+    ap.add_argument("--mode", choices=[MODE_CTF, MODE_TDM, MODE_DM], default=None,
+                    help="ctf = przechwytywanie flagi (domyślnie), tdm = walka drużynowa bez flag, dm = każdy na każdego")
     ap.add_argument("--limit", type=int, default=None, help="przechwycenia potrzebne do wygranej")
     ap.add_argument("--fragi", type=int, default=None,
                     help=f"„każdy na każdego”: fragi potrzebne do wygrania rundy (domyślnie {FRAG_LIMIT})")
+    ap.add_argument("--fragi-druzyn", type=int, default=None,
+                    help=f"walka drużynowa: fragi całej drużyny potrzebne do wygrania rundy (domyślnie {TEAM_FRAG_LIMIT})")
     ap.add_argument("--boty", type=int, default=None,
                     help="ile botów gra na serwerze; każdy dołączający człowiek zastępuje jednego")
     ap.add_argument("--poziom", type=int, default=None,
@@ -2298,7 +2310,7 @@ def main():
     ap.add_argument("--przedrostek", choices=["tak", "nie"], default=None,
                     help="czy boty mają przedrostek „Bot-” w imieniu (tak = „Bot-Gumiś”, nie = „Gumiś”)")
     ap.add_argument("--druzyny", choices=list(TEAM_MODES), default=None,
-                    help="tryb flag: auto = drużyny dobiera serwer bez pytania, wybor = wybierają gracze")
+                    help="flagi i walka drużynowa: auto = drużyny dobiera serwer bez pytania, wybor = wybierają gracze")
     ap.add_argument("--mapa", default=None, help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka)")
     ap.add_argument("--bezczynnosc", type=int, default=None, metavar="S",
                     help=f"po ilu sekundach bez ruchu gracz wylatuje z gry (domyślnie {IDLE_TIMEOUT}, 0 = nigdy)")
@@ -2334,7 +2346,7 @@ def main():
     for text in warnings:
         print("UWAGA – " + text)
     cfg = configure(args, cfg)
-    game_map = load_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)
+    game_map = load_map(cfg["mapa"], cfg["tryb"])
     if game_map is None:
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
@@ -2342,7 +2354,7 @@ def main():
     try:
         game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                           idle_timeout=cfg["bezczynnosc"], frag_limit=cfg["fragi"], bot_prefix=cfg["przedrostek"],
-                          team_choice=cfg["druzyny"] == TEAMS_CHOICE)
+                          team_choice=cfg["druzyny"] == TEAMS_CHOICE, team_frag_limit=cfg["fragi_druzyn"])
         lock = threading.Lock()
         if interactive():
             threading.Thread(target=console_commands, args=(game, lock), daemon=True).start()

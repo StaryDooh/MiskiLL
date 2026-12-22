@@ -18,7 +18,7 @@ from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, PROTOCOL_VERSION, cl
 
 BEACON_TYPE = "miski-ll"
 SERVER_GONE = 4.0           # serwer bez beacona dłużej niż tyle sekund znika z listy
-MODE_LABELS = {"ctf": "flagi", "dm": "każdy na każdego"}
+MODE_LABELS = {"ctf": "flagi", "tdm": "walka drużynowa", "dm": "każdy na każdego"}
 
 
 # --- strona serwera: dokąd rozgłaszać ------------------------------------

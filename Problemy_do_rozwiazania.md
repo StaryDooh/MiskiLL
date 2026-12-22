@@ -39,6 +39,10 @@ jedna bryła) i kulki poprzedniego serwera z problemu 12.
 **Aktualizacja 0.1.1.0 (22.12.2026):** koniec wersji testowej. Rozwiązane: 17 (potwierdzone przez autora), 23 (balans broni – decyzja autora)
 i 29 (równe drużyny). Z planu 5 zrobiony wybór drużyny; zostało balansowanie według skuteczności.
 **Aktualizacja 0.1.2.0 (22.12.2026):** plik ustawień `serwer.cfg` (`--cfg PLIK`) – pierwszy krok do planu 2 (serwer na VPS).
+**Aktualizacja 0.1.3.1 (22.12.2026):** edytor tworzy i zapisuje mapy od 8×8 (decyzja autora; od 0.0.6.39 było od 4×4). Gra dalej wczytuje mniejsze.
+**Aktualizacja 0.1.3.2 (22.12.2026):** każdy tryb gry zaznacza się w edytorze osobno (decyzja autora), format mapy 4; protokół 21. Dopisany plan 6.
+**Aktualizacja 0.1.3.5 (22.12.2026):** duże mapy rozłączały gracza (budowa świata ponad 5 s ciszy) – rozwiązane, budowa świata w ułamku sekundy.
+**Aktualizacja 0.1.3.0 (22.12.2026):** z planu 1 zrobiona walka drużynowa (`tdm`: fragi drużyny, z odrodzeniem) i oznaczenie map; protokół 20.
 
 Oprócz czytania kodu zrobione były testy (w kontenerze z Linuksem, bez karty graficznej):
 - **Odporność serwera:** 60 000 losowych, zepsutych wiadomości (złe typy, brakujące pola, NaN, ogromne liczby
@@ -184,12 +188,14 @@ i piętrami” jest zrobiony (0.0.3.0 – piętro 1, 0.0.3.1 – piętro 2) i zn
 > Dodanie trybów gry: podłożenie bomby i walka drużynowa na wyniszczenie. Warto aby po wybraniu trybu gry widoczne były jedynie mapy dla tego trybu. Wprowadzić w edytorze map oznaczenie do jakich trybów się nadają. Czyli mapy z podkładaniem bomby muszą mieć miejsce na podłożenie bomby, mapy z przejęciem flagi muszą mieć miejsce na flagę. Twórca mapy powinien mieć możliwość zaznaczenia do jakich trybów przeznaczona jest mapa. Tryb każdy na każdego obejmowałby wszystkie mapy.
 
 **Uwagi techniczne:**
-- Już jest (od 0.0.3.0): pole `"modes"` w formacie mapy 2, zaznaczane w edytorze (na razie `dm` i `ctf`),
-  a serwer odrzuca mapę bez `ctf` w trybie flag. Stare mapy bez pola dostają tryby automatycznie.
-- Dziś tryb to `if self.ctf` w wielu miejscach serwera, klienta i botów. Przed dodaniem dwóch trybów warto
+- Już jest (od 0.0.3.0): pole `"modes"` w formacie mapy 2, zaznaczane w edytorze (`dm`, `tdm`, `ctf`, od 0.1.3.2
+  każdy osobno), a serwer odrzuca mapę bez oznaczenia wybranego trybu. Stare mapy bez pola dostają tryby automatycznie.
+- **Zrobione w 0.1.3.0:** walka drużynowa na punkty (`tdm`, misie się odradzają). Zostaje bomba i ewentualnie wersja
+  „na wyniszczenie” (bez odrodzenia w rundzie).
+- Dziś tryb to `if self.ctf` / `if self.teamplay` w serwerze, kliencie i botach. Przed trybami rundowymi warto
   wydzielić tryb do osobnej klasy (np. `tryby.py`: `KazdyNaKazdego`, `Flaga`, `Bomba`, `Wyniszczenie`)
   z metodami: wybór punktu odrodzenia, czy można strzelać do kogo, co robić co tick, co wysłać klientom, cele botów.
-- Nowe wartości w `modes` (np. `"bomb"`, `"tdm"`) i nowe znaki na mapie: miejsca podłożenia bomby
+- Nowe wartości w `modes` (np. `"bomb"`) i nowe znaki na mapie: miejsca podłożenia bomby
   (np. 2 strefy A/B). `mapa.problems()` sprawdza, czy mapa ma to, czego wymaga zaznaczony tryb
   (flaga → bazy B/P, bomba → co najmniej jedna strefa, drużyny → odrodzenia b/p), a edytor pokazuje to od razu
   na liście „Sprawdzanie mapy” (pamiętać o kopii tej logiki w JS – problem 11).
@@ -277,6 +283,12 @@ równe drużyny (różnica najwyżej 1 miś, żadna nie jest pusta). Szczegóły
     (np. `statystyki.json`, ostatnie 20 meczów na nick); po restarcie serwera nie znikają. Zmiana nicku = nowy gracz.
 - Podział drużyn jest w jednym miejscu (`GameServer`: `choose_team`, `team_open`, `bot_targets`, `balance_teams`) –
   nowe tryby drużynowe z planu 1 mogą z niego korzystać.
+
+### 6. Wybieranie map do losowania
+
+Punkt od autora (zapisany wiernie, 22.12.2026):
+
+> Wybieranie map do losowania z listy dostępnych. Przemyśleć co zrobić, jeżeli gracze zagłosują na tryb rozgrywki, do którego nie ma mapy wśród wybranych do losowania?
 
 ---
 
