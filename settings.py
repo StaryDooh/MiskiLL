@@ -16,7 +16,8 @@ DEFAULTS = {
     "fullscreen": True,      # pełny ekran
     "sens_scale": 2,         # skala czułości: 2 = od 0.0.0.8 (0,03°/px); zostaje w pliku, żeby stara gra nie przeliczała
     "fov": 100,              # pole widzenia w stopniach (w poziomie); do 0.0.1.2 na sztywno 90
-    "resolution": "",        # "" = natywna rozdzielczość monitora, albo np. "1920x1080"
+    "resolution": "1280x720",  # "" = natywna rozdzielczość monitora, albo np. "1920x1080"; od 0.1.0.7 na start
+                               # mniejsza (obraz 3D na pełnym ekranie) – zapisanych ustawień to nie zmienia
     "last_server": "",       # ostatnio wybrany serwer z listy w menu: "nazwa-komputera:port" (od 0.0.3.4)
 }
 FOV_MIN, FOV_MAX = 70, 120

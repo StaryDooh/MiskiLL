@@ -17,9 +17,13 @@ własnym obiekcie mapy (GameMap), więc sprawdzanie innej mapy mu nie przeszkadz
 
 Po każdej rundzie gracze głosują na mapę i tryb (0.0.4.4) – górny napis pokazuje, na czym serwer
 gra teraz. Ustawienia po lewej to dalej to, z czym serwer wystartuje po [Restart].
+
+Ustawienia są w pliku serwer.cfg (0.1.2.0). [Restart] czyta go od nowa, więc działają też zmiany wpisane
+ręcznie, a do pliku zapisuje tylko to, co zmieniono w oknie.
 """
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -37,13 +41,16 @@ RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowy
 AUTO_RESTARTS, AUTO_RESTART_WINDOW = 3, 300   # 0.1.0.0: tyle samoczynnych restartów po awarii w tylu sekundach
 HONEY, HONEY_HOVER = "#e0a020", "#c08410"
 MODES = {"Flagi (CTF)": MODE_CTF, "Każdy na każdego": MODE_DM}
+TEAM_LABELS = {"Autobalans": server.TEAMS_AUTO, "Wybierają gracze": server.TEAMS_CHOICE}   # 0.1.1.0
 
 
 class ServerWindow(ctk.CTk):
-    def __init__(self, args, cfg):
+    def __init__(self, args, cfg, in_file, warnings=()):
         super().__init__()
         self.args = args
-        self.cfg = dict(cfg)
+        self.cfg = dict(cfg)                   # z czym serwer gra (plik serwer.cfg + opcje z wiersza poleceń)
+        self.file_cfg = dict(in_file)          # co było w serwer.cfg, gdy ostatnio go czytaliśmy
+        self.start_warnings = list(warnings)
         self.lines = queue.Queue()             # dziennik z wątku serwera
         self.lock = threading.Lock()
         self.game = None                       # działający GameServer
@@ -51,7 +58,7 @@ class ServerWindow(ctk.CTk):
         self.auto_restarts = []                 # 0.1.0.0: chwile samoczynnych restartów po awarii wątku serwera
         self.thread = None
         self.countdown = 0
-        self.pending = None                    # (cfg, mapa) czekające na restart
+        self.pending = None                    # (cfg, mapa, zapis) czekające na restart (patrz on_restart)
         self.banned = server.BanList()         # zablokowane nicki (wspólne dla kolejnych restartów)
         self.banned_ips = server.IpBanList()   # zablokowane adresy IP (też wspólne dla restartów)
         self.row_players = {}                  # numer wiersza listy graczy -> (nick, adres IP) człowieka
@@ -60,8 +67,8 @@ class ServerWindow(ctk.CTk):
         self.ip_window = None
 
         self.title(f"{WINDOW_TITLE} {GAME_VERSION}" + (" – WERSJA TESTOWA" if TEST_BUILD else ""))
-        self.geometry("1000x640")
-        self.minsize(860, 520)
+        self.geometry("1000x680")
+        self.minsize(860, 620)
         icon = os.path.join(base_dir(), "miski.ico")
         if sys.platform == "win32" and os.path.isfile(icon):
             try:
@@ -83,7 +90,11 @@ class ServerWindow(ctk.CTk):
         box.grid_propagate(False)
         box.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(box, text="Ustawienia serwera", font=ctk.CTkFont(size=18, weight="bold")).grid(
-            row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 10))
+            row=0, column=0, sticky="w", padx=14, pady=(14, 10))
+        # 0.1.2.0: plik ustawień do ręcznej edycji (leży w ukrytym folderze, więc trudno go znaleźć samemu)
+        ctk.CTkButton(box, text=os.path.basename(self.args.config.path)[:14], width=90, fg_color="gray35",
+                      hover_color="gray25", command=self.open_config).grid(row=0, column=0, columnspan=2, sticky="e",
+                                                                          padx=14, pady=(14, 10))
 
         ctk.CTkLabel(box, text="Mapa").grid(row=1, column=0, sticky="w", padx=14)
         self.map_menu = ctk.CTkOptionMenu(box, values=["…"], dynamic_resizing=False, width=250)
@@ -116,16 +127,21 @@ class ServerWindow(ctk.CTk):
         self.prefix = ctk.CTkCheckBox(box, text="Przedrostek „Bot-” przed imionami botów")
         self.prefix.grid(row=11, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 0))
 
+        # 0.1.1.0: kto dobiera drużyny w trybie flag
+        ctk.CTkLabel(box, text="Przydział do drużyn:").grid(row=12, column=0, sticky="w", padx=14, pady=(10, 0))
+        self.teams_btn = ctk.CTkSegmentedButton(box, values=list(TEAM_LABELS))
+        self.teams_btn.grid(row=13, column=0, columnspan=2, sticky="ew", padx=14)
+
         ctk.CTkLabel(box, text="Ludzie zajmują miejsca botów. Zmiany zaczną\ndziałać po kliknięciu [Restart].",
-                     justify="left", text_color="gray70").grid(row=12, column=0, columnspan=2, sticky="w",
-                                                               padx=14, pady=(14, 6))
+                     justify="left", text_color="gray70").grid(row=14, column=0, columnspan=2, sticky="w",
+                                                               padx=14, pady=(10, 4))
         self.restart_btn = ctk.CTkButton(box, text="Restart", height=40, fg_color=HONEY, hover_color=HONEY_HOVER,
                                          text_color="#2a1a05", text_color_disabled="#6b4a10",
                                          font=ctk.CTkFont(size=16, weight="bold"),
                                          command=self.on_restart)
-        self.restart_btn.grid(row=13, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
+        self.restart_btn.grid(row=15, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
         self.note = ctk.CTkLabel(box, text="", wraplength=290, justify="left")
-        self.note.grid(row=14, column=0, columnspan=2, sticky="w", padx=14)
+        self.note.grid(row=16, column=0, columnspan=2, sticky="w", padx=14)
         self.show_cfg(self.cfg)
 
     def build_status(self):
@@ -175,8 +191,12 @@ class ServerWindow(ctk.CTk):
             label = f"{len(labels) + 1}. {name}"
             self.map_files[label] = file_name
             labels.append(label)
-        self.map_menu.configure(values=labels)
         current = mapa.canonical_key(self.cfg.get("mapa") or "")
+        if current and current not in self.map_files.values():    # mapa spoza folderów map (pełna ścieżka)
+            label = f"{len(labels) + 1}. {os.path.basename(current)}"
+            self.map_files[label] = current
+            labels.append(label)
+        self.map_menu.configure(values=labels)
         self.map_menu.set(next((lb for lb, fn in self.map_files.items() if fn == current), labels[0]))
 
     def show_cfg(self, cfg):
@@ -187,6 +207,7 @@ class ServerWindow(ctk.CTk):
         self.bots.set(cfg["boty"])
         self.level.set(cfg["poziom"])
         (self.prefix.select if cfg.get("przedrostek", True) else self.prefix.deselect)()
+        self.teams_btn.set(next(k for k, v in TEAM_LABELS.items() if v == cfg.get("druzyny", server.TEAMS_AUTO)))
         self.update_labels()
 
     def mode_changed(self):
@@ -195,7 +216,8 @@ class ServerWindow(ctk.CTk):
         if self.limit_mode is not None:
             self.limits[self.limit_mode] = int(self.limit.get())
         self.limit_mode = mode
-        top = 10 if mode == MODE_CTF else server.FRAG_LIMIT_MAX
+        # suwak flag kończy się na 10, ale w serwer.cfg można wpisać do 20 – wtedy sięga do tej wartości
+        top = max(10, self.limits[mode]) if mode == MODE_CTF else server.FRAG_LIMIT_MAX
         self.limit.configure(from_=1, to=top, number_of_steps=top - 1)
         self.limit.set(self.limits[mode])
         self.update_labels()
@@ -214,13 +236,34 @@ class ServerWindow(ctk.CTk):
         self.limits[self.limit_mode] = int(self.limit.get())
         return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
                 "tryb": MODES[self.mode_btn.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
-                "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get())}
+                "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
+                "druzyny": TEAM_LABELS[self.teams_btn.get()]}
 
     def say(self, text, error=False):
         self.note.configure(text=text, text_color="#ff7b6b" if error else ("gray10", "gray90"))
 
+    def open_config(self):
+        """Otwiera serwer.cfg w Notatniku (pliki .cfg nie mają w Windows swojego programu)."""
+        path = self.args.config.path
+        try:
+            if sys.platform == "win32":
+                subprocess.Popen(["notepad.exe", path])
+                ok = True
+            else:
+                ok = mapa.open_in_system(path)
+        except OSError:
+            ok = False
+        self.say("Po zapisaniu pliku kliknij [Restart]." if ok else f"Plik ustawień: {path}", error=not ok)
+
     # --- serwer ------------------------------------------------------------
     def first_start(self):
+        self.write_log(f"Plik ustawień serwera: {self.args.config.path}")
+        for text in self.start_warnings:
+            self.write_log("UWAGA – " + text)
+        self.start_first_game()
+        self.baseline = self.chosen_cfg()          # co okno pokazuje przed zmianami administratora
+
+    def start_first_game(self):
         game_map, error = server.read_map(self.cfg["mapa"], self.cfg["tryb"] == MODE_CTF)
         if game_map is None:                       # zapisana mapa zniknęła albo nie pasuje: mapa nr 1
             self.write_log(error)
@@ -239,22 +282,23 @@ class ServerWindow(ctk.CTk):
         try:
             game = server.GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
-                                     idle_timeout=getattr(self.args, "bezczynnosc", server.IDLE_TIMEOUT),
+                                     idle_timeout=cfg["bezczynnosc"],
                                      frag_limit=cfg.get("fragi", server.FRAG_LIMIT),
-                                     bot_prefix=cfg.get("przedrostek", True))
+                                     bot_prefix=cfg.get("przedrostek", True),
+                                     team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE)
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
             self.say(f"Port {self.args.port} jest zajęty ({exc}). Używa go inny program – może serwer "
                      f"uruchomiony z wiersza poleceń? Zamknij go i kliknij [Restart].", error=True)
-            return
+            return False
         self.cfg = dict(cfg)
-        server.save_config(self.cfg)
         self.game = game
         self.stop = threading.Event()
         self.thread = threading.Thread(target=game.run, args=(self.stop, self.lock), daemon=True)
         self.thread.start()
         self.show_status()
+        return True
 
     def show_status(self):
         """Górny napis: na jakiej mapie i w jakim trybie serwer gra teraz (po głosowaniu może być inaczej
@@ -284,7 +328,17 @@ class ServerWindow(ctk.CTk):
     def on_restart(self):
         if self.countdown:
             return
-        cfg = self.chosen_cfg()
+        # Ustawienia mogły się zmienić w dwóch miejscach: w oknie i w pliku serwer.cfg (ręcznie). Bierzemy
+        # jedne i drugie; gdy to samo zmieniono i tu, i tam – wygrywa okno, bo tu właśnie kliknięto.
+        chosen = self.chosen_cfg()
+        changed = {k: v for k, v in chosen.items() if v != self.baseline[k]}
+        fresh = self.read_config_file()
+        edited = {k: v for k, v in fresh.items() if v != self.file_cfg[k]}
+        cfg = {**self.cfg, **edited, **changed}
+        if cfg["port"] != self.args.port:
+            self.write_log(f"Nowy port ({cfg['port']}) zacznie działać po zamknięciu i ponownym otwarciu okna serwera.")
+            cfg["port"] = self.args.port
+        cfg["mapa"] = mapa.canonical_key(cfg["mapa"]) or cfg["mapa"]
         game_map, error = server.read_map(cfg["mapa"], cfg["tryb"] == MODE_CTF)   # serwer gra dalej
         if game_map is not None and self.game is not None:
             with self.lock:                         # dziennik zdarzeń serwera – krótko, pod blokadą
@@ -293,10 +347,25 @@ class ServerWindow(ctk.CTk):
             self.say(error, error=True)
             self.write_log(error)
             return
-        self.pending = (cfg, game_map)
+        if edited:                                  # pokaż w oknie to, co wpisano w pliku
+            self.cfg, running = cfg, self.cfg
+            self.load_map_list()
+            self.cfg = running
+            self.show_cfg(cfg)
+        self.pending = (cfg, game_map, (changed, fresh, self.chosen_cfg()))
         self.countdown = RESTART_DELAY if self.game is not None else 1
         self.restart_btn.configure(state="disabled")
         self.tick_countdown()
+
+    def read_config_file(self):
+        """Aktualna zawartość serwer.cfg; gdy pliku nie ma albo nie da się go przeczytać – ostatnia znana."""
+        try:
+            fresh = self.args.config.read()
+        except OSError:
+            return dict(self.file_cfg)
+        for text in self.args.config.warnings:
+            self.write_log("UWAGA – " + text)
+        return fresh
 
     def tick_countdown(self):
         if self.countdown > 0:
@@ -305,12 +374,15 @@ class ServerWindow(ctk.CTk):
             self.countdown -= 1
             self.after(1000, self.tick_countdown)
             return
-        cfg, game_map = self.pending
+        cfg, game_map, (changed, fresh, baseline) = self.pending
         self.pending = None
         self.shutdown(notify=True)
         time.sleep(0.2)                              # stary port zwalnia się w mgnieniu oka
         self.write_log("— restart serwera —")
-        self.launch(cfg, game_map)
+        if self.launch(cfg, game_map):
+            self.args.config.save(changed)          # tylko to, co zmieniono w oknie; reszta pliku zostaje
+            self.file_cfg = {**fresh, **changed}
+            self.baseline = baseline
         self.restart_btn.configure(state="normal", text="Restart")
         if self.game is not None:
             self.say("Serwer działa z nowymi ustawieniami. Gracze połączą się sami.")
@@ -341,16 +413,16 @@ class ServerWindow(ctk.CTk):
                 game = self.game
                 players = sorted(game.players.values(), key=lambda p: (p.team, -p.score, p.name))
                 table = [(p.name, p.team, p.score, p.deaths, p.captures, p.is_bot, p.alive,
-                          "" if p.is_bot else str(p.addr[0])) for p in players]
+                          "" if p.is_bot else str(p.addr[0]), p.choosing) for p in players]
                 ctf, score = game.ctf, list(game.team_score)
             if ctf:
                 rows.append(f"Wynik:  {TEAM_NAMES[0]} {score[0]} : {score[1]} {TEAM_NAMES[1]}")
                 rows.append("")
             rows.append(f"{'Miś':<18}{'drużyna':<11}{'fragi':>6}{'śmierci':>9}{'flagi':>7}   {'kto':<17}")
-            for name, team, frags, deaths, caps, bot, alive, ip in table:
+            for name, team, frags, deaths, caps, bot, alive, ip, choosing in table:
                 who = "bot" if bot else ip
-                state = "" if alive else "  (czeka na odrodzenie)"
-                tname = TEAM_NAMES[team] if ctf else "–"
+                state = "" if alive else "  (wybiera drużynę)" if choosing else "  (czeka na odrodzenie)"
+                tname = TEAM_NAMES[team] if ctf and not choosing else "–"
                 rows.append(f"{name[:16]:<18}{tname:<11}{frags:>6}{deaths:>9}{caps:>7}   {who:<17}{state}")
                 if not bot:
                     row_players[len(rows)] = (name, ip)    # wiersze tk.Text liczone od 1
@@ -387,12 +459,14 @@ class ServerWindow(ctk.CTk):
             self.say("Serwer kilka razy zatrzymał się z błędem. Szczegóły są w pliku serwer.log "
                      "(%APPDATA%\\MiskiLL). Kliknij [Restart], aby spróbować jeszcze raz.", error=True)
             return
-        cfg = dict(self.cfg, tryb=game.mode)
+        chosen = self.cfg
+        cfg = dict(chosen, tryb=game.mode)          # tryb mógł się zmienić w głosowaniu; ustawienia zostają
         game_map = game.map
         self.shutdown(notify=True)                  # gracze dostają „restart” i łączą się sami
         time.sleep(0.2)
         self.write_log("— serwer uruchamia się ponownie —")
         self.launch(cfg, game_map)
+        self.cfg = chosen
         if self.game is not None:
             self.say("Serwer zatrzymał się z błędem i uruchomił się ponownie sam. Gracze połączą się sami.",
                      error=True)
@@ -663,11 +737,10 @@ def tell_already_running(port):
         print(text)
 
 
-def run(args):
+def run(args, cfg, in_file, warnings=()):
     if not server.acquire_single_instance(args.port):
         tell_already_running(args.port)
         return
     ctk.set_appearance_mode("dark")
-    cfg, _had_saved = server.initial_config(args)
-    window = ServerWindow(args, cfg)
+    window = ServerWindow(args, cfg, in_file, warnings)
     window.mainloop()

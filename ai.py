@@ -25,7 +25,8 @@ from common import (BEAR_HEIGHT, EYE_HEIGHT, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEE
                     WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_STATS, keep_apart, WEAPON_BAZOOKA, WEAPON_SMG, WEAPON_SNIPER)
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
-             "Gawron", "Bury", "Śnieżek", "Kłapouch", "Mariola", "Kolanija"]   # 0.0.6.37: + Mariola, Kolanija (od autora)
+             "Gawron", "Bury", "Śnieżek", "Kłapouch", "Mariola", "Kolanija",   # 0.0.6.37: + Mariola, Kolanija (od autora)
+             "Paczaj", "Mruk"]   # 0.1.2.1: + Paczaj, Mruk (od autora) – 16 imion, po jednym na każde miejsce
 
 VIEW_RANGE = 14.0          # z jakiej odległości bot zauważa przeciwnika
 REACTION_TIME = 0.35       # ile sekund bot musi widzieć cel, zanim strzeli

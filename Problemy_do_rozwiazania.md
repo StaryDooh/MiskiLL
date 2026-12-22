@@ -27,6 +27,18 @@ jedna bryła) i kulki poprzedniego serwera z problemu 12.
 **Aktualizacja 0.1.0.0:** problem 27 rozwiązany (decyzja autora: A+B+C+D). Numer 0.1.0.0 zamiast 0.0.6.43 – decyzja autora.
 **21.12 – analiza wydajności sieci (bez zmian w kodzie):** nowy problem 28 – stan gry przy 16 misiach bywa większy niż jeden pakiet.
 **Aktualizacja 0.1.0.1:** problem 28 rozwiązany (decyzja autora: A+B+C+D; protokół 18). 16 misiów: stan ~1300 → ~600 B, nic nie jest dzielone.
+**Aktualizacja 0.1.0.2:** problem 17 – poprawka na podstawie `gra.log` od autora (do potwierdzenia); dopisane problemy 29 i 30.
+**Aktualizacja 0.1.0.3:** problem 17 – druga poprawka po teście autora (kroki zmiany ekranu po kolei, strzałka myszy); 30 usunięty (pomyłka).
+**Aktualizacja 0.1.0.4:** problem 17 – bez migania: poprawiamy tylko obraz, który nie wypełnia monitora.
+**Aktualizacja 0.1.0.5:** problem 17 – sprawdzenie według rozmiaru ekranu z Windows; gdy tryb monitora się nie zmienił – okno bez ramek na cały monitor.
+**Aktualizacja 0.1.0.6:** problem 17 – decyzja autora: pełny ekran bez zmiany trybu monitora, rozdzielczość tylko obrazu 3D, nowa rozdzielczość na próbę (15 s).
+**Aktualizacja 0.1.0.7:** problem 17 – na początek i jako fabryczna mniejsza rozdzielczość obrazu 3D (1280x720).
+**Aktualizacja 0.1.0.8:** problem 17 – zmiana rozdzielczości w menu widoczna bez ponownego startu.
+**Aktualizacja 0.1.0.9:** problem 17 – druga próba (bez ruszania okna, dziennik bufora), potwierdzenie 10 s.
+**Aktualizacja 0.1.0.10:** problem 17 – w czasie próby rozdzielczości menu znika (zasłaniało obraz), pytanie na pasku na dole.
+**Aktualizacja 0.1.1.0 (22.12.2026):** koniec wersji testowej. Rozwiązane: 17 (potwierdzone przez autora), 23 (balans broni – decyzja autora)
+i 29 (równe drużyny). Z planu 5 zrobiony wybór drużyny; zostało balansowanie według skuteczności.
+**Aktualizacja 0.1.2.0 (22.12.2026):** plik ustawień `serwer.cfg` (`--cfg PLIK`) – pierwszy krok do planu 2 (serwer na VPS).
 
 Oprócz czytania kodu zrobione były testy (w kontenerze z Linuksem, bez karty graficznej):
 - **Odporność serwera:** 60 000 losowych, zepsutych wiadomości (złe typy, brakujące pola, NaN, ogromne liczby
@@ -65,21 +77,9 @@ Na końcu jest sekcja **„Plany na przyszłość”** (punkty od autora gry) z 
 
 ---
 
-## Zamknięcie wersji 0.0.6 – propozycja
+## Zamknięcie wersji testowej – zrobione w 0.1.1.0
 
-Żeby zamknąć temat nowych broni i wydać płynnie działającą wersję 0.0.6 (bez napisu „WERSJA TESTOWA”):
-
-1. ~~Naprawić błędy broni: 18, 19, 21~~ – **zrobione w 0.0.6.26**.
-2. ~~Wydajność: bronie na podłodze jako jedna bryła (problem 5A) i kulki przy zmianie serwera (problem 12)~~ –
-   **zrobione w 0.0.6.26** (też bronie w łapach innych misiów).
-3. **Decyzja autora o balansie** (problem 23) – zestawienie z rozrzutem i odrzutem: m.in. psikacz najcelniejszy z daleka, serie tracą od 10 kratek połowę obrażeń.
-4. ~~**Wersje bibliotek** (problem 9)~~ – zrobione w 0.0.6.36 (Ursina przypięta do 8.3).
-5. **Test na Windows** u autora: licznik FPS (prawy górny róg) na tej samej mapie przed i po poprawkach,
-   gra przez Wi-Fi, kilka minut walki.
-6. Wydanie: `TEST_BUILD = False`, CHANGELOG, README, Instrukcja, przebudowany edytor (problem 8).
-
-Apteczki i boty szukające broni (plan 4) proponuję przenieść do następnej wersji – nie są potrzebne,
-żeby wersja 0.0.6 działała dobrze.
+Bronie, wydajność, biblioteki, pełny ekran i balans są zamknięte; `TEST_BUILD = False`. Apteczki i boty szukające broni – plan 4.
 
 ---
 
@@ -103,127 +103,24 @@ Apteczki i boty szukające broni (plan 4) proponuję przenieść do następnej w
 | 14 | Brak limitu graczy i ochrony przed zalewem pakietów | ⏸ |
 | 15 | Serwer wierzy klientowi: pozycja po 1 s, luneta, chwila cofnięcia przy strzale | ⏸ |
 | 16 | ~~Pakiet stanu dzielony na 2–3 kawałki~~ – **rozwiązane w 0.0.6.25** (zlib) | ✅ |
-| 17 | Na niektórych komputerach pełny ekran nie mieści się na monitorze (od 0.0.6.42 dane w `gra.log`) | 🟠 |
+| 17 | ~~Na niektórych komputerach pełny ekran nie mieści się na monitorze~~ – **rozwiązane w 0.1.0.2–0.1.0.10** (pełny ekran bez zmiany trybu monitora, rozdzielczość obrazu 3D na próbę; potwierdzone przez autora) | ✅ |
 | 18 | ~~Własny strzał z bazi jest cichy, a strzał ze snajpy gra dźwięk bazi~~ – **rozwiązane w 0.0.6.26** | ✅ |
 | 19 | ~~Drugi taki sam strzał nie jest rysowany~~ – **rozwiązane w 0.0.6.26** (numer strzału, protokół 16) | ✅ |
 | 20 | ~~(numer wolny – sprawa dopisana do problemu 5)~~ | – |
 | 21 | ~~Szturmak strzela wolniej, niż powinien~~ – **rozwiązane w 0.0.6.26** | ✅ |
 | 22 | ~~Stan gry: broń po zabitych misiach wysyłana 30 razy na sekundę~~ – **rozwiązane w 0.0.6.33** (protokół 17) | ✅ |
-| 23 | Balans broni (do decyzji autora, to nie błąd) – zestawienie z rozrzutem i odrzutem (21.12) | 🟢 |
+| 23 | ~~Balans broni~~ – **rozwiązane** (0.0.6.35 i decyzja autora z 22.12.2026) | ✅ |
 | 24 | ~~Nadmiarowy i powtórzony kod~~ – **rozwiązane w 0.0.6.30–0.0.6.31** (spis broni, `modele.py`, porządki) | ✅ |
 | 25 | ~~Drobiazgi z przeglądu 0.0.6.25 (nazwy botów, tryb w liście serwerów)~~ – **rozwiązane w 0.0.6.37–0.0.6.38** | ✅ |
 | 26 | ~~Strzał z bliska ma ujemną odległość – gry odrzucają cały stan przez 0,3 s~~ – **rozwiązane w 0.0.6.27** | ✅ |
 | 27 | ~~Jeden błąd sieci Windows (albo błąd w kodzie) zatrzymuje serwer na dobre~~ – **rozwiązane w 0.1.0.0** (łapanie błędów gniazda, pętla odporna na wyjątki, okno wznawia serwer) | ✅ |
 | 28 | ~~Stan gry przy 16 misiach większy niż jeden pakiet~~ – **rozwiązane w 0.1.0.1** (stan ~2× mniejszy, protokół 18) | ✅ |
-
-**Kolejność prac (propozycja):** po 0.0.6.29 – test na Windows (FPS przed/po), decyzja o balansie (23),
-~~przypięcie Ursiny (9)~~ (0.0.6.36), wydanie bez napisu „WERSJA TESTOWA”. Problem 17 – gdy uda się zebrać dane od gracza,
-u którego występuje. Pozostałe 🟢 przy okazji wersji, które dotykają tych samych plików, ⏸ – razem z planem 2.
-
----
-
-## 🟠 Średni priorytet
-
-### 17. Pełny ekran nie mieści się na monitorze
-
-Zgłoszenie autora (zapisane wiernie, 18.12.2026):
-
-> * Na niektórych komputerach w trybie pełnoekranowym obraz nie mieści się na całym monitorze (nie widać całego obrazu).
-
-**Stan 20.12.2026:** bez zmian w kodzie od zgłoszenia; w kontenerze (bez prawdziwego monitora) nie da się tego odtworzyć.
-
-**Uwagi techniczne (do sprawdzenia, przyczyna jeszcze nieznana):**
-- Pełny ekran z rozdzielczością „natywna” to dziś okno bez ramek na cały monitor (`apply_display()` w `client.py`:
-  `borderless` + `fullscreen` Ursiny). Rozmiar monitora Ursina bierze z `window.main_monitor` przy starcie;
-  jeśli zwróci zły rozmiar albo zły monitor, okno wyjdzie poza ekran.
-- **Najbardziej podejrzane: powiększenie ekranu w Windows (125%, 150%).** `enable_dpi_awareness()` włącza
-  świadomość DPI przed Ursiną, ale gdy się nie uda (albo `MiskiLL.exe` ma inne ustawienia zgodności, np. ręcznie
-  ustawione „Zastąp skalowanie DPI”), Ursina dostaje rozmiar „logiczny” (np. 1536x864 przy 1920x1080 i 125%)
-  i obraz jest przycięty albo przesunięty. Dodatkowo skala myszy liczona jest z `GetDpiForSystem()` – przy
-  dwóch monitorach o różnym powiększeniu może się nie zgadzać z monitorem, na którym jest gra.
-- **Kilka monitorów:** gra może ustawić rozmiar głównego monitora, a pojawić się na drugim (inny rozmiar/pozycja).
-- **Telewizor przez HDMI (overscan):** telewizor sam przycina brzegi obrazu – wtedy to nie błąd gry, ale gracz widzi
-  to samo. Pomaga ustawienie w telewizorze („Dopasuj do ekranu”, „Just Scan”) albo w sterowniku karty.
-- **Prawdziwy pełny ekran (mniejsza rozdzielczość):** `window.size` + `requestProperties`; niektóre sterowniki
-  odmawiają trybu albo zostawiają stary rozmiar okna, a Ursina liczy ekran dla nowego.
-- Co zebrać od gracza, u którego to występuje: rozdzielczość i powiększenie w Windows, liczba monitorów
-  (czy to telewizor), ustawienie „Rozdzielczość” w menu Esc, zrzut ekranu. Warto dopisać do dziennika gry przy starcie:
-  rozmiar monitora wg Ursiny, `app.win.getXSize()/getYSize()`, wynik `enable_dpi_awareness()` i DPI systemu.
-- Możliwe poprawki: po przejściu na pełny ekran porównać rzeczywisty rozmiar okna (`app.win`) z rozmiarem monitora
-  i poprawić go; pozycja okna jawnie (0, 0) monitora, na którym jest gra; DPI czytać dla monitora gry
-  (`GetDpiForWindow`); w razie kłopotów przełącznik „tryb zgodności pełnego ekranu” w menu Esc.
-
-**Analiza 21.12.2026 (kod gry, Ursina 8.3, Panda3D 1.10.16, screeninfo – bez monitora, tylko z kodu bibliotek):**
-- **Skąd rozmiar pełnego ekranu:** Ursina przy starcie pyta `screeninfo.get_monitors()` i bierze **główny** monitor
-  (`window.main_monitor`); pełny ekran = okno bez ramek o rozmiarze tego monitora, ustawiane przed utworzeniem okna
-  (`win-size`) i ponownie przy przełączeniu (`window.fullscreen` → `position` = (x, y) monitora, `size` = jego
-  szerokość i wysokość).
-- **screeninfo zawsze podaje piksele fizyczne:** w nowej wersji (0.9) przełącza na chwilę *tylko swój wątek* w tryb
-  świadomości DPI (`SetThreadDpiAwarenessContext`), w starszej (0.8.1) – cały program. Przy 125% i 1920×1080 zwraca więc
-  1920×1080 **niezależnie od tego, czy gra jest świadoma DPI**.
-- **Gra i Panda3D włączają świadomość DPI** (`enable_dpi_awareness` → `SetProcessDpiAwareness(2)`; Panda3D ma
-  domyślnie `dpi-aware #t` i woła to samo przy tworzeniu okna). Gdy to się uda – okno 1920×1080 w pikselach fizycznych,
-  pasuje.
-- **Słaby punkt (najbardziej prawdopodobna przyczyna):** `enable_dpi_awareness` **nie sprawdza wyniku**.
-  `SetProcessDpiAwareness` nie rzuca wyjątku, tylko zwraca kod błędu (np. `E_ACCESSDENIED`), a gra i tak zakłada, że się
-  udało. Jeśli program zostanie „nieświadomy DPI” – np. we właściwościach `MiskiLL.exe` (albo `python.exe`) ustawione
-  jest „Zastąp skalowanie wysokiej rozdzielczości DPI → System / System (ulepszone)”, zasady firmy/szkoły, nakładka
-  zgodności Windows – to Windows powiększa okno o 125%/150%, a rozmiar z screeninfo jest już fizyczny: okno 1920×1080
-  staje się 2400×1350 pikseli na ekranie 1920×1080. **Widać wtedy tylko lewą górną część obrazu** – dokładnie objaw ze
-  zgłoszenia. Przy 100% ten błąd jest niewidoczny, więc pasuje do „na niektórych komputerach”.
-- **Mysz:** skala z `GetDpiForSystem()` (DPI głównego monitora) – przy dwóch monitorach z różnym powiększeniem czułość
-  na drugim jest inna. Na wygląd nie wpływa.
-- **Mniej prawdopodobne:** gra zawsze idzie na *główny* monitor (Ursina), nawet gdy okno startowało na drugim – obraz
-  pasuje, ale na innym ekranie; telewizor z overscanem (przycięte brzegi, nie błąd gry); prawdziwy pełny ekran
-  w mniejszej rozdzielczości, gdy sterownik odmówi trybu.
-- **Propozycja poprawki (wersja 0.0.6.42, do zgody autora):**
-  1. ✅ *(zrobione w 0.0.6.42, decyzja autora: na razie tylko to)* *Dziennik przy starcie* (`gra.log`): wynik `SetProcessDpiAwareness`, rzeczywista świadomość
-     (`GetProcessDpiAwareness`), DPI systemu i monitora, monitory wg screeninfo, rozmiar ekranu tak, jak widzi go
-     program (`GetSystemMetrics`), rozmiar i pozycja okna po otwarciu i po każdej zmianie trybu.
-  2. *Samonaprawa:* po otwarciu okna i po każdej zmianie pełnego ekranu gra porównuje okno z prostokątem monitora,
-     na którym leży, **we współrzędnych samego programu** (`MonitorFromWindow` + `GetMonitorInfoW`, bez przełączania
-     DPI). Gdy okno jest większe albo przesunięte – ustawia rozmiar i pozycję dokładnie na ten prostokąt.
-  3. Skala myszy z `GetDpiForWindow` (monitor, na którym jest gra), z zapasem na starsze Windowsy.
-  4. Gdyby to nie wystarczyło: przełącznik w menu Esc „Pełny ekran – tryb zgodności” (okno z ramką zmaksymalizowane).
-- **Co sprawdzić u gracza z problemem:** powiększenie w Ustawieniach → Ekran; Właściwości `MiskiLL.exe` → Zgodność →
-  „Zmień ustawienia wysokiej rozdzielczości DPI” (czy coś jest zaznaczone); plik `gra.log` (wiersze `EKRAN […]`, od 0.0.6.42).
+| 29 | ~~CTF: ludzie w jednej drużynie, gdy nie ma już botów~~ – **rozwiązane w 0.1.1.0** (równy podział ludzi, boty dopełniają drużyny) | ✅ |
+| 30 | ~~Serwer bez ikonki gry~~ – pomyłka (autor: ikonka jest), numer wolny | – |
 
 ---
 
 ## 🟢 Niski priorytet
-
-### 23. Balans broni (do decyzji autora)
-**Zestawienie z rozrzutem i odrzutem (21.12, zamiast dawnej tabeli „bez odrzutu”).** Symulacja na prawdziwym kodzie
-serwera (`fire_spray`, `fire_shotgun`, `trace_bullet`, kula bazi co tick): cel stoi, celownik na środku misia,
-gracz nie rusza myszą – broń sama odchyla się o rozrzut serwera (los, σ = 0,6 × spread) i odrzut z gry
-(`rifle_kick`, `smg_kick`; każda kulka serii leci już z podbitego celownika, także pierwsza). Miś trafiony, gdy kulka
-przejdzie bliżej niż 0,33 kratki od jego środka. 1000–4000 prób na pole.
-
-| Broń | 3 kratki | 10 kratek | 20 kratek | Uwagi |
-|------|----------|-----------|-----------|-------|
-| Psikacz (7 HP, co 0,3 s) | 100% – 23 HP/s | 100% – 23 HP/s | 100% – 23 HP/s | **bez rozrzutu i odrzutu** – trafia zawsze do 40 kratek |
-| Pompka (10 kulek po 10→1 HP) | 10 z 10 kulek – **100 HP** | 3 z 10 – **9 HP** | 0 (zasięg 18 kratek) | 1 strzał/s |
-| Szturmak, seria 9 (0,9 s) | 9 z 9 – **63 HP** | 4,4 z 9 – **31 HP** | 1,5 z 9 – **11 HP** | bez odrzutu byłoby 63 / 62 / 49 HP |
-| Polewaczka, seria 20 (0,67 s) | 19,3 z 20 – **97 HP** | 8,7 z 20 – **43 HP** | 3,0 z 20 – **15 HP** | bez odrzutu byłoby 100 / 94 / 62 HP |
-| Polewaczka od 0.0.6.35, seria 17 (0,57 s) | 17 z 17 – **85 HP** | 8,5 z 17 – **43 HP** | 2,9 z 17 – **15 HP** | |
-| Bazia (400 HP, co 3 s) | 100% | 100% | 100% | cel stoi; lot kuli 0,2 / 0,65 / 1,3 s |
-| Snajpa z biodra | 100% | 88% | 53% | rozrzut ~2° |
-| Snajpa z lunetą, strzał po 0,5 / 1 / 2 s | 100 / 100 / 100% | 100 / 94 / 88% | 80 / 59 / 46% | lufa sama się kołysze |
-
-Trafienia kolejnych kulek serii (10 kratek): szturmak 98, 95, 88, 74, 51, 24, 7, 0, 0%; polewaczka – pierwsze 6 kulek
-~90%, od 10. poniżej 45%, od 15. prawie nic. Z 20 kratek szturmak trafia głównie 1.–2. kulką, polewaczka 1.–5.
-
-Wnioski:
-- **Odrzut decyduje** o broni z serią: od 10 kratek „puszczona” seria traci połowę obrażeń, z 20 – ¾. Odrzut nie
-  wraca sam – po serii celownik zostaje wyżej (szturmak +6° w górę, +3° w prawo), więc następna seria bez ruchu myszą
-  trafia jeszcze mniej.
-- **Psikacz jest najcelniejszy w grze**: z 20 kratek w 0,9 s zadaje 21 HP – więcej niż cała seria szturmaka (11 HP)
-  i prawie tyle co polewaczki (15 HP). Z daleka opłaca się zmienić broń na psikacz – jeśli ma tak nie być, psikacz
-  może dostać mały rozrzut (np. 0,01–0,015 rad).
-- **Polewaczka a szturmak**: z bliska polewaczka zabija w jednej serii (97 HP w 0,67 s), szturmak nie (63 HP);
-  z 10 kratek polewaczka nadal ~1,4× mocniejsza. Dawna różnica „2×” dotyczyła strzałów bez rozrzutu i odrzutu.
-- Pompka – broń tylko z bliska (z 10 kratek 9 HP), snajpa z lunetą najlepsza zaraz po spojrzeniu (lufa jeszcze
-  nie uciekła), bazia trafia stojącego zawsze, a biegnący miś (4,5 kr./s) z 20 kratek ucieka o ~6 kratek w czasie lotu.
 
 ### 12. Drobiazgi
 - **Dokumenty na Linuksie:** `mapa.documents_dir` używa `~/Documents`, a na polskim Linuksie folder
@@ -346,7 +243,7 @@ pompka (2, kratka `G`), szturmak (3, `K`), polewaczka (4, `U`), bazia (5, `Z`), 
 przyciskiem); amunicja i broń po zabitym misiu (0.0.6.9), kulki w kolorze broni (0.0.6.14), trafienie liczone tam,
 gdzie strzelec widział misia (0.0.6.18, 0.0.6.25), autor przerobił wszystkie mapy pod nowe bronie (0.0.6.12).
 Ostatnie zmiany balansu: snajpa – lufa w lunecie ucieka od razu, przeładowanie 1,5 s (0.0.6.21–0.0.6.22),
-szturmak 7 HP (0.0.6.23). Zamknięcie broni – patrz „Zamknięcie wersji 0.0.6” na początku i problemy 18, 19, 21, 23.
+szturmak 7 HP (0.0.6.23). Balans zamknięty decyzją autora (22.12.2026).
 
 **Zostało (proponuję do następnej wersji):**
 - **Apteczki:** przedmiot do podniesienia (np. kratka `+` w edytorze), przywraca np. 50 HP do `MAX_HP`, odnawia się
@@ -362,19 +259,10 @@ Punkty od autora (zapisane wiernie, 18.12.2026):
 > * Możliwość wybierania drużyny (włączana i wyłączana na serwerze, połączona ze zbalansowaniem liczebności drużyn.
 > * Możliwość włączania na serwerze automatycznego balansowania drużyn na podstawie skuteczności graczy mierzonej co 5-20 meczy.
 
-**Uwagi techniczne:**
-- Dziś drużynę przydziela serwer: `choose_team()` w `server.py` daje nowego gracza do mniej licznej drużyny
-  (przy remisie losowo), a `remove_bot()` przy wejściu człowieka usuwa bota z liczniejszej drużyny. Gracz nie ma
-  wpływu na drużynę i drużyny nie są tasowane między rundami.
-- **Wybór drużyny:** nowa opcja serwera (okno, `serwer.json`, opcja w konsoli), domyślnie wyłączona. Po wejściu
-  na serwer w trybie drużynowym gracz widzi okienko „Brązowe / Polarne / Losowo” (Losowo = dzisiejsze
-  `choose_team()`), a w trakcie gry może zmienić drużynę z menu Esc. Zmiana drużyny = śmierć bez punktu karnego
-  i odrodzenie w bazie nowej drużyny; flaga niesiona przez gracza wraca na ziemię.
-- **Połączenie z liczebnością:** serwer nie pozwala wybrać drużyny, która miałaby więcej niż 1 gracza przewagi
-  (przycisk wyszarzony z podpowiedzią). Boty liczą się jako „miejsca”: zamiast odmawiać człowiekowi, serwer
-  przenosi albo usuwa bota z liczniejszej drużyny (rozszerzenie `remove_bot()` / `sync_bots()`). Gdy ktoś
-  wyjdzie i różnica urośnie do 2+, serwer najpierw przenosi bota, a człowieka dopiero na początku następnej rundy
-  (z napisem, kto i dlaczego zmienia drużynę).
+**Zrobione w 0.1.1.0:** wybór drużyny przy wejściu i w menu Esc, przełącznik „Autobalans / Wybierają gracze” na serwerze,
+równe drużyny (różnica najwyżej 1 miś, żadna nie jest pusta). Szczegóły w CHANGELOG.
+
+**Zostało – balansowanie według skuteczności. Uwagi techniczne:**
 - **Balansowanie wg skuteczności:** osobna opcja serwera (np. „Wyrównuj drużyny co N meczów”, N = 5–20),
   wyłączona domyślnie; gdy jest włączona, ręczny wybór drużyny jest zablokowany (albo działa tylko do najbliższego
   tasowania – do decyzji).
@@ -385,21 +273,15 @@ Punkty od autora (zapisane wiernie, 18.12.2026):
     skuteczności przy równej liczebności – dla ≤16 graczy wystarczy proste przypisanie „najlepszy do słabszej
     drużyny” z poprawką przez zamiany par. Ograniczyć liczbę przenoszonych graczy, żeby dzieci nie miały wrażenia
     ciągłego tasowania. Boty mają „skuteczność” zależną od poziomu (1–100).
-  - Gracza rozpoznaje się po nicku (jak blokady), więc statystyki w pliku obok `serwer.json`
+  - Gracza rozpoznaje się po nicku (jak blokady), więc statystyki w pliku obok `serwer.cfg`
     (np. `statystyki.json`, ostatnie 20 meczów na nick); po restarcie serwera nie znikają. Zmiana nicku = nowy gracz.
-- Klient: okienko wyboru drużyny, pozycja w menu Esc, komunikat o przeniesieniu do innej drużyny. Zmienia się
-  protokół (prośba o drużynę, informacja o opcjach serwera) – podnieść `PROTOCOL_VERSION`.
-- Ma sens razem z planem 1 (walka drużynowa na wyniszczenie, bomba) – warto, żeby nowe tryby od razu korzystały
-  ze wspólnego przydziału drużyn (np. w klasie trybu z planu 1).
+- Podział drużyn jest w jednym miejscu (`GameServer`: `choose_team`, `team_open`, `bot_targets`, `balance_teams`) –
+  nowe tryby drużynowe z planu 1 mogą z niego korzystać.
 
 ---
 
-**Kolejność prac (po przeglądzie z 20.12.2026):**
-1. Zamknięcie wersji 0.0.6: problemy 18, 19, 21, problem 5 (punkt A), kulki z problemu 12, decyzja o balansie (23),
-   ~~przypięcie Ursiny (9)~~ (0.0.6.36), test na Windows, wydanie bez napisu „WERSJA TESTOWA”.
-2. Problem 17 (pełny ekran) – gdy będą dane od gracza, u którego występuje.
-3. ~~Porządki z problemu 24 (spis broni)~~ – zrobione w 0.0.6.30–0.0.6.31.
-4. Plan 4 (apteczki, boty szukające broni), potem plan 1 (nowe tryby i lista map według trybu) razem z planem 5
-   (wybór i balansowanie drużyn).
-5. Pozostałe sprawy 🟢 – przy okazji wersji, które dotykają tych samych plików.
-6. Na końcu (najdalsze plany): plan 2 – serwer konsolowy i gra przez internet razem z problemami 13–15.
+**Kolejność prac (stan na 22.12.2026, propozycja):**
+1. Plan 5 – reszta: balansowanie według skuteczności graczy (co 5–20 meczów).
+2. Plan 4 (apteczki, boty szukające broni), potem plan 1 (nowe tryby i lista map według trybu).
+3. Pozostałe sprawy 🟢 – przy okazji wersji, które dotykają tych samych plików.
+4. Na końcu (najdalsze plany): plan 2 – serwer konsolowy i gra przez internet razem z problemami 13–15.

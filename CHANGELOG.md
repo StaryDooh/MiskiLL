@@ -1,6 +1,6 @@
 # Changelog – Miśki LL
 
-Wszystkie istotne zmiany w grze Miśki LL (do wersji 0.0.0.5: „Miśkillerzy”) są opisane w tym pliku.
+Wszystkie istotne zmiany w grze Miśki LL są opisane w tym pliku.
 
 Format opiera się na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/).
 Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prototypu.
@@ -9,6 +9,172 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 
 ### Planowane
 - Poprawa sterowania i wyglądu.
+
+## [0.1.2.2] - 2026-12-22
+
+### Zmieniono
+- **Po rundzie najpierw głosuje się na tryb gry, a potem na mapę.** Każde głosowanie trwa do 10 s (było 5 s)
+  albo krócej, gdy zagłosują wszyscy.
+- **Głosowanie na mapę: 6 pozycji – „Nie zmieniaj” (obecna mapa) i 5 losowych innych map** (było „Mapa zostaje”
+  i 6 map). Mapy losują się od nowa w każdej rundzie i są tylko takie, na których da się grać w wybranym trybie.
+  - Gdy obecna mapa nie pasuje do wybranego trybu, „Nie zmieniaj” nie ma, a losowych map jest 6.
+  - Gdy pasujących map jest mniej, widać wszystkie; gdy nie ma z czego wybierać, głosowania na mapę nie ma.
+- Gdy nikt nie zagłosuje: tryb zostaje i mapa zostaje (napisy „Nikt nie zagłosował – …”). Remis dalej jest losowany.
+
+### Techniczne
+- Protokół bez zmian (19) – starsza gra połączy się z serwerem 0.1.2.2 i zagłosuje.
+
+## [0.1.2.1] - 2026-12-22
+
+### Zmieniono
+- Dwa nowe imiona botów: **Paczaj** i **Mruk**. Imion jest teraz 16, więc 15. i 16. bot nie nazywają się już
+  „Miś” (albo „Bot-”) z numerem.
+
+### Techniczne
+- Protokół bez zmian (19) – gra 0.1.1.0 i 0.1.2.0 połączy się z serwerem 0.1.2.1.
+
+## [0.1.2.0] - 2026-12-22
+
+### Dodano
+- **Plik ustawień serwera `serwer.cfg`.** Zwykły tekst w stylu dawnych strzelanek (`boty "6"`, komentarze po `//`),
+  z polskim opisem każdego ustawienia. Są w nim wszystkie ustawienia serwera: port, mapa, tryb, limit flag i fragów,
+  przydział do drużyn, boty, ich poziom i przedrostek oraz czas bezczynności (port i bezczynność dało się dotąd
+  zmienić tylko opcjami przy uruchamianiu).
+  - Serwer czyta plik przy starcie, a okno serwera także przy [Restart].
+  - Okno zapisuje w pliku tylko to, co w nim zmieniono; komentarze i ręczne zmiany zostają.
+  - Pomyłka w pliku nie zatrzymuje serwera – ostrzeżenie z numerem linii jest w dzienniku.
+- Przycisk **serwer.cfg** w oknie serwera otwiera plik w Notatniku.
+- Opcja `--cfg PLIK`: inny plik ustawień (np. na serwerze z Linuksem albo dla drugiego serwera na innym porcie).
+  W konsoli serwer startuje wtedy bez pytań.
+
+### Zmieniono
+- W oknie serwera napis „Drużyny (tryb flag)” to teraz „Przydział do drużyn:”.
+- `serwer.cfg` zastępuje `serwer.json`. Dotychczasowe ustawienia przechodzą same przy pierwszym starcie, a stary plik
+  dostaje nazwę `serwer-stary.json`.
+- Opcje przy uruchamianiu (np. `--boty 3`) działają tylko na to uruchomienie i nie zmieniają zapisanych ustawień.
+
+### Techniczne
+- Nowy plik `serwer_cfg.py`. Protokół bez zmian (19) – gra 0.1.1.0 połączy się z serwerem 0.1.2.0.
+
+## [0.1.1.0] - 2026-12-22
+
+Koniec wersji testowej: z gry, okna serwera i edytora znika napis „WERSJA TESTOWA”. Balans broni i pełny ekran
+z wyborem rozdzielczości autor uznał za gotowe.
+
+### Dodano
+- **Wybór drużyny (tryb flag, plan 5).** W oknie serwera nowy przełącznik „Drużyny (tryb flag)”:
+  - „Autobalans” (ustawienie początkowe) – drużyny dobiera serwer, bez pytania graczy;
+  - „Wybierają gracze” – po wejściu na serwer gra pokazuje okienko „Wybierz drużynę”: Brunatne, Polarne albo
+    Losowo (mysz albo klawisze 1, 2, 3). Bez wyboru przez 20 s drużynę daje serwer.
+  W konsoli: opcja `--druzyny auto|wybor`, w `serwer.json` pole `"druzyny"`.
+- **Zmiana drużyny w trakcie gry** – w menu Esc, gdy serwer pozwala wybierać. Miś wraca po 6 s w bazie nowej
+  drużyny; nie liczy się to jako zgon, a niesiona flaga zostaje na ziemi.
+- Gdy po głosowaniu tryb zmienia się na flagi, gra pyta o drużynę wszystkich graczy.
+
+### Poprawiono
+- **Zawsze są przeciwnicy (problem 29).** Ludzie w jednej drużynie, a druga pusta – już się nie zdarza:
+  - Autobalans rozdziela ludzi po równo (różnica najwyżej 1), a boty dopełniają drużyny.
+  - Przy wyborze przez graczy całe drużyny (ludzie i boty) różnią się najwyżej o 1 misia. Koledzy mogą grać razem
+    przeciw botom, ale drużyna, w której byłoby za dużo misiów, jest szara i nie da się jej wybrać.
+  - Gdy ktoś wyjdzie i drużyny są nierówne, jeden gracz przechodzi do drugiej przy najbliższym odrodzeniu,
+    najpóźniej po 10 s, a gdy druga drużyna jest pusta – od razu. Widzi napis „Wyrównanie drużyn – grasz teraz…”.
+  - Samotny człowiek w trybie flag ma zawsze przeciwnika, jeśli serwer ma choć jedno miejsce na bota.
+- Okno serwera nie da się zmniejszyć tak, żeby zniknął przycisk [Restart].
+
+### Techniczne
+- Protokół 19: wiadomość `"teams"` od serwera (co 0,5 s, tylko gdy wolno wybierać) i `"team"` od gry.
+  **Potrzebna nowa gra i nowy serwer na wszystkich komputerach.**
+
+## [0.1.0.10] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Nowa rozdzielczość widoczna od razu (test autora 0.1.0.9).** Dziennik pokazał, że obraz 3D zmieniał się już
+  w chwili wyboru, ale prawie cały ekran zasłaniało ciemne tło menu. Teraz po kliknięciu „Rozdzielczość” menu
+  znika, a na dole ekranu zostaje pasek: „Obraz 3D: WxH. Czy jest dobry?” z przyciskami „Tak, zostaw”,
+  „Następna rozdzielczość” i „Nie, przywróć” oraz odliczaniem 10 s. Po decyzji menu wraca.
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.9] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Zmiana rozdzielczości w trakcie gry – druga próba (test autora 0.1.0.8: obraz dalej zmieniał się dopiero po
+  ponownym starcie).** Przy samej zmianie rozdzielczości na pełnym ekranie gra nie rusza już okna (na Windowsie
+  każda zmiana ustawień okna mogła zgubić nowy obraz 3D), a nowy obraz buduje chwilę później. W `gra.log` nowe
+  wiersze `EKRAN: bufor obrazu 3D …` pokazują, w jakiej rozdzielczości naprawdę rysuje się obraz.
+- Czas na potwierdzenie nowej rozdzielczości: 10 s (było 15 s, życzenie autora).
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.8] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Zmiana rozdzielczości widoczna od razu (test autora 0.1.0.7).** Na Windowsie nowa rozdzielczość obrazu 3D
+  działała dopiero po ponownym uruchomieniu gry – gra tylko zmieniała rozmiar starego obrazu. Teraz przy każdej
+  zmianie buduje go od nowa.
+- Napis z odliczaniem próby rozdzielczości (przy zamkniętym menu) niżej, żeby nie zasłaniał zdarzeń z prawej.
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.7] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Na początek mniejsza rozdzielczość (życzenie autora).** Ustawienie początkowe i fabryczne to obraz 3D 1280x720
+  (na monitorze nie większym niż 1280x720 – rozdzielczość monitora). W menu ma dopisek „(fabryczna)”. Brak
+  potwierdzenia nowej rozdzielczości wraca do niej. Ustawienia już zapisane na komputerach się nie zmieniają.
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.6] - 2026-12-21 – WERSJA TESTOWA
+
+### Zmieniono
+- **Pełny ekran nigdy nie zmienia trybu monitora (problem 17, decyzja autora).** Pełny ekran to zawsze okno bez
+  ramek na cały monitor. Mniejsza „Rozdzielczość” z menu dotyczy tylko obrazu 3D: gra rysuje scenę w mniejszym
+  obrazie, a karta graficzna rozciąga go na cały ekran (napisy, menu i celownik zostają ostre). Bez okna w rogu,
+  bez migania, szybkie Alt+Tab. W teście 960x540 na ekranie 1920x1080 dało 2 razy więcej klatek.
+- **Nowa rozdzielczość na próbę.** Po zmianie rozdzielczości w menu gra pyta „Czy obraz jest dobry?” i odlicza 15 s.
+  „Tak, zostaw” zapisuje ją w ustawieniach tego komputera; „Nie, przywróć” albo brak odpowiedzi przywraca ustawienie
+  fabryczne (rozdzielczość monitora). Przy zamkniętym menu odliczanie widać u góry ekranu.
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.5] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Pełny ekran zawsze na cały monitor (problem 17, po teście autora 0.1.0.4).** Silnik gry potrafił zgłosić, że
+  przełączył monitor na wybraną rozdzielczość, choć Windows dalej pokazywał starą – i okno zostawało w lewym górnym
+  rogu. Teraz gra pyta Windows o prawdziwy rozmiar ekranu; jeśli obraz go nie wypełnia, od razu przechodzi na okno
+  bez ramek na cały monitor (bez zmiany trybu monitora i bez migania).
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.4] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Pełny ekran bez migania (problem 17, po teście autora 0.1.0.3).** Gdy Windows nie zmienił trybu monitora na
+  wybraną rozdzielczość, ale obraz i tak wypełniał cały ekran, gra niepotrzebnie przełączała ekran jeszcze 2 razy.
+  Teraz poprawia tylko obraz, który nie wypełnia monitora (okno w rogu) – raz, a potem zostaje okno bez ramek na
+  cały monitor. Start jak dawniej: od razu okno na cały monitor, zmiana trybu monitora chwilę później.
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.3] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Pełny ekran w wybranej rozdzielczości – druga poprawka (problem 17, po teście autora).** W 0.1.0.2 kroki
+  przełączania (okno → pełny ekran → sprawdzenie) potrafiły wykonać się naraz i w złej kolejności, bo pierwsze klatki
+  i wczytywanie mapy trwają długo. Teraz idą po kolei według zegara i liczby narysowanych klatek, a pełny ekran
+  włącza się dokładnie tak jak przy F11 (przez okno bez ramek na cały monitor). Wynik sprawdzenia jest w `gra.log`.
+- **Strzałka myszy na środku ekranu obok celownika** po przełączeniu pełnego ekranu: zmiana okna przywracała
+  widoczny kursor. Teraz kursor zostaje ukryty (w menu – widoczny).
+- Protokół bez zmian (18) – wystarczy nowa gra.
+
+## [0.1.0.2] - 2026-12-21 – WERSJA TESTOWA
+
+### Poprawiono
+- **Pełny ekran w wybranej rozdzielczości (problem 17).** Na niektórych komputerach okno gry stawało w lewym
+  górnym rogu (np. 1600x900), a ekran zostawał w 1920x1080 – z marginesem na dole i z prawej; pomagało dopiero F11
+  dwa razy. Dziennik od autora pokazał, że to nie powiększenie ekranu (DPI), tylko kolejność przy starcie: gra
+  otwierała okno na cały monitor i od razu prosiła o zmianę trybu, a Windows nie zawsze to przyjmował. Teraz gra
+  otwiera zwykłe okno i włącza pełny ekran chwilę później (tak jak F11), a po 1,5 s sprawdza, czy się udało – jeśli
+  nie, sama ponawia (najwyżej 2 razy, wpis w `gra.log`). Sprawdzenie działa też po F11 i zmianie rozdzielczości.
+
+### Zmieniono
+- `README.md` w wersji od autora; z dokumentów usunięte wzmianki o dawnej nazwie gry.
+- Protokół bez zmian (18) – wystarczy nowa gra.
 
 ## [0.1.0.1] - 2026-12-21 – WERSJA TESTOWA
 
@@ -180,7 +346,7 @@ Nowy numer 0.1.0.0 (zamiast 0.0.6.43) – decyzja autora: duża zmiana, podsumow
 - **Porządki w kodzie (reszta listy z przeglądu).** Wylot lufy własnego strzału liczony w jednym miejscu; serwer
   składa opis strzału jedną funkcją; modele broni korzystają ze wspólnych pomocników (kostka, kula, rurka, krążek);
   modele broni i misiów są w nowym pliku `modele.py` (`client.py` krótszy o ok. 600 linii). Usunięty nieużywany kod
-  i stare zgodności: przenoszenie ustawień z czasów „Miśkillerzy” (0.0.0.x), przeliczanie starej czułości myszy,
+  i stare zgodności: przenoszenie ustawień ze starego folderu (0.0.0.x), przeliczanie starej czułości myszy,
   jednorazowe kopiowanie map pobranych przed 0.0.3.6, lista protokołów serwerów 0.0.2.6–0.0.3.8, pole `"vt"`
   wysyłane przez grę (serwer od 0.0.6.25 używa `"rt"`). Wygląd i działanie bez zmian – sprawdzone zrzutami broni
   (w ręce, w łapach misiów, na podłodze) i porównaniem stanu gry z botami tick po ticku.
@@ -1427,12 +1593,12 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 ## [0.0.0.6] - 2026-12-13
 
 ### Zmieniono
-- **Nowa nazwa gry: „Miśki LL”** (wcześniej „Miśkillerzy”) – gra jest dla dzieci.
+- **Nazwa gry: „Miśki LL”** – gra jest dla dzieci.
   Nazwa zmieniona w oknie gry, menu, logach serwera, edytorze map, metryczce plików i dokumentach.
 - Pliki programu mają nazwy bez polskich znaków i spacji: `MiskiLL.exe` (gra) i `MiskiLL-Serwer.exe`;
   w menu Start widać pełną nazwę „Miśki LL”. Katalog budowania: `dist\MiskiLL`.
 - Ustawienia gracza są teraz w `%APPDATA%\MiskiLL`; przy pierwszym uruchomieniu gra sama
-  przenosi je ze starego folderu `%APPDATA%\Miskillerzy`.
+  przenosi je ze starego folderu ustawień.
 - Rozgłaszanie serwera w LAN ma nową nazwę – gry 0.0.0.5 i 0.0.0.6 nie znajdą się nawzajem
   (i tak nie połączyłyby się przez różnicę wersji).
 
@@ -1487,7 +1653,7 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - **Menu ustawień pod klawiszem Esc**: nazwa misia, czułość myszy (suwak 0,1–5,0),
   odwrócona oś Y, pełny ekran, „Wróć do gry” i „Wyjdź z gry”.
 - **Zapis ustawień** w pliku `ustawienia.json` w folderze użytkownika
-  (Windows: `%APPDATA%\Miskillerzy\`), więc działa też w wersji .exe i nie ginie
+  (Windows: folder w `%APPDATA%`), więc działa też w wersji .exe i nie ginie
   po podmianie katalogu gry na nowszą wersję. Każda zmiana zapisuje się od razu.
 - Przy pierwszym uruchomieniu gra otwiera menu z polem na nazwę misia.
 - Zmiana nazwy w trakcie gry: serwer ogłasza „X zmienia nazwę na Y”.
@@ -1518,8 +1684,8 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
 - Stan gracza zawiera znacznik bota (`b`), na przyszłość dla tabeli wyników.
 
 ### Zmieniono
-- Nazwa programu w oknie gry, logach i dokumentach: „Miśkillerzy”.
-- Wersja .exe zawiera już tylko `Miśkillerzy.exe` i `Miśkillerzy-Serwer.exe`;
+- Nazwa programu w oknie gry, logach i dokumentach.
+- Wersja .exe zawiera już tylko grę i serwer;
   osobny program z botami nie jest potrzebny (`bot.py` zostaje jako narzędzie do testów sieci).
 
 - `Buduj_Exe.bat` buduje z zainstalowanego Pythona i bibliotek, które już są
@@ -1551,8 +1717,8 @@ Pierwsze wydanie przeznaczone do publikacji na GitHubie (repozytorium „MiskiLL
   i ścigają misia, który porwał ich flagę. Nie strzelają do swoich.
 - Opcja serwera `--mode dm` przywraca tryb każdy na każdego.
 - `CHANGELOG.md` z historią wersji.
-- Budowanie wersji `.exe` dla Windows: `Buduj_Exe.bat` + `Miskillerzy.spec` (PyInstaller,
-  tryb katalogu). Powstają `Miśkillerzy.exe` (gra), `Miśkillerzy-Serwer.exe` i `Miśkillerzy-Boty.exe`
+- Budowanie wersji `.exe` dla Windows: `Buduj_Exe.bat` + plik `.spec` (PyInstaller,
+  tryb katalogu). Powstają programy: gra, serwer i boty
   ze wspólnymi bibliotekami oraz archiwum .zip do przenoszenia na komputery bez Pythona.
 - `wersja.txt` z nazwą programu, numerem wersji i autorem; metryczka wersji i autora w plikach .exe.
 - `.gitignore` dla katalogów budowania.

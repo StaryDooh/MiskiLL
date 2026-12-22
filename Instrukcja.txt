@@ -55,6 +55,9 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    5 sekundach serwer ruszy z nowymi ustawieniami. Gra u graczy
    sama połączy się ponownie i wczyta nową mapę.
    Serwer ZAPAMIĘTA ustawienia na następny raz.
+   DLA DOROSŁYCH: przycisk "serwer.cfg" (obok napisu "Ustawienia
+   serwera") otwiera plik z wszystkimi ustawieniami. Można je tam
+   zmienić ręcznie, zapisać plik i kliknąć [Restart].
 4. Po prawej stronie widać graczy (i ich wyniki) oraz dziennik,
    a na górze "Adres tego komputera: ...". Zapisz ten adres
    (np. 192.168.1.15) - przyda się, gdyby coś nie działało.
@@ -68,6 +71,10 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    (np. "Miś 2"). Nazwy "Bot-..." mają tylko boty.
    Pole "Przedrostek Bot-" w oknie serwera: gdy jest odznaczone, boty
    nazywają się bez "Bot-" (np. "Gumiś" zamiast "Bot-Gumiś").
+   PRZYDZIAŁ DO DRUŻYN (tryb "Zdobądź flagę") - przełącznik w oknie:
+   "Autobalans" - drużyny dobiera serwer i o nic nie pyta.
+   "Wybierają gracze" - każdy sam wybiera drużynę, gdy wchodzi do gry.
+   Po zmianie kliknij [Restart].
    Przycisk "Zablokowane nicki" pokazuje listę - tam możesz
    nick ODBLOKOWAĆ albo dopisać nowy ręcznie.
    Lista zostaje zapamiętana na następny raz.
@@ -132,8 +139,10 @@ STEROWANIE
 
 Za szybko albo za wolno się obracasz? Esc -> "czułość myszy".
 Misie są za blisko, za duże? Esc -> "pole widzenia" (więcej = szerzej).
-Obraz za mały albo gra chodzi wolno? Esc -> "Rozdzielczość" (klikaj,
-aż pojawi się właściwa; "natywna" = najlepsza jakość).
+Gra chodzi wolno? Esc -> "Rozdzielczość" (klikaj, aż pojawi się
+właściwa; "natywna" = najlepsza jakość). Gra zapyta "Czy obraz jest
+dobry?" - kliknij "Tak, zostaw". Bez odpowiedzi po 10 sekundach
+wraca rozdzielczość fabryczna (1280x720).
 
 NASŁUCHUJ! Gdy inny miś idzie albo biegnie blisko Ciebie, słychać
 ciche "człap, człap" jego łap. Im bliżej, tym głośniej.
@@ -141,7 +150,7 @@ Swoje kroki też usłyszysz, ale jeszcze ciszej.
 
 
 ---------------------------------------------------------------------
-POMPKA (wersja testowa)
+POMPKA
 ---------------------------------------------------------------------
 - Na mapach na podłodze
   leżą ZIELONE POMPKI nad złotym kółkiem. Przejdź przez taką
@@ -158,7 +167,7 @@ POMPKA (wersja testowa)
 
 
 ---------------------------------------------------------------------
-SZTURMAK (wersja testowa)
+SZTURMAK
 ---------------------------------------------------------------------
 - POMARAŃCZOWY SZTURMAK też leży na podłodze nad złotym kółkiem.
   Przejdź przez kratkę, a miś weźmie go do łapy.
@@ -173,7 +182,7 @@ SZTURMAK (wersja testowa)
 
 
 ---------------------------------------------------------------------
-POLEWACZKA (wersja testowa)
+POLEWACZKA
 ---------------------------------------------------------------------
 - CZERWONA POLEWACZKA leży na podłodze nad złotym kółkiem.
 - Klawisz 4 = polewaczka. Trzymaj lewy przycisk myszy, a polewaczka
@@ -185,7 +194,7 @@ POLEWACZKA (wersja testowa)
 
 
 ---------------------------------------------------------------------
-BAZIA (wersja testowa)
+BAZIA
 ---------------------------------------------------------------------
 - NIEBIESKA BAZIA (gruba rura) leży na podłodze nad złotym
   kółkiem.
@@ -200,7 +209,7 @@ BAZIA (wersja testowa)
 
 
 ---------------------------------------------------------------------
-SNAJPA (wersja testowa)
+SNAJPA
 ---------------------------------------------------------------------
 - SZARO-BRĄZOWA SNAJPA w łaty leży na podłodze nad złotym
   kółkiem.
@@ -220,7 +229,7 @@ SNAJPA (wersja testowa)
 
 
 ---------------------------------------------------------------------
-NABOJE (wersja testowa)
+NABOJE
 ---------------------------------------------------------------------
 - Psikacz strzela bez końca.
 - Inne bronie mają naboje (liczba w nawiasie na dole ekranu):
@@ -240,7 +249,13 @@ NABOJE (wersja testowa)
 ---------------------------------------------------------------------
 ZASADY (tryb "Zdobądź flagę")
 ---------------------------------------------------------------------
-- Drużyny: misie BRUNATNE i misie POLARNE. Gra sama dobiera drużyny.
+- Drużyny: misie BRUNATNE i misie POLARNE.
+- Widzisz okienko "Wybierz drużynę"? Kliknij drużynę albo naciśnij
+  1 (Brunatne), 2 (Polarne) lub 3 (Losowo). Szara drużyna ma już
+  dość misiów. Drużynę zmienisz potem w menu (klawisz Esc).
+  Nie ma okienka? To znaczy, że drużyny dobiera serwer.
+- Drużyny są zawsze równe albo prawie równe. Gdy ktoś wyjdzie z gry,
+  serwer może przenieść Cię do drugiej drużyny - zobaczysz napis.
 - Każda drużyna ma flagę w swojej bazie.
 - Dobiegnij do flagi przeciwników - podniesiesz ją sam(a).
 - Zanieś ją do SWOJEJ bazy. Punkt liczy się tylko wtedy, gdy
@@ -259,12 +274,13 @@ KONIEC RUNDY I GŁOSOWANIE
 - W trybie "Każdy na każdego" wygrywa miś, który pierwszy
   zestrzeli 15 misiów (u góry ekranu widać, kto prowadzi).
 - Po każdej rundzie gracze głosują:
-  1. na NASTĘPNĄ MAPĘ - pierwsza opcja to zawsze "Mapa zostaje"
-     (gramy dalej na tej samej mapie), pod nią 6 losowych innych map,
-  2. na TRYB GRY - flagi albo każdy na każdego.
-- Głosujesz klawiszami od 1 do 7. Twój wybór świeci na żółto.
+  1. najpierw na TRYB GRY - flagi albo każdy na każdego,
+  2. potem na NASTĘPNĄ MAPĘ - pierwsza opcja to "Nie zmieniaj"
+     (gramy dalej na tej samej mapie), pod nią 5 losowych innych
+     map, na których da się grać w wybranym trybie.
+- Głosujesz klawiszami od 1 do 6. Twój wybór świeci na żółto.
   Możesz zmienić zdanie, dopóki głosowanie trwa.
-- Każde głosowanie trwa najwyżej 5 sekund (krócej, gdy wszyscy
+- Każde głosowanie trwa najwyżej 10 sekund (krócej, gdy wszyscy
   już zagłosowali). Wygrywa to, co ma najwięcej głosów.
   Przy remisie gra losuje. Gdy nikt nie zagłosuje na mapę,
   mapa zostaje. Boty nie głosują.

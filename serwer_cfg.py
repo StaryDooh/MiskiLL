@@ -1,0 +1,291 @@
+"""Plik ustawień serwera serwer.cfg (0.1.2.0) – zwykły tekst do ręcznej edycji, w stylu server.cfg z dawnych strzelanek.
+
+    // komentarz
+    boty "6"
+
+Plik: Windows – %APPDATA%\\MiskiLL\\serwer.cfg, Linux – ~/.config/miskill/serwer.cfg, albo dowolny inny (--cfg ŚCIEŻKA).
+Serwer czyta go przy starcie, a okno serwera także przy [Restart]. To jedyne miejsce z ustawieniami: stary
+serwer.json jest raz przenoszony do serwer.cfg i dostaje nazwę serwer-stary.json.
+
+Zapis zmienia tylko wartości, które naprawdę się zmieniły – komentarze, kolejność i reszta pliku zostają takie,
+jakie zostawił właściciel. Błędna wartość nie zatrzymuje serwera: dostaje wartość domyślną (liczba spoza zakresu –
+najbliższą dozwoloną), a do dziennika trafia ostrzeżenie z numerem linii.
+"""
+import difflib
+import json
+import os
+import re
+import shutil
+
+import settings
+from ai import LEVEL_MAX, LEVEL_MIN
+from common import CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_CTF, MODE_DM
+
+FILE_NAME = "serwer.cfg"
+FRAG_LIMIT_MAX = 50                          # najwięcej fragów do wygranej, jakie da się ustawić
+TEAMS_AUTO, TEAMS_CHOICE = "auto", "wybor"   # 0.1.1.0: kto dobiera drużyny
+FIRST_MAP = "lesna_polana_32_21.json"        # pierwsze uruchomienie: mała, prosta mapa
+
+
+class Setting:
+    """Jedno ustawienie: nazwa, wartość domyślna, opis (komentarz w pliku) i dozwolone wartości:
+    zakres (low, high) dla liczb, lista choices dla słów, bool = tak/nie, inaczej dowolny tekst."""
+
+    def __init__(self, name, default, about, low=None, high=None, choices=None):
+        self.name, self.default, self.about = name, default, about
+        self.low, self.high, self.choices = low, high, choices
+
+    def parse(self, text):
+        """(wartość, opis błędu albo None)."""
+        if isinstance(self.default, bool):
+            word = text.casefold()
+            if word in ("tak", "1", "true", "yes", "on"):
+                return True, None
+            if word in ("nie", "0", "false", "no", "off"):
+                return False, None
+            return self.default, f"może być tylko „tak” albo „nie”; przyjmuję „{self.to_text(self.default)}”"
+        if self.low is not None:
+            if not re.fullmatch(r"[+-]?[0-9]{1,9}", text):
+                return self.default, f"to musi być liczba od {self.low} do {self.high}; przyjmuję {self.default}"
+            value = max(self.low, min(self.high, int(text)))
+            if value != int(text):
+                return value, f"dozwolone są liczby od {self.low} do {self.high}; przyjmuję {value}"
+            return value, None
+        if self.choices:
+            word = text.casefold().replace("ó", "o")
+            if word in self.choices:
+                return word, None
+            allowed = " albo ".join(f"„{c}”" for c in self.choices)
+            return self.default, f"może być tylko {allowed}; przyjmuję „{self.default}”"
+        return text, None
+
+    def valid(self, value):
+        """Czy wartość ze starego serwer.json (już z typem) nadaje się do przeniesienia."""
+        if type(value) is not type(self.default):
+            return False
+        if self.low is not None:
+            return self.low <= value <= self.high
+        return not self.choices or value in self.choices
+
+    @staticmethod
+    def to_text(value):
+        return ("tak" if value else "nie") if isinstance(value, bool) else str(value)
+
+    def line(self, value):
+        return f"{self.name} {quoted(self.to_text(value))}"
+
+
+SETTINGS = [
+    Setting("port", GAME_PORT, ["Port UDP, na którym działa serwer (nie 27961 – tam gra szuka serwerów w sieci domowej).",
+                                "Na serwerze z zaporą trzeba ten port otworzyć dla UDP."], 1, 65535),
+    Setting("mapa", FIRST_MAP, ["Mapa na start: nazwa pliku z folderu „mapy” obok serwera.",
+                                "Mapa z folderu Dokumenty/MiskiLL/mapy: moje/plik.json, pobrana z innego serwera: pobrane/plik.json",
+                                "Można też podać pełną ścieżkę do pliku."]),
+    Setting("tryb", MODE_CTF, ["Tryb gry: ctf = flagi (dwie drużyny), dm = każdy na każdego"], choices=(MODE_CTF, MODE_DM)),
+    Setting("limit", CAPTURE_LIMIT, ["Tryb flag: ile przechwyceń wygrywa rundę (1–20)"], 1, 20),
+    Setting("fragi", FRAG_LIMIT, [f"Każdy na każdego: ile fragów wygrywa rundę (1–{FRAG_LIMIT_MAX})"], 1, FRAG_LIMIT_MAX),
+    Setting("druzyny", TEAMS_AUTO, ["Przydział do drużyn (tryb flag): auto = dobiera serwer, wybor = wybierają gracze"],
+            choices=(TEAMS_AUTO, TEAMS_CHOICE)),
+    Setting("boty", 6, ["Miejsca dla botów (0–16); każdy człowiek zajmuje miejsce jednego bota, 0 = bez botów"], 0, 16),
+    Setting("poziom", 30, [f"Poziom botów, czyli ile strzałów na 100 trafiają ({LEVEL_MIN}–{LEVEL_MAX})"], LEVEL_MIN, LEVEL_MAX),
+    Setting("przedrostek", True, ["Przedrostek „Bot-” przed imionami botów: tak = „Bot-Gumiś”, nie = „Gumiś”"]),
+    Setting("bezczynnosc", IDLE_TIMEOUT, ["Po ilu sekundach bez ruchu gracz wylatuje z gry (0 = nigdy)"], 0, 3600),
+]
+BY_NAME = {s.name: s for s in SETTINGS}
+DEFAULTS = {s.name: s.default for s in SETTINGS}
+
+HEADER = """\
+// Miśki LL – ustawienia serwera
+//
+// Ten plik można zmieniać w Notatniku albo dowolnym innym edytorze tekstu.
+// W każdej linii jest jedno ustawienie: nazwa "wartość". Linie zaczynające się od // to komentarze.
+// Zmiany działają po ponownym uruchomieniu serwera (w oknie serwera wystarczy [Restart]; port – dopiero
+// po zamknięciu i ponownym otwarciu okna).
+// Gdy skasujesz ten plik, serwer utworzy nowy z ustawieniami początkowymi.
+"""
+
+# nazwa, potem wartość w cudzysłowie albo bez, potem ewentualny komentarz
+_LINE = re.compile(r'^(\s*)([^\s"=]+)(\s*=\s*|\s+|(?="))(?:"([^"]*)"|(.*?))(\s*(?:(?<=[\s"])(?://|#|;).*)?)$')
+
+
+def quoted(text):
+    return text if '"' in text else f'"{text}"'
+
+
+def parse_line(line):
+    """Dopasowanie linii z ustawieniem albo None (pusta linia, komentarz, sama nazwa)."""
+    if not line.strip() or line.lstrip().startswith(("//", "#", ";")):
+        return None
+    return _LINE.match(line)
+
+
+def default_path():
+    return os.path.join(settings.settings_dir(), FILE_NAME)
+
+
+class ServerConfig:
+    """Plik serwer.cfg: load() czyta ustawienia, save() zapisuje tylko zmienione wartości."""
+
+    def __init__(self, path=None):
+        self.is_default = path is None
+        self.path = os.path.abspath(os.path.expanduser(path)) if path else default_path()
+        self.warnings = []       # ostrzeżenia z ostatniego czytania (do dziennika)
+        self.values = dict(DEFAULTS)   # ostatnio przeczytane ustawienia
+        self.created = False     # plik powstał przy tym starcie z ustawień początkowych (nie z serwer.json)
+
+    # --- czytanie ---------------------------------------------------------
+    def _read(self):
+        """(linie bez końców, kodowanie, znak końca linii). Notatnik mógł dodać BOM albo zapisać w cp1250."""
+        with open(self.path, "rb") as f:
+            raw = f.read()
+        encodings = ["utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8", "cp1250", "latin-1"]
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):          # Notatnik: „Unicode” (UTF-16)
+            encodings.insert(0, "utf-16")
+        for encoding in encodings:
+            try:
+                text = raw.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
+        eol = "\r\n" if "\r\n" in text else "\n"
+        return text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), encoding, eol
+
+    def _parse(self, lines):
+        """{nazwa: (wartość, numer linii od 0)}; gdy nazwa się powtarza, liczy się ostatnia."""
+        found = {}
+        for i, line in enumerate(lines):
+            if not line.strip() or line.lstrip().startswith(("//", "#", ";")):
+                continue
+            m = parse_line(line)
+            name = m.group(2).casefold() if m else line.split()[0].casefold()
+            setting = BY_NAME.get(name)
+            if setting is None:
+                near = difflib.get_close_matches(name, BY_NAME, 1)
+                self._warn(i, f"nie ma ustawienia „{name}”" + (f" (może „{near[0]}”?)" if near else "") + " – pomijam")
+                continue
+            text = "" if m is None else (m.group(4) if m.group(4) is not None else m.group(5)).strip()
+            if text.startswith('"') and text.count('"') == 1:      # zapomniany drugi cudzysłów
+                text = text[1:].strip()
+            value, error = setting.parse(text)
+            if error:
+                self._warn(i, f"{name} „{text}” – {error}")
+            if name in found:
+                self._warn(i, f"„{name}” jest już w linii {found[name][1] + 1} – liczy się ta późniejsza")
+            found[name] = (value, i)
+        return found
+
+    def _warn(self, i, text):
+        self.warnings.append(f"{os.path.basename(self.path)}, linia {i + 1}: {text}")
+
+    def read(self):
+        """Ustawienia z pliku; brakujące – domyślne. Rzuca OSError, gdy pliku nie da się przeczytać."""
+        self.warnings = []
+        found = self._parse(self._read()[0])
+        self.values = {s.name: found[s.name][0] if s.name in found else s.default for s in SETTINGS}
+        return dict(self.values)
+
+    def load(self):
+        """Start serwera: czyta plik, a gdy go nie ma – tworzy (z serwer.json starszej wersji albo początkowy).
+        Ustawienia, których w pliku brakuje (np. nowe w tej wersji), dopisuje na końcu."""
+        self.warnings, self.created = [], False
+        if not os.path.exists(self.path):
+            old = self._old_json() if self.is_default else None
+            values = {**DEFAULTS, **(old or {})}
+            self.values = dict(values)
+            self.created = old is None
+            if self._write(self.template(values)) and old is not None:
+                self._retire_json()
+            return values
+        try:
+            values = self.read()
+        except OSError as exc:
+            self.warnings.append(f"Nie da się przeczytać {self.path} ({exc}) – gram z ustawieniami początkowymi.")
+            return dict(DEFAULTS)
+        self.save({}, add_missing=True)
+        return values
+
+    # --- zapis --------------------------------------------------------------
+    @staticmethod
+    def _block(setting, value):
+        return ["", *("// " + line for line in setting.about), setting.line(value)]
+
+    def template(self, values):
+        lines = HEADER.rstrip("\n").split("\n")
+        for s in SETTINGS:
+            lines += self._block(s, values[s.name])
+        return "\n".join(lines) + "\n"
+
+    def save(self, changes, add_missing=False):
+        """Wpisuje do pliku zmienione wartości ({nazwa: wartość}); reszta pliku zostaje bez zmian. True = zapisane."""
+        if not os.path.exists(self.path):
+            return self._write(self.template({**self.values, **changes}))   # ktoś skasował plik w trakcie gry
+        kept, self.warnings = self.warnings, []      # ostrzeżenia z tego czytania już były przy load()/read()
+        try:
+            lines, encoding, eol = self._read()
+            found = self._parse(lines)
+        except OSError as exc:
+            print("Nie udało się zapisać ustawień serwera:", exc)
+            return False
+        finally:
+            self.warnings = kept
+        before = list(lines)
+        for s in SETTINGS:
+            if s.name in found:
+                value, i = found[s.name]
+                if s.name in changes and changes[s.name] != value:
+                    m = parse_line(lines[i])
+                    if m is None:                           # sama nazwa bez wartości
+                        lines[i] = s.line(changes[s.name])
+                    else:
+                        gap = m.group(3) or " "
+                        lines[i] = m.group(1) + m.group(2) + gap + quoted(s.to_text(changes[s.name])) + m.group(6)
+            elif s.name in changes or add_missing:
+                while lines and not lines[-1].strip():
+                    lines.pop()
+                lines += self._block(s, changes.get(s.name, s.default)) + [""]
+        if lines == before:
+            return True
+        return self._write("\n".join(lines), encoding, eol)
+
+    def _write(self, text, encoding="utf-8", eol=os.linesep):
+        """Zapis przez plik tymczasowy (przerwany zapis nie psuje ustawień); dowiązanie zostaje dowiązaniem."""
+        path = os.path.realpath(self.path)
+        tmp = path + ".tmp"
+        text = text.replace("\n", eol)
+        try:
+            data = text.encode(encoding)
+        except UnicodeEncodeError:
+            data = text.encode("utf-8")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "wb") as f:
+                f.write(data)
+            if os.path.exists(path):
+                shutil.copymode(path, tmp)
+            os.replace(tmp, path)
+            return True
+        except OSError as exc:
+            print("Nie udało się zapisać ustawień serwera:", exc)
+            return False
+
+    # --- serwer.json (do 0.1.1.0) ---------------------------------------------
+    @staticmethod
+    def _json_path():
+        return os.path.join(settings.settings_dir(), "serwer.json")
+
+    def _old_json(self):
+        """Dobre wartości ze starego serwer.json albo None, gdy go nie ma (lub jest zepsuty)."""
+        try:
+            with open(self._json_path(), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        return {s.name: data[s.name] for s in SETTINGS if s.name in data and s.valid(data[s.name])}
+
+    def _retire_json(self):
+        try:
+            os.replace(self._json_path(), os.path.join(settings.settings_dir(), "serwer-stary.json"))
+        except OSError:
+            pass                                             # zostaje, ale nikt go już nie czyta

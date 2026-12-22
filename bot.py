@@ -23,13 +23,14 @@ BOT_NAMES = ["Bot-Gumiś", "Bot-Kudłacz", "Bot-Pluszak", "Bot-Mruczek", "Bot-Ł
 
 
 class Bot:
-    def __init__(self, host, port, name, aggressive=True):
+    def __init__(self, host, port, name, aggressive=True, want_team=-1):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.settimeout(0.02)
         self.srv = (host, port)
         self.name = name
         self.session = secrets.token_hex(8)   # jak w kliencie: identyfikator uruchomienia
         self.aggressive = aggressive
+        self.want_team = want_team            # drużyna, o którą prosi (0/1); -1 = losowo
         self.my_id, self.spawn_id, self.alive, self.team = None, -1, False, 0
         self.x = self.y = self.a = self.z = 0.0
         self.shot_seq, self.next_shot, self.wander_until = 0, 0.0, 0.0
@@ -63,6 +64,8 @@ class Bot:
                         if raw is not None:                     # każdy bot ma własny obiekt mapy
                             self.map = GameMap.from_dict(json.loads(raw.decode("utf-8")))
                             self.map_sha, self.download = self.download.sha, None
+                elif msg.get("t") == "teams" and msg.get("ask"):   # 0.1.1.0: serwer pyta o drużynę
+                    self.send(encode({"t": "team", "i": self.want_team}), self.srv)
                 elif msg.get("t") == "state":
                     self.players = [player_from_list(pl) for pl in msg.get("p", [])]
                     self.flags = msg.get("fl", [])
@@ -167,11 +170,13 @@ def main():
     ap.add_argument("--port", type=int, default=GAME_PORT)
     ap.add_argument("--count", type=int, default=1)
     ap.add_argument("--passive", action="store_true", help="boty nie strzelają (do ćwiczeń)")
+    ap.add_argument("--druzyna", type=int, choices=[-1, 0, 1], default=-1,
+                    help="gdy serwer pozwala wybierać: 0 = brunatne, 1 = polarne, -1 = losowo")
     args = ap.parse_args()
     stop = threading.Event()
     threads = []
     for i in range(args.count):
-        bot = Bot(args.host, args.port, BOT_NAMES[i % len(BOT_NAMES)], not args.passive)
+        bot = Bot(args.host, args.port, BOT_NAMES[i % len(BOT_NAMES)], not args.passive, args.druzyna)
         t = threading.Thread(target=bot.run, args=(stop,), daemon=True)
         t.start()
         threads.append(t)

@@ -266,6 +266,16 @@ def clean_vote(v):
             "t": _num(v.get("t", 0.0), 0.0, 600.0), "n": _int(v.get("n", 0), 0, 10 ** 6)}
 
 
+def clean_teams(msg):
+    """Spis drużyn (0.1.1.0): czy mamy teraz wybrać, do których wolno wejść, ilu tam ludzi i botów, ile sekund zostało."""
+    pair = [_list(msg.get(k)) for k in ("ok", "h", "b")]
+    if any(len(v) != len(TEAM_NAMES) for v in pair):
+        raise ValueError("zły spis drużyn")
+    return {"ask": bool(msg.get("ask")), "ok": [bool(v) for v in pair[0]],
+            "h": [_int(v, 0, 1000) for v in pair[1]], "b": [_int(v, 0, 1000) for v in pair[2]],
+            "s": _num(msg.get("s", 0.0), 0.0, 600.0)}
+
+
 def clean_state(msg):
     """Wiadomość "state" sprawdzona i przepisana; ValueError (albo KeyError/TypeError), gdy jest zła."""
     mode = msg.get("m", "")
@@ -476,6 +486,10 @@ def display_report(stage, app=None, window=None, cfg=None):
     print(f"EKRAN [{stage}]: " + "; ".join(f"{k}={v}" for k, v in info.items()), flush=True)
 
 
+RESOLUTION_CONFIRM = 10     # 0.1.0.6: tyle sekund na potwierdzenie nowej rozdzielczości, potem powrót do fabrycznej
+FACTORY_RESOLUTION = settings.DEFAULTS["resolution"]   # 0.1.0.7: ustawienie „fabryczne” – 1280x720 (najwyżej monitor)
+DISPLAY_MIN_FRAMES = 5      # 0.1.0.3: między krokami zmiany ekranu co najmniej tyle narysowanych klatek
+
 # Typowe rozdzielczości do wyboru w menu (pokazujemy tylko nie większe niż monitor).
 RESOLUTIONS = [(3840, 2160), (2560, 1440), (2560, 1080), (1920, 1200), (1920, 1080), (1680, 1050),
                (1600, 900), (1440, 900), (1366, 768), (1280, 800), (1280, 720), (1024, 768)]
@@ -491,23 +505,28 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     )
     from pathlib import Path
 
-    from ursina.shaders import basic_lighting_shader
+    from ursina.shaders import basic_lighting_shader, unlit_shader
 
     from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, destroy_tree, install_fast_update, shared_model   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
     import os
     import sys
+    import time
     from panda3d.core import Filename
     here = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
     icon = os.path.join(here, "miski.ico")
     icon = Filename.fromOsSpecific(icon).getFullpath() if os.path.exists(icon) else "textures/ursina.ico"
+    # 0.1.0.6 (problem 17): pełny ekran to zawsze okno bez ramek na cały monitor – gra NIGDY nie zmienia trybu
+    # monitora (to zmiana trybu zostawiała u gracza obraz 1600x900 w lewym górnym rogu). Wybrana rozdzielczość
+    # dotyczy tylko obrazu 3D (patrz render_scale niżej), napisy i menu są zawsze ostre.
     app = Ursina(title=f"Miśki LL {GAME_VERSION}", development_mode=False, icon=icon,
                  fullscreen=fullscreen, borderless=fullscreen)
     window.color = color.rgb32(120, 170, 220)
     install_fast_update(app)                # 0.0.6.25: Ursina nie przegląda co klatkę wszystkich ~3000 encji
     print(f"EKRAN: skala myszy dpi_scale={dpi_scale}", flush=True)
     invoke(display_report, "start", app, window, cfg, delay=1.0)   # 0.0.6.42: problem 17 – dane do dziennika
+    invoke(lambda: scene_report(), delay=1.2)                   # 0.1.0.9: bufor obrazu 3D po starcie
 
     def set_text(t, value):
         """Zmienia napis tylko wtedy, gdy jest inny: Ursina przy każdej zmianie buduje napis od nowa
@@ -793,7 +812,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     info_text = Text("", position=(0, -0.22), origin=(0, 0), scale=1.6, color=color.yellow)
     ban_text = Text("", position=(0, 0.25), origin=(0, 0), scale=3, color=color.red, enabled=False)
     hit_marker = Text("x", origin=(0, 0), scale=2.4, color=color.red, enabled=False)
-    # Głosowanie po rundzie (0.0.4.4): lista map albo trybów, wybór klawiszami 1–7 (od 0.0.6.15).
+    # Głosowanie po rundzie (0.0.4.4): lista map albo trybów, wybór klawiszami 1–9 (od 0.1.2.2: najpierw tryb, potem do 6 map).
     vote_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.6), shader=KOLOR_SHADER,
                      origin=(0, 0.5), position=(0, 0.02, 0.01), enabled=False)
     vote_text = Text("", position=(0, 0.0), origin=(-0.5, 0.5), scale=1.6, color=color.white, enabled=False)
@@ -949,27 +968,102 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         return [""] + [f"{w}x{h}" for w, h in RESOLUTIONS
                        if w <= native[0] and h <= native[1] and (w, h) != native]
 
+    def factory_resolution():
+        """Ustawienie fabryczne, ale nie większe niż monitor (mały monitor = jego rozdzielczość)."""
+        size = settings.parse_resolution(FACTORY_RESOLUTION)
+        return FACTORY_RESOLUTION if size and size[0] < native[0] and size[1] < native[1] else ""
+
     def resolution_label(value):
         size = settings.parse_resolution(value)
-        return f"natywna {native[0]}x{native[1]}" if size is None else f"{size[0]}x{size[1]}"
+        text = f"natywna {native[0]}x{native[1]}" if size is None else f"{size[0]}x{size[1]}"
+        return text + (" (fabryczna)" if value == factory_resolution() else "")
 
-    def apply_display():
-        """Ustawia okno według cfg: pełny ekran / okno i rozdzielczość.
+    # Rozdzielczość nie mniejsza niż ten monitor (np. fabryczna na małym ekranie) – po prostu natywna.
+    size = settings.parse_resolution(cfg["resolution"])
+    if size and (size[0] > native[0] or size[1] > native[1] or size == native):
+        cfg["resolution"] = ""
 
-        Pełny ekran + natywna: okno bez ramek na cały monitor (szybkie Alt+Tab).
-        Pełny ekran + mniejsza rozdzielczość: prawdziwy pełny ekran (monitor przełącza tryb).
+    # 0.1.0.6: wybrana rozdzielczość czeka na potwierdzenie (RESOLUTION_CONFIRM sekund). Do tego czasu jest tylko
+    # „na próbę” – w cfg i w pliku ustawień zostaje ostatnia potwierdzona.
+    trial = {"value": None, "until": 0.0}
+
+    def current_resolution():
+        return trial["value"] if trial["value"] is not None else cfg["resolution"]
+
+    # 0.1.0.6: mniejsza rozdzielczość obrazu 3D w pełnym ekranie – scena rysuje się do mniejszego bufora, który karta
+    # graficzna rozciąga na cały monitor (jak przy zmianie trybu monitora, ale bez zmiany trybu). Interfejs Ursiny
+    # (napisy, menu, celownik) ma osobną kamerę i rysuje się w pełnej rozdzielczości.
+    from direct.filter.FilterManager import FilterManager
+    from panda3d.core import Texture as PandaTexture, Shader as PandaShader
+
+    class ScaledScene(FilterManager):
+        target = None                         # (szer, wys) obrazu 3D albo None = jak okno
+
+        def getScaledSize(self, mul, div, align):
+            x, y = super().getScaledSize(mul, div, align)
+            if self.target:
+                x, y = min(x, self.target[0]), min(y, self.target[1])
+            return max(1, x), max(1, y)
+
+    scene_shader = PandaShader.make(PandaShader.SL_GLSL, """#version 140
+uniform mat4 p3d_ModelViewProjectionMatrix;
+in vec4 p3d_Vertex;
+in vec2 p3d_MultiTexCoord0;
+out vec2 uv;
+void main() { gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex; uv = p3d_MultiTexCoord0; }
+""", """#version 140
+uniform sampler2D scene;
+in vec2 uv;
+out vec4 col;
+void main() { col = texture(scene, uv); }
+""")
+    render_scale = {"fm": None}
+
+    def apply_render_scale():
+        """Rozdzielczość obrazu 3D wg ustawień: tylko w pełnym ekranie i tylko gdy mniejsza od okna."""
+        size = settings.parse_resolution(current_resolution()) if cfg["fullscreen"] else None
+        fm = render_scale["fm"]
+        if fm is not None and (size is None or fm.target != size):
+            # 0.1.0.8: przy zmianie rozdzielczości bufor budujemy od nowa. Sama zmiana rozmiaru bufora (resizeBuffers)
+            # w 0.1.0.7 nie zmieniała obrazu na Windowsie – nowa rozdzielczość działała dopiero po ponownym starcie.
+            fm.cleanup()
+            fm.ignoreAll()                        # bez starego nasłuchu zmian okna
+            fm.quad.getTop().removeNode()
+            render_scale["fm"] = fm = None
+        if size is None:
+            if render_scale.pop("on", None):
+                print("EKRAN: obraz 3D w rozdzielczości okna", flush=True)
+            return
+        if fm is None:
+            fm = ScaledScene(app.win, app.cam)
+            fm.target = size
+            tex = PandaTexture("scena")
+            quad = fm.renderSceneInto(colortex=tex)
+            tex.setMagfilter(PandaTexture.FT_linear)
+            tex.setMinfilter(PandaTexture.FT_linear)
+            tex.setWrapU(PandaTexture.WM_clamp)
+            tex.setWrapV(PandaTexture.WM_clamp)
+            quad.setShader(scene_shader)
+            quad.setShaderInput("scene", tex)
+            fm.quad = quad
+            render_scale["fm"] = fm
+            render_scale["on"] = True
+        else:
+            return                                # ta sama rozdzielczość – bufor już jest
+        print(f"EKRAN: obraz 3D {size[0]}x{size[1]} rozciągnięty na okno "
+              f"{app.win.getXSize()}x{app.win.getYSize()}", flush=True)
+
+    def apply_display(full=None):
+        """Ustawia okno według cfg: pełny ekran / okno i rozdzielczość (full – wymuszenie pełnego ekranu albo okna).
+
+        Pełny ekran: zawsze okno bez ramek na cały monitor (monitor nie zmienia trybu, szybkie Alt+Tab);
+        mniejsza rozdzielczość = mniejszy obraz 3D rozciągnięty na ekran.
         Okno: wybrana rozdzielczość (natywna = 80% ekranu), na środku ekranu.
         """
-        size = settings.parse_resolution(cfg["resolution"])
-        if cfg["fullscreen"] and size is not None:
-            window.setFullscreen(True)
-            window.borderless = False
-            window.size = size
-            app.win.requestProperties(window)
-            window._fullscreen = True
-            return
+        size = settings.parse_resolution(current_resolution())
+        full = cfg["fullscreen"] if full is None else full
         window.setFullscreen(False)
-        if cfg["fullscreen"]:
+        if full:
             window.borderless = True
             window.fullscreen = True
         else:
@@ -977,12 +1071,119 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             window.borderless = False
             window.fullscreen = False
             window.center_on_screen()
+        apply_render_scale()
+
+    # 0.1.0.3 (problem 17): kroki zmiany ekranu liczone zegarem i klatkami, nie przez invoke Ursiny. invoke odlicza
+    # czas klatek, a pierwsze klatki i wczytywanie mapy trwają długo – w 0.1.0.2 kilka zaplanowanych kroków wykonywało
+    # się naraz i w złej kolejności (dziennik od autora). Teraz każdy krok czeka swój czas OD POPRZEDNIEGO kroku i co
+    # najmniej DISPLAY_MIN_FRAMES narysowanych klatek; nowy plan zastępuje stary (bez nakładania się prób).
+    display_plan = {"steps": [], "at": 0.0, "frames": 0}
+
+    def plan_display(steps):
+        display_plan["steps"] = list(steps)
+        display_plan["at"] = time.monotonic() + (steps[0][0] if steps else 0.0)
+        display_plan["frames"] = 0
+
+    def display_task(task):
+        plan = display_plan
+        if plan["steps"]:
+            plan["frames"] += 1
+            if time.monotonic() >= plan["at"] and plan["frames"] >= DISPLAY_MIN_FRAMES:
+                _, step = plan["steps"].pop(0)
+                plan["frames"] = 0
+                if plan["steps"]:
+                    plan["at"] = time.monotonic() + plan["steps"][0][0]
+                try:
+                    step()
+                except Exception as exc:          # noqa: BLE001 – kłopot z oknem nie może zatrzymać gry
+                    print(f"EKRAN: błąd przy zmianie ekranu: {exc!r}", flush=True)
+        if trial["value"] is not None:
+            left = trial["until"] - time.monotonic()
+            if left <= 0:
+                end_trial(False)
+            else:
+                show_trial()
+        return task.cont
+
+    app.taskMgr.add(display_task, "miski-ekran")
+
+    def keep_cursor():
+        """Po zmianie okna kursor ma być taki jak przed nią (ukryty w grze, widoczny w menu)."""
+        look.capture(look.captured)
+
+    def scene_report():
+        """0.1.0.9: co naprawdę rysuje obraz 3D (do dziennika) – bufor, jego ważność i rozmiar tekstury."""
+        fm = render_scale["fm"]
+        if fm is None:
+            print("EKRAN: bufor obrazu 3D – brak (rysowanie prosto do okna)", flush=True)
+            return
+        b, tex = fm.buffers[0], fm.quad.getShaderInput("scene").getTexture()
+        cams = [dr.getCamera().getName() for dr in app.win.getDisplayRegions() if not dr.getCamera().isEmpty()]
+        print(f"EKRAN: bufor obrazu 3D {b.getXSize()}x{b.getYSize()} ważny={b.isValid()} aktywny={b.isActive()} "
+              f"tekstura={tex.getXSize()}x{tex.getYSize()} kamery_okna={cams}", flush=True)
+
+    def display_changed(stage, resolution_only=False):
+        if resolution_only and cfg["fullscreen"]:
+            # 0.1.0.9: sama zmiana rozdzielczości na pełnym ekranie – okna nie ruszamy (na Windowsie każda zmiana
+            # ustawień okna mogła zgubić nowy obraz 3D; w 0.1.0.8 nowa rozdzielczość działała dopiero po restarcie),
+            # a nowy bufor robimy klatkę później, gdy okno już nic nie zmienia.
+            plan_display([(0.05, apply_render_scale), (0.5, scene_report),
+                          (0.5, lambda: display_report(stage, app, window, cfg))])
+            return
+        apply_display()
+        plan_display([(0.3, keep_cursor), (0.5, scene_report), (0.5, lambda: display_report(stage, app, window, cfg))])
 
     def set_fullscreen(on):
         cfg["fullscreen"] = on
         settings.save(cfg)
-        apply_display()
-        invoke(display_report, "pełny ekran" if on else "okno", app, window, cfg, delay=1.0)
+        display_changed("pełny ekran" if on else "okno")
+
+    def try_resolution(value):
+        """Nowa rozdzielczość na próbę: działa od razu, ale zapisuje się dopiero po potwierdzeniu."""
+        if value == cfg["resolution"]:
+            trial["value"] = None
+        else:
+            trial["value"] = value
+            trial["until"] = time.monotonic() + RESOLUTION_CONFIRM
+        show_trial()
+        display_changed("rozdzielczość na próbę", resolution_only=True)
+
+    def end_trial(keep):
+        """Potwierdzona rozdzielczość zapisuje się w ustawieniach tego komputera; bez potwierdzenia wracają
+        ustawienia fabryczne (obraz w rozdzielczości monitora)."""
+        value = trial["value"]
+        trial["value"] = None
+        show_trial()
+        if value is None:
+            return
+        cfg["resolution"] = value if keep else factory_resolution()
+        settings.save(cfg)
+        print(f"EKRAN: rozdzielczość {'potwierdzona' if keep else 'niepotwierdzona – fabryczna'}: "
+              f"{resolution_label(cfg['resolution'])}", flush=True)
+        display_changed("rozdzielczość zapisana" if keep else "rozdzielczość fabryczna", resolution_only=True)
+        if game.menu is not None:
+            game.menu.refresh()
+
+    # Napis dla próby rozdzielczości, gdy menu jest zamknięte (gracz ogląda obraz w grze).
+    trial_text = Text("", parent=camera.ui, y=0.12, origin=(0, 0), scale=1.2, color=color.yellow, enabled=False)
+    trial_shown = {"n": None}
+
+    def show_trial():
+        """Odliczanie próby rozdzielczości: w menu pytanie z przyciskami, w grze napis u góry."""
+        menu = game.menu
+        on = trial["value"] is not None
+        n = max(1, int(trial["until"] - time.monotonic() + 0.999)) if on else None
+        in_menu = menu is not None and menu.enabled
+        if trial_text.enabled != (on and not in_menu):
+            trial_text.enabled = on and not in_menu
+        if menu is not None:
+            menu.show_confirm(n)
+        if n != trial_shown["n"]:
+            trial_shown["n"] = n
+            if on:
+                trial_text.text = (f"Rozdzielczość {resolution_label(trial['value'])} na próbę.\n"
+                                   f"Potwierdź w menu (Esc), inaczej za {n} s wrócą ustawienia fabryczne.")
+
 
     if settings.parse_resolution(cfg["resolution"]) is not None:
         apply_display()
@@ -1005,6 +1206,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             props.setCursorHidden(on)
             props.setMouseMode(WindowProperties.M_confined if on else WindowProperties.M_absolute)
             app.win.requestProperties(props)
+            # 0.1.0.3: to samo w oknie Ursiny – ono wysyła WSZYSTKIE swoje ustawienia przy każdej zmianie rozmiaru
+            # i trybu, także stary „kursor widoczny”. Bez tego po zmianie pełnego ekranu na środku gry była strzałka.
+            window.setCursorHidden(on)
+            window.setMouseMode(WindowProperties.M_confined if on else WindowProperties.M_absolute)
             if on:
                 app.win.movePointer(0, *self.center())
                 self.skip = 2          # pierwsze klatki po przechwyceniu ignorujemy (skok kursora)
@@ -1089,6 +1294,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.vote = None           # trwające głosowanie po rundzie (od serwera)
             self.my_vote = None        # (numer głosowania, numer opcji) – nasz głos
             self.next_vote_send = 0.0  # głos wysyłamy co chwilę jeszcze raz (UDP może go zgubić)
+            # drużyny (0.1.1.0), gdy serwer pozwala je wybierać
+            self.teams, self.teams_at = None, 0.0   # ostatni spis drużyn od serwera i kiedy przyszedł
+            self.team_wish = None      # drużyna, o którą prosimy (0/1, -1 = losowo); ponawiana, bo UDP gubi pakiety
+            self.wish_until = self.next_wish_send = 0.0
+            self.changing_team = False # sami zmieniamy drużynę: miś czeka na odrodzenie w nowej bazie
+            self.team_note, self.team_note_until = "", 0.0   # napis, gdy to serwer przeniósł nas do innej drużyny
+            self.picker = None         # okienko wyboru drużyny (TeamPicker)
             self.flags = {}            # powstaną, gdy serwer przyśle mapę
             self.bases = []
             self.world = None
@@ -1193,6 +1405,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.map_offered(msg)
             elif t == "mapcz":
                 self.map_chunk(msg)
+            elif t == "teams":
+                self.take_teams(clean_teams(msg))
             elif t == "state":
                 self.apply_state(msg)
 
@@ -1310,6 +1524,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.world = self.bees = None
             self.players, self.ctf, self.mode, self.team = [], {}, "", None
             self.round_text, self.vote, self.frag_limit = "", None, 0
+            self.teams = self.team_wish = None
+            self.changing_team, self.team_note_until = False, 0.0
             vote_text.enabled = vote_bg.enabled = False
             self.my_id, self.alive, self.spawn_id = None, False, -1
             self.download = None       # mapa zostaje w pamięci: jeśli serwer ma tę samą, wejdziemy od razu
@@ -1566,7 +1782,12 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.respawn_left = pl.get("rs", 0.0) if not self.alive else 0.0
             team = pl.get("tm") if self.mode == MODE_CTF else None
             if team != self.team:
+                if team is not None and self.team is not None and not self.changing_team:
+                    self.team_note = f"Wyrównanie drużyn – grasz teraz w drużynie {TEAM_NAMES[team]}!"
+                    self.team_note_until = now + 6.0
                 self.team = team
+            if self.alive and self.team_wish is None:
+                self.changing_team = False
 
         def owns(self, weapon):
             return weapon == WEAPON_PISTOL or (weapon in self.owned and self.ammo.get(weapon, 0) > 0)
@@ -1723,6 +1944,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 self.next_hello = now + 0.5
             self.update_map_bar(now)
             show((self.banned or bool(self.ip_banned)) and not self.menu_open(), ban_text)
+            if self.menu_open():
+                self.menu.refresh_team()
             if self.menu is not None:
                 self.menu.ban_note.text = (ban_text.text + "  Wpisz inną nazwę:" if self.banned else
                                            self.ip_banned + "  Wybierz inny serwer." if self.ip_banned else "")
@@ -1845,7 +2068,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             self.trigger = False
 
             # kamera
-            eye = EYE_HEIGHT if self.alive else 0.25
+            standing = self.alive or self.choosing()
+            eye = EYE_HEIGHT if standing else 0.25
             # 0.0.6.24: na stopniach, schodach i pagórkach pozycja misia zmienia wysokość skokiem (o 0,5) –
             # kamera nie skacze razem z nią, tylko dojeżdża w ok. 0,2 s (zostaje najwyżej jeden stopień w tyle)
             self.step_smooth = max(-STEP_UP, min(STEP_UP, self.step_smooth))
@@ -1854,7 +2078,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             camera.position = map_to_world(self.x, self.y, self.z + eye + self.step_smooth)
             camera.rotation_y = angle_to_rot_y(self.a)
             camera.rotation_x = -math.degrees(self.p)
-            camera.rotation_z = 0 if self.alive else 25
+            camera.rotation_z = 0 if standing else 25
             self.recoil = max(0.0, self.recoil - dt * 8)
             held = self.weapon if self.owns(self.weapon) else WEAPON_PISTOL
             with_shotgun = held == WEAPON_SHOTGUN
@@ -1988,8 +2212,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             if self.bees is not None:
                 self.bees.update(dt, camera.world_position)
             self.update_ctf_hud()
+            if now < self.team_note_until and not self.menu_open():
+                set_text(info_text, self.team_note)
+            self.update_teams(now)
             damage_flash.color = color.rgba(1, 0, 0, max(0.0, damage_flash.color.a - dt * 1.2))
-            dead = self.my_id is not None and not self.alive and not self.round_text
+            dead = self.my_id is not None and not self.alive and not self.round_text and not self.choosing()
             self.respawn_left = max(0.0, self.respawn_left - dt)
             show(dead and self.respawn_left > 0, respawn_bar_bg, respawn_bar)
             if respawn_bar.enabled:
@@ -2000,10 +2227,16 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             if me:
                 set_text(score_text, f"Fragi {me['s']}   Zgony {me['d']}")
             self.update_vote(now)
-            if self.round_text:
+            if self.choosing():
+                set_text(center_text, "")
+            elif self.round_text:
                 set_text(center_text, self.round_text + ("" if self.vote else "\nZa chwilę nowa runda..."))
             elif self.my_id is not None and not self.alive:
-                set_text(center_text, f"Twój miś padł!\nWracasz za {math.ceil(self.respawn_left)} s")
+                if self.spawn_id < 0:                  # zaraz po połączeniu – miś jeszcze nie wszedł do gry
+                    set_text(center_text, "")
+                else:
+                    set_text(center_text, ("Zmieniasz drużynę!" if self.changing_team else "Twój miś padł!")
+                             + f"\nWracasz za {math.ceil(self.respawn_left)} s")
             elif self.menu_open():
                 set_text(center_text, "")
             elif self.banned:
@@ -2072,6 +2305,59 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 set_text(info_text, "Nasza flaga leży na ziemi – dotknij jej, żeby wróciła do bazy")
             else:
                 set_text(info_text, "")
+
+        # --- wybór drużyny (0.1.1.0) ---
+        def take_teams(self, teams):
+            if self.my_id is None or self.world is None:
+                return
+            if teams["ask"] and not self.choosing():       # nasz miś nie jest jeszcze w grze
+                self.alive, self.team, self.respawn_left = False, None, 0.0
+                x, y, z = self.map.spawn_points[0]
+                self.x, self.y, self.z, self.p = x, y, self.map.ground_height(x, y, z), 0.0
+            self.teams, self.teams_at = teams, clock()
+            if not teams["ask"] and self.team_wish is not None and self.team_wish in (-1, self.team):
+                self.team_wish = None
+            elif teams["ask"] and self.team_wish in (0, 1) and not teams["ok"][self.team_wish]:
+                self.team_wish = None                      # ktoś nas ubiegł – trzeba wybrać jeszcze raz
+
+        def team_info(self):
+            """Aktualny spis drużyn; None, gdy serwer sam dobiera drużyny (nic nie przysyła) albo gra bez drużyn."""
+            fresh = self.teams is not None and clock() - self.teams_at < 2.5
+            return self.teams if fresh and self.my_id is not None else None
+
+        def choosing(self):
+            info = self.team_info()
+            return info is not None and info["ask"]
+
+        def wish_team(self, team):
+            """Kliknięta drużyna: prośba do serwera (ponawiana w update_teams, aż serwer odpowie)."""
+            info = self.team_info()
+            if info is None or (team in (0, 1) and not info["ok"][team]):
+                return
+            self.changing_team = not info["ask"]
+            self.team_wish, self.wish_until, self.next_wish_send = team, clock() + 2.0, 0.0
+
+        def update_teams(self, now):
+            if self.team_wish is not None and now > self.wish_until:
+                self.team_wish = None
+                if self.alive:
+                    self.changing_team = False
+            if self.team_wish is not None and now >= self.next_wish_send:
+                self.next_wish_send = now + 0.3
+                send({"t": "team", "i": self.team_wish})
+            asking = self.choosing() and not self.menu_open()
+            if asking and self.picker is None:
+                self.picker = TeamPicker(self)
+            if self.picker is None:
+                return
+            if asking:
+                if look.captured:
+                    look.capture(False)                    # kursor wolny: drużynę wybiera się myszą albo klawiszem
+                self.picker.refresh(self.teams, max(0.0, self.teams["s"] - (now - self.teams_at)))
+            elif self.picker.enabled and self.my_id is not None and not self.menu_open() \
+                    and (screenshot_path or app.win.getProperties().getForeground()):
+                look.capture(True)                         # wybrane – od razu gramy
+            show(asking, self.picker)
 
         # --- głosowanie po rundzie ---
         def update_vote(self, now):
@@ -2151,6 +2437,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 set_fullscreen(not cfg["fullscreen"])
                 if self.menu_open():
                     self.menu.refresh()
+            elif self.choosing() and not self.menu_open():
+                if key in ("1", "2", "3"):                 # to samo co przyciski okienka
+                    self.wish_team({"1": 0, "2": 1, "3": -1}[key])
             elif key == "left mouse down" and not look.captured and not self.menu_open():
                 look.capture(True)
             elif key in ("1", "2", "3", "4", "5", "6", "7", "8", "9") and self.vote is not None \
@@ -2167,6 +2456,42 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                 if len(owned) > 1:                     # kółko myszy: następna / poprzednia broń, którą miś ma
                     i = owned.index(self.weapon) if self.weapon in owned else 0
                     self.weapon = owned[(i + (1 if key == "scroll up" else -1)) % len(owned)]
+
+    class TeamPicker(Entity):
+        """Okienko „Wybierz drużynę” przy wejściu do gry (0.1.1.0): dwie drużyny i „Losowo”. Drużyna, w której
+        byłoby za dużo misiów, jest szara. Klawisze 1, 2, 3 działają tak samo jak przyciski."""
+
+        def __init__(self, game):
+            super().__init__(parent=camera.ui, z=-4, enabled=False)
+            self.game, self.shown = game, None
+            Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(1.1, 0.72), z=1)
+            Text("Wybierz drużynę", parent=self, y=0.28, origin=(0, 0), scale=2.4)
+            self.cards, self.notes = [], []
+            for team, x in ((0, -0.265), (1, 0.265)):
+                self.cards.append(Button(parent=self, text=f"{team + 1}.  {TEAM_NAMES[team]}", scale=(0.49, 0.22),
+                                         x=x, y=0.09, text_size=1.7, on_click=functools.partial(game.wish_team, team)))
+                self.notes.append(Text("", parent=self, x=x, y=-0.055, origin=(0, 0), scale=1.0))
+            Button(parent=self, text="3.  Losowo", scale=(0.49, 0.075), y=-0.15, text_size=1.2,
+                   color=color.rgb32(60, 130, 60), on_click=functools.partial(game.wish_team, -1))
+            for card in self.cards:                    # bez cieniowania 3D – inaczej białe pole Polarnych jest szare
+                card.shader = unlit_shader
+            self.foot = Text("", parent=self, y=-0.265, origin=(0, 0), scale=1.0, color=color.light_gray)
+
+        def refresh(self, info, left):
+            wish = self.game.team_wish
+            now = (tuple(info["ok"]), tuple(info["h"]), tuple(info["b"]), math.ceil(left), wish)
+            if now == self.shown:                      # przebudowa napisów kosztuje – tylko po zmianie
+                return
+            self.shown = now
+            for team, (card, note) in enumerate(zip(self.cards, self.notes)):
+                ok = info["ok"][team]
+                card.color = rgb(FLAG_CLOTH[team]) if ok else color.rgb32(70, 70, 70)
+                card.highlight_color = card.color.tint(0.1 if ok else 0.0)       # kolor pod kursorem myszy
+                card.text_color = card.highlight_text_color = (color.black if team else color.white) if ok else color.gray
+                note.text = (f"ludzi: {info['h'][team]}, botów: {info['b'][team]}" if ok else
+                             "Tu jest już dość misiów")
+            self.foot.text = ("Wchodzisz do gry..." if wish is not None else
+                              f"Kliknij albo naciśnij 1, 2 lub 3.  Za {math.ceil(left)} s wybierze serwer.")
 
     class SettingsMenu(Entity):
         """Menu pod klawiszem Esc. Każda zmiana od razu trafia do pliku ustawień."""
@@ -2201,25 +2526,86 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                              on_click=functools.partial(self.pick_server, i))
                 self.server_rows.append(row)
             self.shown_servers = []
+            self.team_btn = Button(parent=self, text="", scale=(0.86, 0.045), y=-0.262, text_size=0.8, enabled=False,
+                                   on_click=self.change_team)     # 0.1.1.0
             Button(parent=self, text="Wróć do gry (Esc)", color=color.rgb32(60, 130, 60), scale=(0.42, 0.065),
-                   x=-0.22, y=-0.31, on_click=game.close_menu)
+                   x=-0.22, y=-0.33, on_click=game.close_menu)
             Button(parent=self, text="Wyjdź z gry", color=color.rgb32(150, 50, 40), scale=(0.42, 0.065),
-                   x=0.22, y=-0.31, on_click=self.quit)
-            self.hint = Text("", parent=self, y=-0.41, origin=(0, 0), scale=0.8, color=color.light_gray)
+                   x=0.22, y=-0.33, on_click=self.quit)
+            self.hint = Text("", parent=self, y=-0.42, origin=(0, 0), scale=0.8, color=color.light_gray)
+            # 0.1.0.10: w czasie próby rozdzielczości menu znika (jego ciemne tło zasłaniało prawie cały obraz 3D
+            # i zmiany nie było widać) – zostaje tylko mały pasek z pytaniem na dole ekranu.
+            self.body = list(self.children)
+            self.confirm_bg = Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.85),
+                                     scale=(1.1, 0.2), y=-0.36, z=1, enabled=False)
+            self.confirm_text = Text("", parent=self, y=-0.3, origin=(0, 0), scale=1.05, enabled=False)
+            self.confirm_yes = Button(parent=self, text="Tak, zostaw", color=color.rgb32(60, 130, 60),
+                                      scale=(0.3, 0.06), x=-0.34, y=-0.4, enabled=False,
+                                      on_click=lambda: end_trial(True))
+            self.confirm_next = Button(parent=self, text="Następna rozdzielczość", scale=(0.34, 0.06),
+                                       y=-0.4, enabled=False, on_click=self.next_resolution)
+            self.confirm_no = Button(parent=self, text="Nie, przywróć", color=color.rgb32(150, 50, 40),
+                                     scale=(0.3, 0.06), x=0.34, y=-0.4, enabled=False,
+                                     on_click=lambda: end_trial(False))
+            self.confirm_n = None
 
         def refresh(self):
             self.invert_btn.text = "Odwrócona oś Y: " + ("TAK" if cfg["invert_y"] else "NIE")
             self.fullscreen_btn.text = "Pełny ekran (F11): " + ("TAK" if cfg["fullscreen"] else "NIE")
-            self.res_btn.text = "Rozdzielczość: " + resolution_label(cfg["resolution"]) + "  (kliknij, by zmienić)"
+            self.res_btn.text = "Rozdzielczość: " + resolution_label(current_resolution()) + "  (kliknij, by zmienić)"
             self.hint.text = ("Ustawienia zapisują się same w pliku:\n" + settings.settings_path())
             self.refresh_servers()
+            self.refresh_team()
             if not self.game.name:
                 self.name_field.active = True     # pierwsze uruchomienie: od razu wpisz nazwę
 
         def commit_name(self):
             self.game.set_name(self.name_field.text)
 
+        def show_confirm(self, n):
+            """n – sekundy do powrotu ustawień fabrycznych, None = nie ma próby rozdzielczości."""
+            if n == self.confirm_n:
+                return
+            was = self.confirm_n
+            self.confirm_n = n
+            if n is not None:
+                self.confirm_text.text = (f"Obraz 3D: {resolution_label(trial['value'])}. Czy jest dobry?  "
+                                          f"Bez odpowiedzi za {n} s wrócą ustawienia fabryczne.")
+            if (was is None) != (n is None):
+                for e in (self.confirm_bg, self.confirm_text, self.confirm_yes, self.confirm_next, self.confirm_no):
+                    e.enabled = n is not None
+                for e in self.body:
+                    e.enabled = n is None
+                if n is None:
+                    self.refresh()
+
+        def refresh_team(self):
+            """Wiersz z drużyną (tylko tryb flag): zmiana, gdy serwer na nią pozwala, inaczej – dlaczego nie."""
+            if self.confirm_n is not None:
+                return
+            team, info = self.game.team, self.game.team_info()
+            show(team is not None and self.game.mode == MODE_CTF, self.team_btn)
+            if not self.team_btn.enabled:
+                return
+            can = info is not None and info["ok"][1 - team]
+            text = f"Twoja drużyna: {TEAM_NAMES[team]}   " + (
+                "(dobiera ją serwer)" if info is None else
+                f"– kliknij, by przejść do: {TEAM_NAMES[1 - team]}" if can else
+                f"(w drużynie {TEAM_NAMES[1 - team]} jest już dość misiów)")
+            if self.team_btn.text != text:
+                self.team_btn.text = text
+                self.team_btn.color = color.rgb32(70, 80, 130) if can else color.rgb32(60, 60, 60)
+
+        def change_team(self):
+            info, team = self.game.team_info(), self.game.team
+            if info is None or team is None or not info["ok"][1 - team]:
+                return
+            self.game.wish_team(1 - team)
+            self.game.close_menu()
+
         def refresh_servers(self):
+            if self.confirm_n is not None:          # próba rozdzielczości – menu ukryte
+                return
             servers = finder.list() if finder else []
             self.shown_servers = servers[:SERVER_ROWS]
             more = len(servers) - len(self.shown_servers)
@@ -2263,11 +2649,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
         def next_resolution(self):
             choices = resolution_choices()
-            i = choices.index(cfg["resolution"]) if cfg["resolution"] in choices else 0
-            cfg["resolution"] = choices[(i + 1) % len(choices)]
-            settings.save(cfg)
-            apply_display()
-            invoke(display_report, "rozdzielczość", app, window, cfg, delay=1.0)
+            current = current_resolution()
+            i = choices.index(current) if current in choices else 0
+            try_resolution(choices[(i + 1) % len(choices)])
             self.refresh()
 
         def toggle_invert(self):
@@ -2317,6 +2701,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
             print("Zapisano zrzut:", screenshot_path, flush=True)
             send({"t": "bye"})
             application.quit()
+        if os.environ.get("MISKI_DRUZYNA"):              # (test) "s:drużyna,…" – po s sekundach poproś o drużynę (-1 = losowo)
+            for step in os.environ["MISKI_DRUZYNA"].split(","):
+                delay, team = step.split(":")
+                invoke(game.wish_team, int(team), delay=float(delay))
         if os.environ.get("MISKI_GLOS"):                 # (test) "numer" – zagłosuj, gdy trwa głosowanie
             def auto_vote():
                 if game.vote is not None:
