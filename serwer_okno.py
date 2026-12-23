@@ -27,7 +27,7 @@ import subprocess
 import sys
 import threading
 import time
-from tkinter import messagebox
+from tkinter import TclError, messagebox
 
 import customtkinter as ctk
 
@@ -744,9 +744,17 @@ def tell_already_running(port):
 
 
 def run(args, cfg, in_file, warnings=()):
+    """Okno serwera, aż ktoś je zamknie. Zwraca None albo opis błędu, gdy okna nie da się otworzyć (0.2.1.3) – wtedy
+    server.main() uruchamia serwer w konsoli."""
     if not server.acquire_single_instance(args.port):
         tell_already_running(args.port)
-        return
-    ctk.set_appearance_mode("dark")
-    window = ServerWindow(args, cfg, in_file, warnings)
+        return None
+    try:
+        ctk.set_appearance_mode("dark")
+        window = ServerWindow(args, cfg, in_file, warnings)
+    except TclError as exc:
+        if getattr(sys, "frozen", False):          # MiskiLL-Serwer.exe nie ma konsoli: serwer działałby niewidoczny
+            raise
+        return str(exc)
     window.mainloop()
+    return None

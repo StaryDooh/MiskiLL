@@ -24,13 +24,16 @@ Wersje 2 i 3 (do 0.1.3.1) wyglądają tak samo, ale nadają się zawsze do dm, a
 Wersja 1 (do 0.0.2.7) miała "tiles"/"heights"/"floors" na wierzchu – to sam parter; gra dalej ją wczytuje.
 Mapę w wersji nowszej niż gra odrzucamy z komunikatem „ta mapa jest z nowszej wersji gry”.
 """
+import functools
 import glob
 import json
 import os
+import re
 import sys
 import threading
 import unicodedata
 
+import settings
 from common import MODE_CTF, MODE_NAMES, TEAMPLAY_MODES, GameMap, map_bytes, map_hash, mirror_rows
 
 BUILTIN_NAME = "Leśna Polana"
@@ -46,7 +49,10 @@ def maps_dir():
 def user_maps_dir():
     """Folder na własne mapy gracza: Dokumenty/MiskiLL/mapy. Tu zapis działa zawsze,
     także gdy gra jest zainstalowana w Program Files."""
-    return os.path.join(documents_dir(), "MiskiLL", "mapy")
+    folder = os.path.join(documents_dir(), "MiskiLL")
+    if sys.platform != "win32":                # do 0.2.1.6 na Linuksie zawsze ~/Documents: mapy idą za folderem
+        folder = settings.moved_dir(os.path.join(os.path.expanduser("~"), "Documents", "MiskiLL"), folder)
+    return os.path.join(folder, "mapy")
 
 
 def ensure_user_maps_dir():
@@ -74,8 +80,28 @@ def open_in_system(path):
     return True
 
 
+@functools.lru_cache(maxsize=8)
+def _xdg_documents(home, config, value):
+    """Folder Dokumenty na Linuksie: zmienna XDG_DOCUMENTS_DIR (value), potem plik user-dirs.dirs, w którym system
+    zapisuje nazwy folderów w języku użytkownika (np. ~/Dokumenty). Bez nich ~/Documents (np. serwer bez pulpitu)."""
+    if not value:
+        try:
+            with open(os.path.join(config, "user-dirs.dirs"), encoding="utf-8") as f:
+                found = re.findall(r'^\s*XDG_DOCUMENTS_DIR\s*=\s*"(.*)"\s*$', f.read(), re.MULTILINE)
+        except (OSError, ValueError):
+            found = []
+        value = re.sub(r"\\(.)", r"\1", found[-1]) if found else ""
+    for prefix in ("$HOME", "${HOME}"):
+        if value == prefix or value.startswith(prefix + "/"):
+            value = home + value[len(prefix):]
+    # sam folder domowy znaczy w tym pliku „nie ma takiego folderu”
+    if os.path.isabs(value) and os.path.normpath(value) != os.path.normpath(home):
+        return os.path.normpath(value)
+    return os.path.join(home, "Documents")
+
+
 def documents_dir():
-    """Folder Dokumenty (na Windows prawdziwy, także gdy jest przeniesiony np. do OneDrive)."""
+    """Folder Dokumenty (na Windows prawdziwy, także gdy jest przeniesiony np. do OneDrive; na Linuksie z ustawień systemu)."""
     if sys.platform == "win32":
         try:
             import ctypes
@@ -84,7 +110,10 @@ def documents_dir():
                 return buf.value
         except (OSError, AttributeError):
             pass
-    return os.path.join(os.path.expanduser("~"), "Documents")
+        return os.path.join(os.path.expanduser("~"), "Documents")
+    home = os.path.expanduser("~")
+    return _xdg_documents(home, os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"),
+                          os.environ.get("XDG_DOCUMENTS_DIR", ""))
 
 
 def maps_dirs():
@@ -178,7 +207,6 @@ _builtin_sha = None
 
 
 def _index_path():
-    import settings
     return os.path.join(settings.settings_dir(), INDEX_FILE)
 
 
@@ -396,13 +424,12 @@ def build_editor(examples):
 
 # --- Schowek map pobranych z serwerów ------------------------------------
 # Klient trzyma tu mapy, które przysłał mu serwer: %APPDATA%\MiskiLL\mapy_pobrane\<skrót>.json
-# (na Linuksie ~/.config/miskill/mapy_pobrane). Nazwa pliku to skrót SHA-256 zawartości,
+# (na Linuksie ~/.config/miski-ll/mapy_pobrane). Nazwa pliku to skrót SHA-256 zawartości,
 # więc poprawiona w edytorze mapa o tej samej nazwie jest dla gry inną mapą i zostanie pobrana.
 CACHE_KEEP = 100           # tyle ostatnio używanych map zostaje w schowku
 
 
 def cache_dir():
-    import settings
     return os.path.join(settings.settings_dir(), "mapy_pobrane")
 
 

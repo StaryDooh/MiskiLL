@@ -1,4 +1,4 @@
-"""Dziennik programu w pliku (0.0.6.41): %APPDATA%\\MiskiLL\\gra.log albo serwer.log (Linux: ~/.config/miskill).
+"""Dziennik programu w pliku (0.0.6.41): %APPDATA%\\MiskiLL\\gra.log albo serwer.log (Linux: ~/.config/miski-ll).
 
 Gra w wersji .exe nie ma już okna konsoli (dzieciom wyglądało jak błąd) – wszystko, co wypisuje (print, błędy,
 ślady wyjątków), trafia do pliku. Gdy konsola jest (uruchomienie ze źródeł), tekst idzie i tam, i do pliku.

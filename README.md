@@ -24,7 +24,7 @@ w menu Start: Miśki LL → Instrukcja.
 Najprościej: uruchom **`MiskiLL-Instalator-<wersja>.exe`**. Instalator:
 
 - instaluje grę (domyślnie dla wszystkich użytkowników; w okienku można wybrać „tylko dla mnie”, wtedy bez administratora),
-- dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Aktualizacja** (strona najnowszego wydania na GitHubie), **Moje mapy**, opcjonalnie na pulpicie,
+- dodaje skróty w menu Start: **Miśki LL**, **Serwer gry**, **Edytor map**, **Instrukcja**, **Aktualizacja** (strona najnowszego wydania na GitHubie), **Zgłoś problem z grą** (zgłoszenia na GitHubie), **Moje mapy**, opcjonalnie na pulpicie,
 - może dodać regułę Zapory Windows dla sieci prywatnej (sieć domowa powinna być w Windows ustawiona jako *prywatna*);
   po zaznaczeniu tej opcji pyta w osobnym oknie, czy zezwolić na grę także w sieciach *publicznych*
   („Tak” = reguła `profile=private,public`, domyślnie „Nie”; instalacja cicha = tylko prywatna),
@@ -189,7 +189,7 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
 (z opisem każdego ustawienia) i czyta przy każdym starcie, w oknie i w konsoli.
 
 - Windows: `%APPDATA%\MiskiLL\serwer.cfg` – otwiera go przycisk **serwer.cfg** w oknie serwera.
-- Linux: `~/.config/miskill/serwer.cfg`.
+- Linux: `~/.config/miski-ll/serwer.cfg`.
 - Inne miejsce: `python server.py --cfg PLIK`. Każdy serwer na tym samym komputerze może mieć własny plik i port.
 
 | Ustawienie | Wartości | Na początku | Co robi |
@@ -272,9 +272,12 @@ Na liście w oknie serwera mapy z „Moich map” mają dopisek „(moja)”, a 
 Te same nazwy działają w `--mapa` (np. `--mapa moje/lesna_polana_32_21`); sama nazwa pliku
 oznacza najpierw folder gry, potem „Moje mapy”.
 
+**Na Linuksie** folder Dokumenty jest brany z ustawień systemu (zmienna `XDG_DOCUMENTS_DIR` albo plik
+`~/.config/user-dirs.dirs`), więc po polsku to zwykle `~/Dokumenty/MiskiLL/mapy`. Gdy system go nie podaje – `~/Documents`.
+
 Jak gra dostaje mapę od serwera: serwer podaje tylko nazwę mapy i jej **skrót SHA-256** (kilkadziesiąt bajtów).
 Gra sprawdza, czy ma już mapę z tym skrótem – w schowku `%APPDATA%\MiskiLL\mapy_pobrane`
-(Linux: `~/.config/miskill/mapy_pobrane`), w folderach map albo jako mapę wbudowaną – i wtedy od razu wchodzi do gry.
+(Linux: `~/.config/miski-ll/mapy_pobrane`), w folderach map albo jako mapę wbudowaną – i wtedy od razu wchodzi do gry.
 Jeśli nie ma, pobiera ją w małych kawałkach (spakowanych zlib, każdy mieści się w jednym pakiecie UDP),
 prosi ponownie o zgubione, sprawdza skrót i zapisuje mapę w schowku na następny raz.
 W czasie pobierania na dole ekranu widać zielony pasek postępu z napisem „Trwa pobieranie nowej mapy...”.
@@ -282,7 +285,7 @@ Skrót liczony jest z zawartości, więc mapa poprawiona w edytorze pod tą sam�
 nikt nie zagra na starej wersji. Do gry (i pod kule botów) miś wchodzi dopiero, gdy ma już mapę.
 W schowku zostaje 100 ostatnio używanych map.
 Żeby nie wczytywać przy tym wszystkich map z folderów, gra pamięta skrót każdego pliku mapy (ścieżka, czas
-zmiany i rozmiar pliku → nazwa i skrót) w `%APPDATA%\MiskiLL\skroty_map.json` (Linux: `~/.config/miskill/`).
+zmiany i rozmiar pliku → nazwa i skrót) w `%APPDATA%\MiskiLL\skroty_map.json` (Linux: `~/.config/miski-ll/`).
 Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usunąć – gra zbuduje go od nowa.
 
 **Mapy dołączone do gry** (także przykłady w edytorze; na każdej leżą bronie i na każdej da się grać
@@ -322,6 +325,11 @@ aż wróci do bazy. Drogę liczą po grafie mapy, który serwer buduje raz przy 
 (flagi, bazy) są wspólne dla wszystkich botów – nawet 16 botów na mapie 64×64 zajmuje serwerowi ułamek
 milisekundy na tick.
 
+**Boty nie biegną gęsiego:** każdy skręca w innym miejscu, biegnie własnym torem i trochę inną szybkością, a do dalekiej
+flagi (i z flagą do domu) wybiera drogę, którą biegnie najmniej kolegów – najwyżej o 35% dłuższą od najkrótszej (z flagą
+o 20%). Bot, który znajdzie się tuż za kolegą, zbacza na bok i biegnie obok, jeśli jest tam miejsce. Ustawienia: stałe
+`LANE`, `RUN_SPEED`, `DETOUR`, `TAIL_RANGE` w `ai.py`.
+
 **Gdy nikt nie gra, gra stoi**. Bez żadnego człowieka na serwerze boty zatrzymują się tam, gdzie są,
 serwer nie liczy ticków i nie zużywa procesora – budzi się tylko na pakiety i raz na sekundę, żeby rozgłosić się
 w sieci. Pierwszy gracz, który wejdzie, od razu wznawia grę. Między pakietami serwer śpi w `select()` aż do
@@ -357,7 +365,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 Ustawienia zapisują się same przy każdej zmianie w menu (Esc), w pliku `ustawienia.json`:
 
 - Windows: `%APPDATA%\MiskiLL\ustawienia.json`
-- Linux: `~/.config/miskill/ustawienia.json`
+- Linux: `~/.config/miski-ll/ustawienia.json`
 
 Plik leży w folderze użytkownika, a nie w katalogu gry, więc ustawienia zostają po wgraniu
 nowszej wersji. Czułość 1,0 oznacza 0,03° obrotu na każdy piksel ruchu myszy (zakres 0,1–10).
@@ -439,8 +447,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 |---|---|---|---|---|---|---|
 | `1` | **Psikacz** | różnokolorowy | – (ma go każdy miś) | co 0,3 s | 7 HP | bez końca |
 | `2` | **Pompka** (strzelba) | zielona | `G` | 10 kulek śrutu naraz, przeładowanie 1 s | do 10 HP za kulkę | 6 |
-| `3` | **Szturmak** (karabin szturmowy) | pomarańczowy | `K` | seria do 9 kulek, 10 na sekundę | 7 HP za kulkę | 45 |
-| `4` | **Polewaczka** (uzi) | czerwona | `U` | seria do 17 kulek, 30 na sekundę | 5 HP za kulkę | 100 |
+| `3` | **Szturmak** (karabin szturmowy) | pomarańczowy | `K` | seria do 9 kulek, 10 na sekundę | 12 HP za kulkę | 45 |
+| `4` | **Polewaczka** (uzi) | czerwona | `U` | seria do 17 kulek, 30 na sekundę | 10 HP za kulkę | 100 |
 | `5` | **Bazia** (bazooka) | niebieska | `Z` | jedna wolna, wielka kula co 3 s | 400 HP wprost, odłamek 50 HP | 6 |
 | `6` | **Snajpa** (karabin snajperski) | szaro-brązowa | `N` | jeden strzał, przeładowanie 1,5 s; luneta | 100 HP | 6 |
 
@@ -556,6 +564,7 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 20). Gra i serwer mu
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
 - `sprawdz_biblioteki.py` – sprawdza wersje zainstalowanych bibliotek według `requirements*.txt` (nic nie instaluje).
 - `sprawdz_edytor.py` – porównuje sprawdzanie map w edytorze (JS, przez Node.js) i w grze.
+- `sprawdz_serwer.py` – wysyła do serwera zepsute i losowe pakiety i sprawdza, czy gra toczy się dalej (`python sprawdz_serwer.py`).
 - `sprawdz_wersje.py` – sprawdza, czy numer wersji jest ten sam w `common.py`, `wersja.txt`, `edytor_map.html` i `CHANGELOG.md`.
 - `LICENSE`, `Licencja.txt` – licencja MIT (oryginał i polska wersja z listą licencji bibliotek).
 - `Instrukcja.txt` – prosta instrukcja dla graczy (UTF-8 z BOM, CRLF – dla Notatnika).

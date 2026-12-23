@@ -1,7 +1,7 @@
 """Ustawienia gracza zapisywane na dysku (nazwa, czułość myszy, pełny ekran...).
 
 Plik: Windows  – %APPDATA%\\MiskiLL\\ustawienia.json
-      inne     – ~/.config/miskill/ustawienia.json
+      inne     – ~/.config/miski-ll/ustawienia.json
 Folder użytkownika, a nie folder gry, bo tam zapis działa zawsze (także gdy gra
 leży w "Program Files" albo na pendrivie) i każdy użytkownik ma swoje ustawienia.
 """
@@ -35,12 +35,33 @@ def parse_resolution(text):
     return (w, h) if 320 <= w <= 16384 and 240 <= h <= 16384 else None
 
 
+_moved = {}                  # (stary folder, nowy folder) -> którego używać; przenosimy najwyżej raz na uruchomienie
+
+
+def moved_dir(old, new):
+    """0.2.1.7: folder, który zmienił miejsce. Gdy jest tylko stary, przenosi go w całości; gdy nowy już jest, starego
+    nie rusza. Zwraca folder do użycia: nowy, a jeśli przeniesienie się nie udało (np. brak praw) – dalej stary."""
+    if (old, new) not in _moved:
+        use = new
+        if os.path.isdir(old) and not os.path.lexists(new):
+            try:
+                os.makedirs(os.path.dirname(new), exist_ok=True)
+                os.rename(old, new)
+            except OSError as exc:
+                # gra i serwer uruchomione w tej samej chwili: folder mógł właśnie przenieść drugi program
+                if not os.path.isdir(new):
+                    print(f"Nie udało się przenieść folderu {old} do {new}:", exc)
+                    use = old
+        _moved[old, new] = use
+    return _moved[old, new]
+
+
 def settings_dir():
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
         return os.path.join(base, "MiskiLL")
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(base, "miskill")
+    return moved_dir(os.path.join(base, "miskill"), os.path.join(base, "miski-ll"))   # pierwszy: nazwa do 0.2.1.6
 
 
 def settings_path():

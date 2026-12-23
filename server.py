@@ -40,6 +40,7 @@ import math
 import os
 import random
 import select
+import signal
 import socket
 import sys
 import time
@@ -61,7 +62,7 @@ from common import (
 import dziennik
 import mapa
 import settings
-from serwer_cfg import BY_NAME, FIRST_MAP, FRAG_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
+from serwer_cfg import BY_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
 from siec import beacon_message, broadcast_addresses, computer_name, local_ip, new_server_id
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
@@ -71,6 +72,8 @@ IDLE_MOVE = 0.05          # tyle kratek trzeba przejść (albo podskoczyć), że
 NET_ERROR_LOG_EVERY = 10.0   # 0.1.0.0: błąd gniazda wpisujemy do dziennika najwyżej co tyle sekund
 CRASH_LIMIT, CRASH_WINDOW = 20, 10.0   # 0.1.0.0: tyle wyjątków w pętli w tylu sekundach = runda od nowa
 MENU_IDLE_TIMEOUT = 120   # 0.0.6.40: gracz z otwartym menu Esc ("mn" w input) wylatuje dopiero po tylu sekundach
+MAPS_WAIT = 10.0          # 0.2.1.4: tyle s głosowanie czeka na wczytanie map w tle (zwykle są gotowe dawno wcześniej)
+BOT_PLANS = 2             # 0.2.1.4: tyle botów w jednym ticku może wylosować nowy cel wędrówki i policzyć drogę
 SHY_NAME = "Wstydliwy_"   # 0.0.6.40: pusta nazwa (albo sam „Bot-”) – „Wstydliwy_1”, „Wstydliwy_2”…
 IDLE_TURN = 0.02          # tyle radianów (ok. 1°) trzeba się obrócić, żeby liczyło się jako ruch
 FLAG_REACH_Z = 1.2         # flagę podnosi miś stojący na tym samym piętrze (nie przez strop)
@@ -305,10 +308,38 @@ DROPS_REPEAT = 3           # 0.0.6.33: tyle stanów po zmianie niesie listę "dr
 DROPS_REFRESH = TICK_RATE // 2   # ...a poza tym co tyle ticków (0,5 s)
 SHOT_REPEAT = 3            # 0.1.0.1: strzał idzie w tylu kolejnych stanach (było: przez 0,3 s, czyli 9 stanów)
 SLOW_REPEAT = 3            # 0.1.0.1: pełna lista misia przez tyle stanów po zmianie nicku, wyniku, broni, amunicji
+STATE_LIMIT = 1200         # 0.2.1.5: największy stan gry w bajtach – jeden kawałek sieci (ok. 1470) z zapasem na VPN i internet
+SHOT_MAX_DELAY = 0.3       # strzał odłożony z pełnego stanu dłużej niż tyle sekund przepada (to tylko obraz)
+WAIT_FIRST = 5             # rzecz odłożona przez tyle ticków idzie przed strzałami
 TEAM_PICK_TIME = 20.0      # 0.1.1.0: tyle sekund na wybór drużyny, potem wybiera serwer
 BALANCE_WAIT = 10.0        # 0.1.1.0: za nierówne drużyny – najpóźniej po tylu sekundach ktoś przechodzi do drugiej
 TEAMS_EVERY = TICK_RATE // 2   # co ile ticków gracz dostaje spis drużyn ("teams"), gdy wolno je wybierać
+# 0.2.1.1: ochrona przed zalewem pakietów (GameServer.step) – tick gry ma zawsze pierwszeństwo
+STEP_PACKETS = 256         # najwięcej pakietów odebranych w jednym obrocie pętli...
+STEP_TIME = 0.005          # ...i najwięcej sekund na to (tick jest co 33 ms)
+ADDR_PACKETS = 120         # tyle pakietów na sekundę przyjmujemy od jednego gracza (gra wysyła ok. 30)
+PACKED_LIMIT = 8 * 1024    # najwięcej bajtów po rozpakowaniu pakietu od gracza (gra swoich pakietów nie pakuje)
 INPUT_SEQ_RESET = 300      # 0.0.6.32: numer "q" mniejszy o więcej niż tyle (10 s pakietów) = gra liczy od nowa
+
+
+class Resend:
+    """Rzadko zmieniająca się część stanu gry (rzadkie pola misia, zdarzenia, broń na ziemi): idzie w kilku kolejnych
+    stanach po zmianie i co DROPS_REFRESH ticków; w pozostałych jej brak znaczy „bez zmian”.
+    0.2.1.5: gdy nie mieści się w stanie, czeka na następny (left mówi, ile kopii zostało do wysłania)."""
+
+    def __init__(self, repeat):
+        self.repeat, self.key, self.left, self.waited = repeat, None, 0, 0
+
+    def due(self, key, refresh):
+        if key != self.key:
+            self.key, self.left = key, self.repeat
+        elif refresh:
+            self.left = max(self.left, 1)
+        return self.left > 0
+
+    def sent(self, ok):
+        """Po złożeniu stanu: czy ta część się w nim zmieściła."""
+        self.left, self.waited = (self.left - 1, 0) if ok else (self.left, self.waited + 1)
 
 
 class Player:
@@ -348,7 +379,7 @@ class Player:
         self.choosing = False       # 0.1.1.0: gracz jeszcze wybiera drużynę – jego misia nie ma w grze
         self.choose_until, self.choose_limit = 0.0, 0.0   # kiedy serwer wybierze za niego (limit – z otwartym menu)
         self.join_note = ""         # dopisek do „wchodzi do gry” (inny nick niż chciał), gdy najpierw wybiera drużynę
-        self.slow_key, self.slow_changed = None, 0   # 0.1.0.1: rzadkie pola z ostatniego stanu i tick ich zmiany
+        self.slow = Resend(SLOW_REPEAT)   # 0.1.0.1: kiedy wysłać rzadkie pola (pełną listę misia)
 
     def to_fast_list(self):
         """0.1.0.1: miś bez rzadkich pól – lista w kolejności common.PLAYER_FAST."""
@@ -570,8 +601,11 @@ _vote_cache = {}   # ścieżka mapy -> ((czas zmiany, rozmiar), (skrót, mapa, t
 
 
 def map_modes(game_map):
-    """Tryby, w które da się grać na mapie: zaznaczone przez autora i bez błędów ([] – nie da się grać wcale)."""
-    return [m for m in game_map.modes if not mapa.problems(game_map, m)]
+    """Tryby, w które da się grać na mapie: zaznaczone przez autora i bez błędów ([] – nie da się grać wcale).
+    Sprawdzenie dużej mapy trwa, a mapa się nie zmienia, więc wynik zostaje przy niej (0.2.1.4)."""
+    if getattr(game_map, "playable_modes", None) is None:
+        game_map.playable_modes = [m for m in game_map.modes if not mapa.problems(game_map, m)]
+    return game_map.playable_modes
 
 
 def vote_candidates():
@@ -606,6 +640,31 @@ def vote_candidates():
     return out
 
 
+class Background:
+    """Praca w osobnym wątku (0.2.1.4), żeby gra nie stała: wczytanie map do głosowania, przygotowanie następnej mapy.
+    Pętla serwera nigdy na nią nie czeka – zagląda co tick, czy done; potem wynik jest w result (None = błąd)."""
+
+    def __init__(self, work, *args):
+        self.result, self.done = None, False
+        threading.Thread(target=self._run, args=(work, args), daemon=True).start()
+
+    def _run(self, work, args):
+        try:
+            self.result = work(*args)
+        except Exception:                            # noqa: BLE001 – ślad do dziennika, a serwer gra dalej
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
+        self.done = True
+
+
+def prepare_map(game_map):
+    """Wszystko, co trzeba policzyć przed grą na mapie: paczka dla graczy, graf dróg i miejsca, po których chodzą boty."""
+    package = MapPackage(game_map)
+    map_modes(game_map)
+    game_map.route_points()
+    game_map.roam_places()
+    return package
+
+
 class GameServer:
     def __init__(self, port, game_map, mode=MODE_CTF, capture_limit=CAPTURE_LIMIT, bot_slots=0, bot_level=DEFAULT_LEVEL,
                  log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None, frag_limit=FRAG_LIMIT,
@@ -626,6 +685,9 @@ class GameServer:
         self.banned_ips = banned_ips if banned_ips is not None else IpBanList()   # zablokowane adresy IP
         self.ban_logged = {}       # addr -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem/IP
         self.net_errors, self.net_error_logged = 0, -NET_ERROR_LOG_EVERY   # 0.1.0.0: błędy gniazda (do dziennika)
+        self.packet_errors, self.packet_error_logged = 0, -NET_ERROR_LOG_EVERY   # 0.2.1.0: pakiety, których obsługa rzuciła wyjątek
+        self.rates, self.rates_since = {}, 0.0   # 0.2.1.1: ile pakietów w tej sekundzie przyszło z każdego adresu
+        self.flood_logged = -NET_ERROR_LOG_EVERY
         self.crashes = []          # 0.1.0.0: chwile ostatnich wyjątków w pętli serwera
         self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
         self.bot_slots = max(0, bot_slots)
@@ -643,14 +705,14 @@ class GameServer:
         self.players = {}          # addr -> Player
         self.next_id = 1
         self.events = []           # [(czas, tekst)] – feed zdarzeń
-        self.events_key, self.events_changed = (), 0   # 0.1.0.1: ostatnia lista "ev" i tick jej zmiany
+        self.events_resend = Resend(DROPS_REPEAT)     # 0.1.0.1: kiedy wysłać listę "ev"
         self.shots = []            # [[ile stanów jeszcze, czas, lista]] – strzały do narysowania przez gry (0.1.0.1)
         self.shot_number = 0       # numer każdego strzału (pole "n") – gry nie rysują drugi raz tego samego
         self.shot_counter = 0      # numer strzału strzelby: z niego klienci liczą kierunki kulek śrutu
         self.items_back = [0.0] * len(game_map.items)   # kiedy przedmiot znowu leży (0 = leży teraz)
         self.rockets = []          # lecące kule bazi (Rocket)
         self.drops = []            # broń po zabitych misiach: Drop (leży DROP_LIFE s)
-        self.drops_key, self.drops_changed = (), 0     # 0.0.6.33: ostatnia lista "dr" (numery) i tick jej zmiany
+        self.drops_resend = Resend(DROPS_REPEAT)      # 0.0.6.33: kiedy wysłać listę "dr"
         self.drop_counter = 0
         self.rocket_counter = 0
         self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
@@ -659,10 +721,14 @@ class GameServer:
         self.round_over = False    # runda skończona: przerwa, głosowanie, za chwilę nowa runda
         self.round_text = ""       # kto wygrał rundę (napis dla graczy)
         self.round_ended = 0.0
-        self.phase = None          # po rundzie: "end" (sam napis), "mode", potem "map" (głosowania)
+        self.phase = None          # po rundzie: "end" (sam napis), "mode", "map" (głosowania), "load" (czeka na nową mapę)
         self.phase_until = 0.0
         self.vote = None           # trwające głosowanie (Vote)
         self.vote_seq = 0
+        self.maps = []             # 0.2.1.4: mapy do głosowania – ostatni wynik map_job
+        self.map_job = None        # wczytywanie map w tle (Background)
+        self.prepare_job = None    # (przygotowanie zwycięskiej mapy w tle, mapa, tryb)
+        self.bot_plans = 0         # ile botów może jeszcze w tym ticku policzyć drogę do nowego celu
         self.next_map = None       # (skrót, mapa, tryby) wybrane w głosowaniu na mapę
         self.tick = 0
         # 0.0.6.18: pozycje misiów z ostatnich ticków (kompensacja opóźnienia – patrz rewind_positions)
@@ -1093,7 +1159,20 @@ class GameServer:
         self.round_over, self.winner, self.round_text = True, team, text
         self.round_ended = now
         self.phase, self.phase_until = "end", now + VOTE_DELAY
+        self.load_maps()                             # mogły dojść nowe pliki; niezmienione są zapamiętane
         self.add_event(text)
+
+    def load_maps(self):
+        """Zaczyna wczytywać w tle mapy do głosowania (przy starcie serwera i po każdej rundzie)."""
+        if self.map_job is None:
+            self.map_job = Background(self.map_source)
+
+    def maps_ready(self):
+        """Odbiera wynik load_maps; False = jeszcze się wczytują."""
+        if self.map_job is not None and self.map_job.done:
+            self.maps = self.map_job.result or self.maps
+            self.map_job = None
+        return self.map_job is None
 
     def voters(self):
         """Kto głosuje: ludzie, którzy są w grze (boty nie głosują, pobierający mapę i wybierający drużynę też nie)."""
@@ -1106,9 +1185,21 @@ class GameServer:
             if now < self.phase_until:
                 return
             if voters:
-                self.start_mode_vote(now)
+                if self.maps_ready() or now >= self.phase_until + MAPS_WAIT:
+                    self.start_mode_vote(now)
             elif now >= self.round_ended + ROUND_END_PAUSE:
                 self.restart_round()                 # same boty: bez głosowania, ta sama mapa i tryb
+            return
+        if self.phase == "load":
+            job, game_map, mode = self.prepare_job
+            if job.done:
+                self.prepare_job = None
+                if job.result is None:               # nie powinno się zdarzyć – gramy dalej na tej samej mapie
+                    self.log(f"Nie udało się przygotować mapy {game_map.name} – mapa zostaje")
+                    mode = self.mode
+                else:
+                    self.switch_map(game_map, job.result)
+                self.start_next_round(mode)
             return
         vote = self.vote
         if vote is None or (now < vote.until and not vote.everyone_voted(voters)):
@@ -1141,7 +1232,7 @@ class GameServer:
         here = self.map_package.sha
         modes = map_modes(self.map)
         current = [(here, self.map, modes)] if modes else []
-        return current + [entry for entry in self.map_source() if entry[0] != here]
+        return current + [entry for entry in self.maps if entry[0] != here]
 
     def start_mode_vote(self, now):
         """Głosowanie na tryb: tylko tryby, w które da się grać na choć jednej mapie. Jeden taki tryb – bez głosowania."""
@@ -1183,8 +1274,13 @@ class GameServer:
     def finish_vote(self, mode):
         sha, game_map, _ = self.next_map
         self.vote = self.next_map = None
-        if sha != self.map_package.sha:
-            self.switch_map(game_map)
+        if sha != self.map_package.sha:              # przygotowanie dużej mapy trwa – robi to osobny wątek
+            self.phase, self.prepare_job = "load", (Background(prepare_map, game_map), game_map, mode)
+        else:
+            self.start_next_round(mode)
+
+    def start_next_round(self, mode):
+        """Nowa runda po głosowaniu, na mapie, która już jest gotowa."""
         if mode != self.mode:
             had_teams = self.teamplay
             self.mode = mode                         # napis o trybie był już po głosowaniu na tryb
@@ -1195,12 +1291,11 @@ class GameServer:
                     self.ask_team(p)                       # wybierają teraz (flagi <-> walka drużynowa: drużyny zostają)
         self.restart_round()
 
-    def switch_map(self, game_map):
+    def switch_map(self, game_map, package):
         """Nowa mapa w trakcie działania serwera (po głosowaniu). Ludzie pobierają ją tak jak przy wejściu
-        na serwer; do czasu, aż ją mają, ich misiów nie ma w grze."""
+        na serwer; do czasu, aż ją mają, ich misiów nie ma w grze. package – wynik prepare_map (policzony wcześniej w tle)."""
         self.map = game_map
-        self.map_package = MapPackage(game_map)
-        game_map.nav_graph()
+        self.map_package = package
         self.flags = {team: Flag(team, game_map.flag_bases.get(team, (0.5, 0.5, 0.0))) for team in (TEAM_BROWN, TEAM_POLAR)}
         self.items_back = [0.0] * len(game_map.items)
         self.rockets = []
@@ -1215,6 +1310,7 @@ class GameServer:
 
     def restart_round(self):
         self.winner = -1
+        self.prepare_job = None
         self.round_over, self.round_text, self.phase, self.vote = False, "", None, None
         self.team_score = [0, 0]
         for flag in self.flags.values():
@@ -1363,6 +1459,34 @@ class GameServer:
             self.log(f"Błąd sieci ({what}): {exc}{more} – serwer działa dalej")
             self.net_error_logged, self.net_errors = now, 0
 
+    def accept_packet(self, data, addr):
+        """Czy w ogóle czytać ten pakiet (0.2.1.1) – sprawdzane przed rozpakowaniem, więc nadmiar prawie nic nie kosztuje.
+        Każdy gracz ma własny limit ADDR_PACKETS na sekundę. Kto nie jest w grze, dzieli limit ze wszystkimi obcymi ze
+        swojego adresu IP (inaczej wystarczyłoby zmieniać port), więc zalew z domowej sieci nie zabiera limitu graczom,
+        którzy z niej grają. Pakietów spakowanych od obcych nie przyjmujemy: rozpakowanie kosztuje najwięcej."""
+        now = clock()
+        if not 0.0 <= now - self.rates_since < 1.0:
+            self.rates, self.rates_since = {}, now
+        player = addr in self.players
+        key = addr if player else addr[0]
+        count = self.rates[key] = self.rates.get(key, 0) + 1
+        if count > ADDR_PACKETS:
+            if now - self.flood_logged >= NET_ERROR_LOG_EVERY:
+                self.flood_logged = now
+                self.log(f"Za dużo pakietów od {addr[0]} – nadmiar pomijam, gra toczy się dalej")
+            return False
+        return player or data[:1] != b"x"
+
+    def packet_error(self, addr):
+        """Pakiet, którego obsługa rzuciła wyjątek (0.2.1.0): przepada tylko on – nie liczy się do CRASH_LIMIT, więc
+        zepsutymi pakietami nikt nie zacznie rundy od nowa. Ślad do dziennika najwyżej raz na NET_ERROR_LOG_EVERY s."""
+        self.packet_errors += 1
+        now = clock()
+        if now - self.packet_error_logged >= NET_ERROR_LOG_EVERY:
+            self.packet_error_logged = now
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
+            self.log(f"Zły pakiet od {addr[0]} pominięty (razem: {self.packet_errors}, szczegóły w serwer.log) – serwer działa dalej")
+
     def send_ban(self, addr):
         msg = encode({"t": "reject", "why": BAN_MESSAGE, "ban": 1})
         for _ in range(2):                        # UDP może zgubić pakiet
@@ -1453,7 +1577,7 @@ class GameServer:
             # (0.0.6.18–0.0.6.24 wysyłały "vt" – numer ostatniego stanu; od 0.0.6.31 serwer już go nie czyta)
             render_tick = float(msg["rt"]) if "rt" in msg else None
             number = int(msg["q"]) if "q" in msg else None   # 0.0.6.32: numer kolejny pakietu
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):   # OverflowError: Infinity albo ogromna liczba (0.2.1.0)
             return
         if number is not None:
             # Pakiet starszy niż ostatni przyjęty (sieć zamieniła kolejność) albo ten sam drugi raz – pomijamy,
@@ -1776,8 +1900,14 @@ class GameServer:
                                f"({count_word(shooter.score, 'frag', 'fragi', 'fragów')})")
 
     # --- pętla główna ---------------------------------------------------
+    def take_plan(self):
+        """Czy bot może w tym ticku policzyć drogę do nowego celu wędrówki (najwyżej BOT_PLANS botów na tick)."""
+        self.bot_plans -= 1
+        return self.bot_plans >= 0
+
     def update(self):
         now = clock()
+        self.bot_plans = BOT_PLANS
         for addr, p in list(self.players.items()):
             if addr not in self.players:
                 continue                    # usunięty przed chwilą przez sync_bots
@@ -1870,30 +2000,23 @@ class GameServer:
 
     def slow_due(self, p):
         """0.1.0.1: czy w tym stanie wysłać pełną listę misia (z polami PLAYER_SLOW: nick, wynik, bronie, amunicja).
-        Tak – przez SLOW_REPEAT ticków po ich zmianie i co DROPS_REFRESH ticków (każdy miś w innym ticku,
+        Tak – przez SLOW_REPEAT stanów po ich zmianie i co DROPS_REFRESH ticków (każdy miś w innym ticku,
         żeby stany miały równą wielkość). Gry pamiętają rzadkie pola z ostatniej pełnej listy."""
         key = (p.name, p.score, p.deaths, p.captures, p.is_bot, tuple(sorted(p.owned)),
                tuple(p.ammo.get(w, 0) for w in sorted(p.owned)))
-        if key != p.slow_key:
-            p.slow_key, p.slow_changed = key, self.tick
-        return self.tick - p.slow_changed < SLOW_REPEAT or (self.tick + p.id) % DROPS_REFRESH == 0
+        return p.slow.due(key, (self.tick + p.id) % DROPS_REFRESH == 0)
 
     def events_due(self):
         """0.1.0.1: zdarzenia ("ev") jak broń na ziemi – po zmianie przez kilka stanów i co 0,5 s; brak "ev" = bez zmian."""
-        key = tuple(self.events)
-        if key != self.events_key:
-            self.events_key, self.events_changed = key, self.tick
-        return self.tick - self.events_changed < DROPS_REPEAT or self.tick % DROPS_REFRESH == 0
+        return self.events_resend.due(tuple(self.events), self.tick % DROPS_REFRESH == 0)
 
     def drops_due(self):
         """Czy w tym stanie wysłać listę broni po zabitych misiach ("dr", 0.0.6.33). Leżąca broń się nie rusza,
-        więc lista idzie tylko przez DROPS_REPEAT ticków po zmianie (kilka kopii na wypadek zgubionego pakietu)
+        więc lista idzie tylko przez DROPS_REPEAT stanów po zmianie (kilka kopii na wypadek zgubionego pakietu)
         i dla pewności co DROPS_REFRESH ticków (nowy gracz, zgubione wszystkie kopie). Pusta lista też jest
         wysyłana – brak "dr" znaczy „bez zmian”."""
-        key = tuple(d.id for d in self.drops)        # numery broni są niepowtarzalne, więc zmiana listy = inne numery
-        if key != self.drops_key:
-            self.drops_key, self.drops_changed = key, self.tick
-        return self.tick - self.drops_changed < DROPS_REPEAT or self.tick % DROPS_REFRESH == 0
+        # numery broni są niepowtarzalne, więc zmiana listy = inne numery
+        return self.drops_resend.due(tuple(d.id for d in self.drops), self.tick % DROPS_REFRESH == 0)
 
     def items_state(self, now):
         """Które przedmioty leżą teraz na mapie: lista 0/1 w kolejności GameMap.items."""
@@ -1916,21 +2039,11 @@ class GameServer:
         return max(self.idle_timeout, MENU_IDLE_TIMEOUT) if p.in_menu else self.idle_timeout
 
     def state_message(self):
-        msg = {
-            "t": "state", "tick": self.tick, "m": self.mode, "ms": self.map_package.sha[:12],
-            "p": [p.to_list() if self.slow_due(p) else p.to_fast_list() for p in self.players.values() if not p.away],
-            "sh": [s[2] for s in self.shots],
-            "rw": self.round_text,
-        }
-        for s in self.shots:                         # 0.1.0.1: każdy strzał idzie w SHOT_REPEAT kolejnych stanach
-            s[0] -= 1
-        self.shots = [s for s in self.shots if s[0] > 0]
-        if self.events_due():
-            msg["ev"] = [e for _, e in self.events]
+        """Stan gry dla wszystkich graczy. 0.2.1.5: gdy jest większy niż STATE_LIMIT, część rzeczy czeka na następny."""
+        msg = {"t": "state", "tick": self.tick, "m": self.mode, "ms": self.map_package.sha[:12],
+               "p": [], "sh": [], "rw": self.round_text}
         if self.map.items:
             msg["it"] = self.items_state(clock())
-        if self.drops_due():
-            msg["dr"] = [[d.id, round(d.x, 2), round(d.y, 2), round(d.z, 2), d.weapon] for d in self.drops]
         if not self.teamplay:
             msg["flim"] = self.frag_limit
         if self.vote is not None:
@@ -1940,7 +2053,89 @@ class GameServer:
                         "win": self.winner})
         if self.ctf:
             msg["fl"] = [f.to_dict() for f in self.flags.values()]
-        return encode_packed(msg)
+        players = [p for p in self.players.values() if not p.away]
+        slow = [p for p in players if self.slow_due(p)]
+        extra = {}                                   # części, których brak znaczy „bez zmian”
+        if self.events_due():
+            extra["ev"] = [e for _, e in self.events]
+        if self.drops_due():
+            extra["dr"] = [[d.id, round(d.x, 2), round(d.y, 2), round(d.z, 2), d.weapon] for d in self.drops]
+
+        def pack(full, shots, parts):
+            """Stan z pełnymi listami misiów full, strzałami shots i częściami parts."""
+            return encode_packed({**msg, "p": [p.to_list() if p in full else p.to_fast_list() for p in players],
+                                  "sh": [s[2] for s in shots], **parts})
+
+        shots, parts = self.shots, extra
+        data = pack(slow, shots, parts)
+        if len(data) > STATE_LIMIT:
+            slow_sent, shots, parts, data = self.fit_state(pack, slow, extra)
+        else:
+            slow_sent = slow
+        for p in slow:
+            p.slow.sent(p in slow_sent)
+        for name, resend in (("ev", self.events_resend), ("dr", self.drops_resend)):
+            if name in extra:
+                resend.sent(name in parts)
+        for s in shots:                              # 0.1.0.1: każdy strzał idzie w SHOT_REPEAT stanach
+            s[0] -= 1
+        self.shots = [s for s in self.shots if s[0] > 0]
+        return data
+
+    def fit_state(self, pack, slow, extra):
+        """0.2.1.5: wybiera, co zmieści się w STATE_LIMIT: pozycje misiów są zawsze, potem kolejno nowe strzały, pełne listy
+        misiów, zdarzenia, broń na ziemi i powtórki strzałów. To, co czeka już WAIT_FIRST ticków, idzie przed strzałami.
+        Zwraca (misie z pełną listą, strzały, części, gotowy stan)."""
+        now = clock()
+        self.shots = [s for s in self.shots if now - s[1] <= SHOT_MAX_DELAY]
+        fresh = [s for s in self.shots if s[0] == SHOT_REPEAT]
+        repeated = sorted((s for s in self.shots if s[0] < SHOT_REPEAT), key=lambda s: -s[0])
+        resend = {"ev": self.events_resend, "dr": self.drops_resend}
+        slow = sorted(slow, key=lambda p: -p.slow.waited)
+        late = [p for p in slow if p.slow.waited >= WAIT_FIRST]
+        names = sorted(extra, key=lambda k: -resend[k].waited)
+        late_names = [k for k in names if resend[k].waited >= WAIT_FIRST]
+        full, shots, parts = [], [], {}
+        best = pack(full, shots, parts)
+
+        def most(count, build):
+            """Największe n (0..count), dla którego stan build(n) się mieści. Zwykle mieści się wszystko, więc od tego zaczyna."""
+            nonlocal best
+            low, high, n = 0, count, count
+            while low < high:
+                data = build(n)
+                if len(data) <= STATE_LIMIT:
+                    low, best = n, data
+                else:
+                    high = n - 1
+                n = (low + high + 1) // 2
+            return low
+
+        def add_full(candidates):
+            full.extend(candidates[:most(len(candidates), lambda n: pack(full + candidates[:n], shots, parts))])
+
+        def add_shots(candidates):
+            shots.extend(candidates[:most(len(candidates), lambda n: pack(full, shots + candidates[:n], parts))])
+
+        def add_part(name):
+            rows = extra[name]
+            if name in late_names and rows:          # czeka długo: jeśli nie mieści się cała, to tyle najnowszych, ile wejdzie
+                n = most(len(rows), lambda n: pack(full, shots, {**parts, name: rows[-n:]}))
+                if n:
+                    parts[name] = rows[-n:]
+            elif most(1, lambda _: pack(full, shots, {**parts, name: rows})):
+                parts[name] = rows
+
+        for name in late_names:
+            add_part(name)
+        add_full(late)
+        add_shots(fresh)
+        add_full([p for p in slow if p not in late])
+        for name in names:
+            if name not in late_names:
+                add_part(name)
+        add_shots(repeated)
+        return full, shots, parts, best
 
     def broadcast_state(self):
         state = self.state_message()
@@ -1979,14 +2174,20 @@ class GameServer:
         if ip:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
                      f"uruchom ją z opcją --host {ip})")
-        self.map.nav_graph()          # graf drogi botów liczymy od razu, a nie w pierwszym ticku gry
+        prepare_map(self.map)         # drogi botów i sprawdzenie mapy liczymy od razu, a nie w pierwszym ticku gry
+        self.load_maps()              # mapy do głosowania wczytują się w tle
         self.sync_bots()
         self.next_tick = clock()
         self.next_beacon = 0.0
 
     def step(self):
         """Jeden obrót pętli serwera: odbiór wiadomości, a gdy przyszła pora – tick gry i beacon."""
-        while True:
+        # 0.2.1.1: najwyżej STEP_PACKETS pakietów albo STEP_TIME s, potem zawsze pora na tick – reszta czeka
+        # w gnieździe na następny obrót pętli. Przedtem zalew pakietów zatrzymywał grę.
+        started = time.perf_counter()
+        for _ in range(STEP_PACKETS):
+            if time.perf_counter() - started > STEP_TIME:
+                break
             try:
                 data, addr = self.sock.recvfrom(4096)
             except BlockingIOError:
@@ -1998,9 +2199,14 @@ class GameServer:
                 # WSAEMSGSIZE (10040, obcy pakiet większy niż bufor). Pakiet przepada, serwer działa dalej.
                 self.net_error("odbiór", exc)
                 break
-            msg = decode(data)
+            if not self.accept_packet(data, addr):
+                continue
+            msg = decode(data, PACKED_LIMIT)
             if msg:
-                self.handle(msg, addr)
+                try:
+                    self.handle(msg, addr)
+                except Exception:                   # noqa: BLE001 – 0.2.1.0: przepada tylko ten jeden pakiet
+                    self.packet_error(addr)
         now = clock()
         self.update_pause(now)
         if not self.paused and now >= self.next_tick:
@@ -2054,11 +2260,11 @@ class GameServer:
         if 0 < left <= TIMER_SLACK:
             time.sleep(left)                  # ostatnie milisekundy do ticku – dokładnie
 
-    def run(self, stop=None, lock=None):
+    def run(self, stop=None, lock=None, console=None):
         """Pętla serwera. stop – threading.Event kończący pętlę; lock – blokada, którą okno
         serwera bierze na chwilę, gdy czyta listę graczy albo blokuje nick. Czekanie na pakiet
         odbywa się bez blokady, żeby okno nie czekało na serwer."""
-        self.start(console=stop is None)
+        self.start(console=stop is None if console is None else console)
         while stop is None or not stop.is_set():
             try:
                 if lock is None:
@@ -2291,6 +2497,11 @@ def open_shortcut_target(editor, folder):
     return 0
 
 
+def has_screen():
+    """Czy jest gdzie otworzyć okno serwera. Tylko na Linuksie da się to sprawdzić z góry (i tylko tam bywa inaczej)."""
+    return not sys.platform.startswith("linux") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Serwer Miśki LL")
     ap.add_argument("--cfg", default=None, metavar="PLIK",
@@ -2329,15 +2540,21 @@ def main():
     args.config = ServerConfig(args.cfg)
     cfg, in_file, warnings = initial_config(args)
     args.port = cfg["port"]                        # port jest jeden na całe uruchomienie (blokada drugiej kopii)
-    if not args.konsola:
+    have_lock = False                              # czy okno sprawdziło już, że to jedyny serwer na tym porcie
+    if not args.konsola and not has_screen():      # 0.2.1.3: serwer w szafie, VPS, SSH
+        print("Ten komputer nie ma ekranu, więc uruchamiam serwer w konsoli (jak z opcją --konsola).")
+    elif not args.konsola:
         try:
             import serwer_okno
         except ImportError as exc:                 # brak tkintera/customtkintera – zostaje konsola
             print(f"Okno serwera niedostępne ({exc}); uruchamiam serwer w konsoli.")
         else:
-            serwer_okno.run(args, cfg, in_file, warnings)
-            return
-    if not acquire_single_instance(args.port):
+            error = serwer_okno.run(args, cfg, in_file, warnings)
+            if error is None:
+                return
+            have_lock = True                       # blokadę portu trzyma już ten program (moduł okna)
+            print(f"Nie udało się otworzyć okna serwera ({error}), więc uruchamiam serwer w konsoli.")
+    if not have_lock and not acquire_single_instance(args.port):
         print(already_running_text(args.port).replace("\n\n", "\n"))
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
@@ -2351,16 +2568,63 @@ def main():
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
+    # 0.2.1.2: każde zatrzymanie (Ctrl+C, SIGTERM, zamknięcie okna konsoli) kończy pętlę serwera zwyczajnie,
+    # a gracze dostają „restart” – ich gry od razu wiedzą, co się stało, i łączą się same, gdy serwer wróci
+    stop, closed = threading.Event(), threading.Event()
+    game = None
     try:
         game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                           idle_timeout=cfg["bezczynnosc"], frag_limit=cfg["fragi"], bot_prefix=cfg["przedrostek"],
                           team_choice=cfg["druzyny"] == TEAMS_CHOICE, team_frag_limit=cfg["fragi_druzyn"])
         lock = threading.Lock()
+        catch_stop_signals(stop, closed)
         if interactive():
             threading.Thread(target=console_commands, args=(game, lock), daemon=True).start()
-        game.run(lock=lock)
+        game.run(stop, lock, console=True)
     except KeyboardInterrupt:
-        print("\nSerwer zatrzymany.")
+        pass                                       # Ctrl+C jeszcze przed startem pętli
+    finally:
+        if game is not None:
+            game.close()
+            print("\nSerwer zatrzymany, gracze zawiadomieni.", flush=True)
+        closed.set()
+    if interactive():
+        # wątek komend dalej czeka na klawiaturę; zwykłe zakończenie Pythona (np. 3.11) potrafi się wtedy wysypać
+        # („could not acquire lock for stdin”), a wszystko jest już zamknięte i zapisane
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
+
+
+_console_handler = None    # trzymane do końca programu: Windows woła tę funkcję przy zamykaniu konsoli
+
+
+def catch_stop_signals(stop, closed):
+    """Serwer w konsoli (0.2.1.2): sygnał zatrzymania ustawia stop, a pętla serwera kończy się sama (do MAX_WAIT s).
+
+    Ctrl+C (SIGINT), zatrzymanie usługi na Linuksie (SIGTERM), zamknięty terminal albo SSH (SIGHUP), Ctrl+Break
+    (SIGBREAK, Windows). Zamknięcie okna konsoli, wylogowanie i wyłączenie Windows nie są sygnałami Pythona – patrz
+    console_closing."""
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda _number, _frame: stop.set())
+    if sys.platform == "win32":
+        global _console_handler
+        import ctypes
+        from ctypes import wintypes
+        _console_handler = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)(
+            lambda event: console_closing(event, stop, closed))
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(_console_handler, True)
+
+
+def console_closing(event, stop, closed):
+    """Windows woła to w osobnym wątku i kończy program zaraz po powrocie z tej funkcji (daje na nią ok. 5 s),
+    więc czekamy tu, aż serwer zawiadomi graczy. Ctrl+C i Ctrl+Break (0 i 1) zostawiamy sygnałom Pythona."""
+    if event not in (2, 5, 6):                     # CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
+        return False
+    stop.set()
+    closed.wait(4)
+    return True
 
 
 CONSOLE_HELP = ("Komendy: lista – gracze;  zablokuj <nr albo nick>;  odblokuj <nick>;  "

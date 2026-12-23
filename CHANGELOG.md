@@ -10,6 +10,171 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.2.1.7] - 2026-12-23
+
+### Zmieniono
+- **Linux: folder Dokumenty jest brany z ustawień systemu**, więc po polsku mapy gracza są w `~/Dokumenty/MiskiLL/mapy`,
+  a nie w `~/Documents`.
+- **Linux: ustawienia są w `~/.config/miski-ll`.** Stary folder ustawień i folder z mapami przenoszą się same przy pierwszym
+  uruchomieniu gry albo serwera.
+
+### Techniczne
+- `mapa.documents_dir` czyta zmienną `XDG_DOCUMENTS_DIR`, potem plik `user-dirs.dirs`; bez nich zostaje `~/Documents`.
+- `settings.moved_dir` przenosi folder tylko wtedy, gdy nowego jeszcze nie ma. Gdy są oba, starego nie rusza. Gdy przeniesienie
+  się nie uda, program dalej używa starego.
+- Jeśli serwer jest uruchamiany z `--cfg` i ścieżką do starego folderu, trzeba ją poprawić.
+- `server.py`: usunięte dwa nieużywane importy.
+- `sprawdz_serwer.py` sprawdza na Linuksie sześć przypadków folderów.
+- Na Windows nic się nie zmienia. Protokół (21) i format mapy (4) bez zmian – gra i serwer współpracują z wersjami od 0.1.3.2.
+
+## [0.2.1.6] - 2026-12-23
+
+### Zmieniono
+- **Mapy z dużą liczbą broni mniej obciążają komputer gracza.** Gra pokazuje i obraca tylko broń do 25 kratek od gracza,
+  a w lunecie snajpy do 75 kratek.
+
+### Naprawiono
+- Kółko pod bronią leżącą na betonie nie jest już poszarpane.
+
+### Techniczne
+- `Game.update_pickups` co 0,2 s wybiera broń w zasięgu (`PICKUP_RANGE`), a potem obraca tylko ją, wprost przez Pandę.
+- Pomiar na mapie „Dwie wieże” (86 broni, bez karty graficznej): rysowanych broni 43–49 zamiast 84–86, obliczenia dla broni
+  0,2 ms zamiast 1,0–1,2 ms na klatkę, cała klatka krótsza o 14–30%. Na „Leśnej polanie” (12 broni) bez zauważalnej różnicy.
+- Zmiana jest tylko w grze. Protokół (21) i format mapy (4) bez zmian – gra 0.2.1.6 współpracuje z serwerem od 0.1.3.2.
+
+## [0.2.1.5] - 2026-12-23
+
+### Naprawiono
+- **Stan gry zawsze mieści się w jednym kawałku sieci** przy 16 misiach: najwyżej 1200 bajtów. Wcześniej w dużym tłoku miał
+  do 1,7 KB i był dzielony, a dzielony pakiet łatwiej ginie, zwłaszcza przez Wi-Fi i internet.
+
+### Techniczne
+- Pomiar: w największych stanach najwięcej miejsca (ok. 40%) zajmuje lista broni leżącej po zabitych misiach, a strzały tylko ok. 10%.
+- Gdy stan przekracza `STATE_LIMIT` (1200 bajtów), `GameServer.fit_state` wybiera, co wysłać od razu. Pozycje misiów, flagi i wynik drużyn
+  są zawsze. Nicki, wyniki misiów, amunicja, zdarzenia, broń na ziemi i powtórki strzałów mogą poczekać na następny stan.
+- `Resend` pamięta, ile kopii rzadko zmieniającej się części zostało do wysłania, więc odłożona część nie przepada.
+- Gdy broni na ziemi jest tak dużo, że sama lista się nie mieści, gra dostaje najnowsze sztuki.
+- Stany, które mieszczą się w granicy, są takie same jak w 0.2.1.4.
+- `sprawdz_serwer.py` sprawdza wielkość stanu w dużym tłoku.
+- Zmiana jest w serwerze. Protokół (21) i format mapy (4) bez zmian – gra od 0.1.3.2 współpracuje z serwerem 0.2.1.5.
+
+## [0.2.1.4] - 2026-12-22
+
+### Dodano
+- Skrót **„Zgłoś problem z grą”** w menu Start (grupa Miśki LL). Otwiera stronę zgłoszeń gry na GitHubie.
+
+### Naprawiono
+- **Głosowanie i zmiana mapy nie zatrzymują już serwera.** Wcześniej przy pierwszym głosowaniu i przy zmianie na dużą mapę
+  gra stawała na 0,1–0,3 sekundy. Teraz przerwa między krokami gry jest prawie taka jak zwykle.
+
+### Techniczne
+- Mapy do głosowania wczytują się w osobnym wątku zaraz po starcie serwera i jeszcze raz po każdej rundzie (`Background`,
+  `GameServer.load_maps`). Gdy nie są gotowe, głosowanie czeka na nie najwyżej 10 sekund.
+- Zwycięska mapa jest przygotowywana w osobnym wątku (`prepare_map`), a serwer przełącza się na nią, gdy jest gotowa.
+  Gdy przygotowanie się nie uda, gra toczy się dalej na starej mapie.
+- Lista podłóg dla botów jest liczona raz na mapę (`GameMap.roam_places`), a nie osobno przez każdego bota.
+- W jednym ticku najwyżej 2 boty liczą drogę do nowego celu wędrówki (`BOT_PLANS`).
+- `sprawdz_serwer.py` sprawdza głosowanie i zmianę mapy, także z błędem w tle; trwa teraz ok. 30 sekund.
+- Zmiana jest w serwerze i w instalatorze. Protokół (21) i format mapy (4) bez zmian – gra od 0.1.3.2 współpracuje
+  z serwerem 0.2.1.4.
+
+## [0.2.1.3] - 2026-12-22
+
+### Naprawiono
+- **Serwer na komputerze bez ekranu** (np. Linux przez SSH albo VPS) sam przechodzi do konsoli i pisze dlaczego.
+  Wcześniej, gdy był zainstalowany `customtkinter`, kończył się błędem. Opcja `--konsola` nie jest już tam potrzebna.
+
+### Techniczne
+- `server.has_screen` sprawdza na Linuksie `DISPLAY` i `WAYLAND_DISPLAY`. Gdy ekran jest podany, ale okna nie da się otworzyć
+  (`TclError`), `serwer_okno.run` zwraca opis błędu, a serwer rusza w konsoli.
+- `sprawdz_serwer.py` sprawdza na Linuksie oba przypadki (drugi tylko, gdy jest zainstalowany `customtkinter`).
+- Zmiana jest w serwerze. Protokół (21) i format mapy (4) bez zmian – gra od 0.1.3.2 współpracuje z serwerem 0.2.1.3.
+
+## [0.2.1.2] - 2026-12-22
+
+### Naprawiono
+- **Zamknięcie serwera w konsoli zawiadamia graczy.** Po Ctrl+C, zamknięciu okna konsoli albo zatrzymaniu przez system
+  gry od razu dowiadują się o tym i łączą się same, gdy serwer wróci. Wcześniej gracze dopiero po chwili widzieli
+  „Brak odpowiedzi serwera”.
+- Serwer w konsoli zatrzymany przez Ctrl+C nie kończy się już błędem Pythona (zdarzało się np. w Pythonie 3.11).
+
+### Techniczne
+- `server.catch_stop_signals`: SIGINT, SIGTERM, SIGHUP i SIGBREAK kończą pętlę serwera, a `main()` zawsze woła `game.close()`.
+  Zamknięcie okna konsoli, wylogowanie i wyłączenie Windows obsługuje `console_closing` (`SetConsoleCtrlHandler`).
+- Serwer zatrzymany przez system (SIGTERM) kończy się kodem 0.
+- `sprawdz_serwer.py` uruchamia prawdziwy serwer w konsoli i zatrzymuje go na każdy z tych sposobów; trwa teraz ok. 25 sekund.
+- Zmiana jest w serwerze (tryb `--konsola`). Protokół (21) i format mapy (4) bez zmian – gra od 0.1.3.2 współpracuje
+  z serwerem 0.2.1.2.
+
+## [0.2.1.1] - 2026-12-22
+
+### Naprawiono
+- **Zalew pakietów nie zatrzymuje już gry.** Program, który bez przerwy wysyłał pakiety do serwera, zatrzymywał grę
+  wszystkim. Teraz serwer dalej liczy 30 ticków na sekundę, a nadmiar pomija i wpisuje do dziennika, skąd przychodzi.
+
+### Techniczne
+- `GameServer.step`: najwyżej 256 pakietów albo 5 ms na jeden obrót pętli, potem zawsze pora na tick (`STEP_PACKETS`, `STEP_TIME`).
+- `GameServer.accept_packet`: najwyżej 120 pakietów na sekundę od gracza (gra wysyła ok. 30), a osobno 120 od wszystkich obcych
+  z jednego adresu IP. Nadmiar jest odrzucany przed rozpakowaniem.
+- Pakiety spakowane (zlib) serwer przyjmuje tylko od graczy, którzy są w grze, i rozpakowuje najwyżej 8 KB (było 256 KB od każdego).
+- `sprawdz_serwer.py` sprawdza też limity i trzy rodzaje zalewu; trwa teraz ok. 20 sekund.
+- Zmiana jest w serwerze – potrzebny jest serwer 0.2.1.1. Protokół (21) i format mapy (4) bez zmian – gra
+  od 0.1.3.2 współpracuje z serwerem 0.2.1.1.
+
+## [0.2.1.0] - 2026-12-22
+
+### Naprawiono
+- **Zepsute pakiety nie zerują już rundy.** Seria celowo zepsutych pakietów, nawet od kogoś spoza gry, wywoływała błędy
+  w serwerze, a po 20 błędach w 10 sekund runda zaczynała się od nowa. Teraz przepada tylko zepsuty pakiet,
+  a wynik i gra toczą się dalej.
+- **Zepsute ogłoszenie serwera w sieci nie zamyka już gry**, gdy gra szuka serwerów.
+- Napis po podniesieniu polewaczki i `Instrukcja.txt` podają właściwą długość serii: 17 kulek (było napisane 20).
+  Sama broń się nie zmienia.
+
+### Dodano
+- **`sprawdz_serwer.py`** (narzędzie autora): wysyła do serwera znane złe pakiety i 20 000 losowych, a potem sprawdza, czy
+  wynik rundy został i gra toczy się dalej. Trwa kilka sekund: `python sprawdz_serwer.py`.
+
+### Techniczne
+- `common.decode` łapie `RecursionError`, `server.apply_input` łapie `OverflowError`, a `GameServer.step` obsługuje każdy pakiet
+  w osobnym `try` (`packet_error`): taki błąd nie liczy się do `CRASH_LIMIT`, a do dziennika trafia najwyżej raz na 10 s.
+- Protokół (21) i format mapy (4) bez zmian – gra i serwer od 0.1.3.2 współpracują z 0.2.1.0. Poprawka rundy jest w serwerze,
+  poprawka szukania serwerów w grze, więc najlepiej zaktualizować oba programy.
+
+## [0.1.3.9] - 2026-12-22
+
+### Zmieniono
+- **Boty nie biegną już gęsiego.** Najbardziej było to widać w trybie flag: cała drużyna biegła tą samą drogą,
+  miś za misiem. Teraz każdy bot skręca w innym miejscu, biegnie własnym torem i trochę inną szybkością,
+  a do dalekiej flagi (i z flagą do domu) wybiera drogę, którą biegnie najmniej kolegów – czasem okrężną.
+- Bot, który mimo to znajdzie się tuż za kolegą, zbacza na bok i biegnie obok niego. W wąskich przejściach
+  i na schodach, gdzie nie ma miejsca, misie dalej mogą biec jeden za drugim.
+
+### Techniczne
+- `GameMap.route_points` (14 miejsc na mapie z gotowymi mapami odległości, liczone raz przy starcie i zmianie mapy),
+  `find_path(..., taste=)`, a w `ai.py`: `choose_route`, `sidestep`, `new_habits`. Obciążenie serwera bez zmian.
+- Zmiana jest w serwerze – potrzebny jest serwer 0.1.3.9. Protokół (21) i format mapy (4) bez zmian – gra
+  od 0.1.3.2 współpracuje z serwerem 0.1.3.9.
+
+## [0.1.3.8] - 2026-12-22
+
+### Zmieniono
+- **Szturmak (3): 12 HP za kulkę** (było 7). Miś odpada po 9 trafieniach (było 15), czyli po całej celnej serii.
+- **Polewaczka (4): 10 HP za kulkę** (było 5). Miś odpada po 10 trafieniach (było 20).
+
+### Techniczne
+- Obrażenia liczy serwer – potrzebny jest serwer 0.1.3.8. Protokół (21) i format mapy (4) bez zmian – gra
+  od 0.1.3.2 współpracuje z serwerem 0.1.3.8.
+
+## [0.1.3.7] - 2026-12-22
+
+### Zmieniono
+- **Mapy „Biegajnik” i „Miodowe pola” poprawione przez autora gry:** dużo więcej miejsc, w których odradzają się misie.
+  Na „Biegajniku” każda drużyna ma ich teraz 15 (było 1), a na „Miodowych polach” 6 (było 3).
+
+### Techniczne
+- Protokół (21) i format mapy (4) bez zmian – gra i serwer od 0.1.3.2 współpracują z 0.1.3.7.
+
 ## [0.1.3.6] - 2026-12-22
 
 ### Dodano

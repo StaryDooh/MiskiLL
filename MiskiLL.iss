@@ -36,6 +36,7 @@
 #define SourceDir    "dist\MiskiLL"
 #define FirewallRule "Miski LL"
 #define AppURL       "https://github.com/StaryDooh/MiskiLL"
+#define IssuesURL    "https://github.com/StaryDooh/MiskiLL/issues"
 #define UpdatesURL   "https://github.com/StaryDooh/MiskiLL/releases/latest"
 
 [Setup]
@@ -105,6 +106,8 @@ Name: "{group}\Edytor map"; Filename: "{app}\{#ServerExe}"; Parameters: "--edyto
 Name: "{group}\Instrukcja"; Filename: "{app}\Instrukcja.txt"; Comment: "Jak włączyć serwer, dodać boty i zagrać"
 ; skrót internetowy (.url) do najnowszego wydania gry na GitHubie
 Name: "{group}\Aktualizacja"; Filename: "{#UpdatesURL}"
+; skrót internetowy do zgłoszeń na GitHubie (od 0.2.1.4)
+Name: "{group}\Zgłoś problem z grą"; Filename: "{#IssuesURL}"
 Name: "{group}\Moje mapy"; Filename: "{app}\{#ServerExe}"; Parameters: "--otworz-mapy"; WorkingDir: "{app}"; IconFilename: "{sys}\shell32.dll"; IconIndex: 3; Comment: "Folder Dokumenty\MiskiLL\mapy – tu zapisuj mapy z edytora"
 Name: "{group}\Odinstaluj {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon

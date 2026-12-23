@@ -25,6 +25,9 @@ KROK 0. INSTALACJA (raz, na każdym komputerze)
 - Skąd wziąć nowszą wersję? Menu Start -> Miśki LL -> "Aktualizacja".
   Otworzy się strona z najnowszym wydaniem gry - pobierz plik
   MiskiLL-Instalator-....exe i uruchom go.
+- Coś w grze nie działa? Menu Start -> Miśki LL -> "Zgłoś problem z grą".
+  Otworzy się strona, na której można opisać problem. Poproś o pomoc
+  kogoś dorosłego.
 
 
 ---------------------------------------------------------------------
@@ -178,7 +181,7 @@ SZTURMAK
   i kliknij jeszcze raz.
 - W czasie serii szturmak podbija celownik w górę i w prawo -
   prowadź myszkę w dół i w lewo, żeby trafiać.
-- Jedna kulka boli mało, ale cała seria szybko zabiera HP.
+- 9 trafień (cała seria w cel) = cały miś.
 - Gdy miś padnie, szturmak traci. Po 30 sekundach na kratce
   leży nowy.
 
@@ -188,11 +191,11 @@ POLEWACZKA
 ---------------------------------------------------------------------
 - CZERWONA POLEWACZKA leży na podłodze nad złotym kółkiem.
 - Klawisz 4 = polewaczka. Trzymaj lewy przycisk myszy, a polewaczka
-  bardzo szybko pryska CZERWONYMI kulkami - najwyżej 20
+  bardzo szybko pryska CZERWONYMI kulkami - najwyżej 17
   w jednej serii. Potem puść przycisk i kliknij jeszcze raz.
 - W czasie serii polewaczka podbija celownik łukiem: najpierw
   w górę, potem w lewo - prowadź myszkę w dół i w prawo.
-- Jedna kulka boli bardzo mało, ale cała seria w cel = cały miś.
+- 10 trafień = cały miś.
 
 
 ---------------------------------------------------------------------
@@ -237,7 +240,7 @@ NABOJE
 - Inne bronie mają naboje (liczba w nawiasie na dole ekranu):
     pompka ...... 6 strzałów
     szturmak .... 5 magazynków (45 kulek)
-    polewaczka .. 5 magazynków (100 kulek)
+    polewaczka .. 100 kulek (prawie 6 serii)
     bazia ....... 6 kul
     snajpa ...... 6 kul
 - Gdy naboje się skończą, broń znika i znowu masz psikacz.

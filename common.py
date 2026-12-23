@@ -37,7 +37,7 @@ CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
 PROTOCOL_VERSION = 21         # 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.1.3.6"
+GAME_VERSION = "0.2.1.7"
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -53,13 +53,13 @@ SHOTGUN_CHAR = "G"         # kratka mapy: podłoga, na której leży strzelba
 RIFLE_CHAR = "K"           # kratka mapy: podłoga, na której leży karabin szturmowy (0.0.6.4)
 RIFLE_COOLDOWN = 0.1       # szturmak: seria – 10 strzałów na sekundę, dopóki trzymasz przycisk
 RIFLE_BURST = 9            # 0.0.6.5: najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
-RIFLE_DAMAGE = 7           # HP za jedno trafienie (0.0.6.23; wcześniej 20, 10, 6) – 15 trafień = miś
+RIFLE_DAMAGE = 12          # HP za jedno trafienie (0.1.3.8; wcześniej 7, 20, 10, 6) – 9 trafień (cała seria) = miś
 RIFLE_SPREAD = 0.022       # losowe odchylenie każdej kulki serii (radiany, ~1,3°): z daleka seria się rozsiewa
 SMG_CHAR = "U"             # kratka mapy: podłoga, na której leży polewaczka (uzi, 0.0.6.7)
 SMG_COOLDOWN = 1 / 30      # polewaczka: 30 kulek na sekundę (0.0.6.14; było 20) – kulki lecą jedna za drugą
 SMG_BURST = 17             # najwyżej tyle kulek w jednej serii, potem nowe kliknięcie (0.0.6.35; było 20)
 SMG_AMMO = 100             # pociski polewaczki z podłogi (do 0.0.6.34: 5 serii po 20; zostaje 100)
-SMG_DAMAGE = 5             # HP za jedną kulkę: cała seria (20) = 100 HP, jeśli wszystko trafi
+SMG_DAMAGE = 10            # HP za jedną kulkę (0.1.3.8; było 5) – 10 trafień = miś
 SMG_SPREAD = 0.03          # losowe odchylenie kulki (radiany, ~1,7°) – trochę większe niż w szturmaku
 BAZOOKA_CHAR = "Z"         # kratka mapy: podłoga, na której leży bazia (bazooka, 0.0.6.7)
 BAZOOKA_RELOAD = 3.0       # bazia: jeden strzał co 3 sekundy
@@ -281,6 +281,9 @@ class GameMap:
         self._build_columns()
         self._nav = None                        # graf drogi dla botów (liczony przy pierwszym szukaniu drogi)
         self._fields = OrderedDict()            # zapamiętane mapy odległości do celów (najnowsze na końcu)
+        self._roam_places = None                # podłogi, po których boty wędrują (roam_places)
+        self._route_points = None               # miejsca okrężnych dróg botów (route_points)
+        self._route_fields = {}                 # mapy odległości do tych miejsc (na stałe, poza FIELD_CACHE)
         # punkty odrodzenia: wszystkie (tryb każdy na każdego) i drużynowe (CTF, walka drużynowa); bazy z flagami.
         # Punkt to (x, y, z): środek kratki i wysokość podłogi, na której stoi.
         self.spawn_points = self.cells("Sbp") or self.cells(".")
@@ -493,6 +496,9 @@ class GameMap:
         """Mapa odległości (w krokach) od każdego węzła do najbliższego z celów `goals` (krotka numerów
         węzłów); -1 = stamtąd nie da się dojść. Jedno przejście BFS „od celu”, wspólne dla wszystkich
         botów biegnących w to samo miejsce – zapamiętane, bo graf mapy się nie zmienia."""
+        field = self._route_fields.get(goals)
+        if field is not None:
+            return field
         field = self._fields.get(goals)
         if field is not None:
             self._fields.move_to_end(goals)
@@ -516,12 +522,55 @@ class GameMap:
             self._fields.popitem(last=False)
         return field
 
-    def find_path(self, sx, sy, tx, ty, sz=None, tz=None):
+    def roam_places(self):
+        """Podłogi, między którymi wędrują boty: (wszystkie [(x, y, z)], te same podzielone na piętra, wagi pięter).
+        Liczone raz na mapę, wspólne dla wszystkich botów (0.2.1.4; wcześniej każdy bot liczył je sam)."""
+        if self._roam_places is None:
+            cells = [(x + 0.5, y + 0.5, s) for y in range(self.height) for x in range(self.width)
+                     for s in self.cell_surfaces(x, y)]
+            by_story = {}
+            for c in cells:
+                by_story.setdefault(min(len(self.stories) - 1, int((c[2] + 0.01) // STORY_HEIGHT)), []).append(c)
+            stories = list(by_story.values())
+            self._roam_places = cells, stories, [math.sqrt(len(c)) for c in stories]
+        return self._roam_places
+
+    ROUTE_POINTS = 14                           # tyle miejsc na mapie, przez które bot może pójść okrężną drogą
+
+    def route_points(self):
+        """Miejsca rozrzucone po całej mapie razem z mapami odległości do nich: [(numer węzła, mapa odległości)].
+        Boty wybierają przez nie różne drogi do tego samego celu. Liczone raz na mapę (przy starcie serwera
+        i zmianie mapy), więc w czasie gry wybór drogi to tylko kilka odczytów z tablic."""
+        if self._route_points is None:
+            nodes = self.nav_graph()[1]
+            rng = random.Random(len(nodes))     # własny generator: te same punkty przy każdym uruchomieniu
+            rest = rng.sample(range(len(nodes)), min(400, len(nodes)))
+            picked = []
+            while rest and len(picked) < self.ROUTE_POINTS:   # każdy następny punkt jak najdalej od wybranych
+                best = max(rest, key=lambda i: min((abs(nodes[i][0] - nodes[j][0]) + abs(nodes[i][1] - nodes[j][1])
+                                                    + 3 * abs(nodes[i][2] - nodes[j][2]) for j in picked), default=0))
+                rest.remove(best)
+                picked.append(best)
+            # distance_field zapamiętuje mapy w _fields – te trzymamy osobno, żeby nie wypychały map flag i baz
+            fields, self._fields = self._fields, OrderedDict()
+            self._route_points = [(i, self.distance_field((i,))) for i in picked]
+            self._fields = fields
+            self._route_fields = {(i,): field for i, field in self._route_points}
+        return self._route_points
+
+    def node_at(self, x, y, z=None):
+        """Numer węzła grafu drogi pod misiem albo None (np. miś przyciśnięty do rogu ściany)."""
+        ix, iy = int(x), int(y)
+        return self.nav_graph()[0].get((ix, iy, self.surface_in_cell(ix, iy, z)))
+
+    def find_path(self, sx, sy, tx, ty, sz=None, tz=None, taste=None):
         """Najkrótsza droga po kratkach mapy z uwzględnieniem schodów i pięter: w górę można wejść
         najwyżej o jeden poziom, w dół zeskoczyć z każdej wysokości, pod strop trzeba się zmieścić.
         sz / tz – wysokość stóp na starcie i w celu (ważne na mapach z piętrem).
         Zwraca listę środków kratek od startu do celu (bez startowej) albo [].
-        Liczy mapę odległości od celu (distance_field, zapamiętaną) i schodzi po niej z kratki startu."""
+        Liczy mapę odległości od celu (distance_field, zapamiętaną) i schodzi po niej z kratki startu.
+        taste – „gust” bota (liczba): gdy kilka dróg jest równie krótkich, każdy gust skręca w innym miejscu,
+        zawsze tak samo dla tej samej liczby (droga nie skacze przy przeliczaniu). None = jak dawniej."""
         scx, scy, gcx, gcy = int(sx), int(sy), int(tx), int(ty)
         s0 = self.surface_in_cell(scx, scy, sz)
         if s0 is None:                          # start w ścianie (np. bot przyciśnięty do rogu)
@@ -544,15 +593,24 @@ class GameMap:
         else:                                   # start poza grafem: pierwszy krok liczymy na miejscu
             steps = [ids[n] for n in self._neighbours(scx, scy, s0) if n in ids]
         path = []
+        cx, cy = scx, scy
         while True:
             best = None
             for j in steps:
                 if field[j] >= 0 and (best is None or field[j] < field[best]):
                     best = j
+            if taste is not None and best is not None:
+                # kierunek (wzdłuż x albo y) wspólny dla kwadratu 4x4 kratki – bez zygzaków co krok
+                along_x = hash((taste, cx >> 2, cy >> 2)) >> 7 & 1
+                for j in steps:
+                    if field[j] == field[best] and (nodes[j][1] == cy) == along_x:
+                        best = j
+                        break
             if best is None:
                 return []
             nx, ny, _ = nodes[best]
             path.append((nx + 0.5, ny + 0.5))
+            cx, cy = nx, ny
             if field[best] == 0:
                 break
             steps = succ[best]
@@ -974,16 +1032,18 @@ def encode_packed(msg):
     return zlib.compress(data, 6) if len(data) >= PACK_FROM else data
 
 
-def decode(data):
+def decode(data, unpack_limit=UNPACK_LIMIT):
+    """Wiadomość z pakietu (słownik) albo None, gdy pakiet jest zepsuty – nigdy nie rzuca wyjątku. 0.2.1.0: także dla JSON-a
+    z tysiącami zagnieżdżonych nawiasów (RecursionError). unpack_limit – najwięcej bajtów po rozpakowaniu."""
     try:
         if data[:1] == b"x":
             d = zlib.decompressobj()
-            data = d.decompress(data, UNPACK_LIMIT)
+            data = d.decompress(data, unpack_limit)
             if d.unconsumed_tail:
                 return None
         msg = json.loads(data.decode("utf-8"))
         return msg if isinstance(msg, dict) else None
-    except (ValueError, UnicodeDecodeError, zlib.error):
+    except (ValueError, UnicodeDecodeError, RecursionError, zlib.error):
         return None
 
 

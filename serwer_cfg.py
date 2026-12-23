@@ -3,7 +3,7 @@
     // komentarz
     boty "6"
 
-Plik: Windows – %APPDATA%\\MiskiLL\\serwer.cfg, Linux – ~/.config/miskill/serwer.cfg, albo dowolny inny (--cfg ŚCIEŻKA).
+Plik: Windows – %APPDATA%\\MiskiLL\\serwer.cfg, Linux – ~/.config/miski-ll/serwer.cfg, albo dowolny inny (--cfg ŚCIEŻKA).
 Serwer czyta go przy starcie, a okno serwera także przy [Restart]. To jedyne miejsce z ustawieniami: stary
 serwer.json jest raz przenoszony do serwer.cfg i dostaje nazwę serwer-stary.json.
 

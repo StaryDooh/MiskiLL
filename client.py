@@ -103,6 +103,8 @@ SNIPER_VIEW_POS = (0.25, -0.29, 0.42)
 SNIPER_VIEW_SCALE = 0.85
 SNIPER_MUZZLE_OFFSET = (SNIPER_VIEW_POS[0], SNIPER_VIEW_POS[1] + SNIPER_BARREL_Y * SNIPER_VIEW_SCALE,
                         SNIPER_VIEW_POS[2] + SNIPER_MUZZLE_Z * SNIPER_VIEW_SCALE)
+PICKUP_RANGE = 25.0                   # 0.2.1.6: broń na ziemi widać z tylu kratek (w lunecie SNIPER_ZOOM razy dalej)
+PICKUP_CHECK = 0.2                    # co tyle sekund gra sprawdza, która broń jest w zasięgu
 SNIPER_ZOOM = 3.0                     # przybliżenie lunety (pole widzenia 3 razy węższe; 0.0.6.13: o 40% mniej, było 5)
 SNIPER_AIM_SLOW = 0.6                 # w lunecie mysz obraca jeszcze wolniej (ponad zwykłe 1/SNIPER_ZOOM)
 # 0.0.6.11: w lunecie lufa sama „ucieka” (życzenie autora) – płynne, nieregularne kołysanie celownika
@@ -147,7 +149,7 @@ RELOAD_SOUNDS = {
 PICKUP_MESSAGES = {
     WEAPON_SHOTGUN: "Masz pompkę! Klawisz 2 – pompka, 1 – psikacz",
     WEAPON_RIFLE: "Masz szturmak! Klawisz 3 – szturmak (seria do 9 kulek), 1 – psikacz",
-    WEAPON_SMG: "Masz polewaczkę! Klawisz 4 – polewaczka (seria do 20 kulek), 1 – psikacz",
+    WEAPON_SMG: "Masz polewaczkę! Klawisz 4 – polewaczka (seria do 17 kulek), 1 – psikacz",
     WEAPON_BAZOOKA: "Masz bazię! Klawisz 5 – bazia (strzał co 3 sekundy), 1 – psikacz",
     WEAPON_SNIPER: "Masz snajpę! Klawisz 6, prawy przycisk myszy – luneta, 1 – psikacz",
 }
@@ -711,7 +713,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         """Broń leżąca na kratce (pompka, szturmak, polewaczka, bazia): obraca się powoli nad złotym kółkiem.
         dropped – broń po zabitym misiu: mniejsze, białe kółko (leży tylko chwilę)."""
         root = Entity(position=map_to_world(x, y, z))
-        Entity(parent=root, model="circle", shader=KOLOR_SHADER, rotation_x=90, y=0.02,
+        Entity(parent=root, model="circle", shader=KOLOR_SHADER, rotation_x=90, y=0.035,   # nad płytą z betonu (0.02)
                color=color.rgba32(255, 255, 255, 120) if dropped else color.rgba32(255, 215, 70, 150),
                scale=0.6 if dropped else 0.9)
         spin = Entity(parent=root, y=0.35)
@@ -719,6 +721,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         make = PICKUP_MODELS.get(kind, make_shotgun)
         shared_model(("podłoga", kind), lambda h: make(h, detail=False, scale=1.1, rotation_z=90), spin, KOLOR_SHADER)
         root.spin = spin
+        root.lying = True             # czy broń leży (False = ktoś ją zabrał); widać ją, gdy leży i jest blisko
+        root.spot = x, y              # miejsce na mapie
         return root
 
     STRIDE = 2.0                  # tyle kratek miś przechodzi na jeden pełny cykl kroków (0.0.4.7: było 1.25 –
@@ -1268,6 +1272,8 @@ void main() { col = texture(scene, uv); }
             self.trigger = False           # kliknięcie myszą od ostatniej klatki (strzelba nie strzela seriami)
             self.pickups = []              # bronie leżące na mapie (Entity, w kolejności GameMap.items)
             self.drops = {}                # broń po zabitych misiach: numer -> Entity
+            self.near_pickups = []         # 0.2.1.6: broń na ziemi, którą teraz widać (update_pickups)
+            self.next_pickup_check, self.pickup_zoom, self.pickup_turn = 0.0, False, 0.0
             self.drops_tick, self.new_drops = -1, None   # 0.0.6.33: tick ostatniej listy "dr" i lista do pokazania
             self.events_tick, self.new_events = -1, None  # 0.1.0.1: to samo dla zdarzeń ("ev")
             self.pending_shots = []        # 0.1.0.1: strzały ze stanów pominiętych w tej klatce (rysowane z najnowszym)
@@ -1505,6 +1511,7 @@ void main() { col = texture(scene, uv); }
             for item in self.drops.values():
                 destroy_tree(item)
             self.drops = {}
+            self.near_pickups, self.next_pickup_check = [], 0.0
             self.drops_tick, self.new_drops = -1, None
             self.events_tick, self.new_events = -1, None
             self.slow = {}
@@ -1552,6 +1559,7 @@ void main() { col = texture(scene, uv); }
             self.bees = Bees(homes, lambda x, y, z: not m.solid_at(x, y, z), m.floor_at, m.wall_top()) \
                 if homes else None
             self.pickups = [make_pickup(x, y, z, kind) for x, y, z, kind in m.items]
+            self.next_pickup_check = 0.0
             if len(m.flag_bases) == 2:
                 self.flags = {0: make_flag(0), 1: make_flag(1)}
                 self.bases = [make_base(0, m), make_base(1, m)]
@@ -1577,7 +1585,9 @@ void main() { col = texture(scene, uv); }
             for b in self.bases:
                 show(is_ctf, b)
             for item, up in zip(self.pickups, msg["it"]):
-                show(up, item)
+                if item.lying != up:
+                    item.lying = up
+                    self.next_pickup_check = 0.0
             self.take_drops(msg)
             if self.new_drops is not None:     # brak nowej listy = leżące bronie bez zmian
                 seen_drops = set()
@@ -1586,9 +1596,13 @@ void main() { col = texture(scene, uv); }
                     if did not in self.drops:
                         kind = next(ch for ch, w in ITEM_WEAPONS.items() if w == weapon)
                         self.drops[did] = make_pickup(x, y, z, kind, dropped=True)
+                        self.next_pickup_check = 0.0
                 for did in list(self.drops):
                     if did not in seen_drops:
-                        destroy_tree(self.drops.pop(did))
+                        item = self.drops.pop(did)
+                        if item in self.near_pickups:
+                            self.near_pickups.remove(item)
+                        destroy_tree(item)
                 self.new_drops = None
             present = set()
             for pl in self.players:
@@ -1670,6 +1684,22 @@ void main() { col = texture(scene, uv); }
                 ids = {pl["id"] for pl in out}
                 self.slow = {pid: v for pid, v in self.slow.items() if pid in ids}
             msg["p"] = out
+
+        def update_pickups(self, dt, now):
+            """Broń na ziemi (0.2.1.6): pokazuje i obraca tylko tę w pobliżu gracza – na dużej mapie leży jej nawet 86 sztuk."""
+            if now >= self.next_pickup_check or self.zoomed != self.pickup_zoom:
+                self.next_pickup_check, self.pickup_zoom = now + PICKUP_CHECK, self.zoomed
+                reach = PICKUP_RANGE * (SNIPER_ZOOM if self.zoomed else 1.0)
+                self.near_pickups = []
+                for item in (*self.pickups, *self.drops.values()):
+                    # widoczna broń znika kratkę dalej, żeby na samej granicy nie migała
+                    far = math.hypot(item.spot[0] - self.x, item.spot[1] - self.y) > reach + (1.0 if item.enabled else 0.0)
+                    if show(item.lying and not far, item):
+                        self.near_pickups.append(item)
+            self.pickup_turn = (self.pickup_turn + dt * 70) % 360
+            turn, y = self.pickup_turn * Entity.rotation_directions[0], 0.35 + 0.06 * math.sin(now * 2.5)
+            for item in self.near_pickups:             # wprost przez Pandę: właściwości Ursiny są kilka razy wolniejsze
+                item.spin.setPosHpr(0, y, 0, turn, 0, 0)
 
         def take_events(self, msg):
             """Zdarzenia z tego stanu, jeśli są nowsze od ostatnich (jak take_drops)."""
@@ -2148,10 +2178,7 @@ void main() { col = texture(scene, uv); }
             else:
                 set_text(weapon_text, "")
             set_text(pickup_text, self.pickup_msg if now < self.pickup_until else "")
-            for item in list(self.pickups) + list(self.drops.values()):
-                if item.enabled:
-                    item.spin.rotation_y += dt * 70
-                    item.spin.y = 0.35 + 0.06 * math.sin(now * 2.5)
+            self.update_pickups(dt, now)
 
             # wysyłka pozycji
             if self.my_id is not None and now >= self.next_send:

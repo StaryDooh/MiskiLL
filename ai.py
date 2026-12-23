@@ -11,6 +11,10 @@ wędruje po mapie do losowo wybranych miejsc, a w walce nie stoi: biega na boki
 od bliskiego, a gdy cel zniknie mu z oczu, idzie tam, gdzie go ostatnio widział.
 Do widocznych przeciwników strzela po krótkim czasie reakcji.
 
+Boty nie biegną gęsiego (od 0.1.3.9): każdy ma własny „gust” (skręca gdzie indziej, gdy drogi są równie
+długie), własny tor (nie środkiem kratki), trochę inną szybkość, a do dalekiej flagi i z flagą do domu wybiera
+drogę, którą nie biegnie kolega.
+
 Poziom bota (1–100, ustawiany przy starcie serwera) to jego celność w procentach:
 przy każdym strzale bot losuje, czy trafi. Gdy ma trafić, celuje dokładnie w środek
 misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 trafienia na 10 strzałów.
@@ -21,7 +25,7 @@ ale nigdy nie stoi w miejscu. Poziom 100 rusza się tak jak wszystkie boty przed
 import math
 import random
 
-from common import (BEAR_HEIGHT, EYE_HEIGHT, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEED, STORY_HEIGHT, WEAPON_PISTOL,
+from common import (BEAR_HEIGHT, EYE_HEIGHT, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEED, PLAYER_RADIUS, WEAPON_PISTOL,
                     WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_STATS, keep_apart, WEAPON_BAZOOKA, WEAPON_SMG, WEAPON_SNIPER)
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
@@ -44,6 +48,14 @@ SNIPER_BOT_RANGE = 6.0     # ze sniperki bot strzela do celów dalszych niż tyl
 SNIPER_AIM_TIME = 0.9      # ...i dopiero gdy celuje w ten sam cel tyle sekund (jak człowiek z lunetą)
 SHOTGUN_BOT_RANGE = 7.0    # do tej odległości bot ze strzelbą strzela z niej (dalej – z pistoleciku)
 REPLAN_EVERY = 0.5         # co ile sekund bot przelicza drogę (też gdy wyszło, że do celu nie dojdzie)
+# rozpraszanie botów, żeby nie biegły jeden za drugim (0.1.3.9)
+LANE = 0.5 - PLAYER_RADIUS - 0.02   # najdalej tyle od środka kratki biegnie bot (jeszcze nie ociera się o ściany)
+RUN_SPEED = (0.76, 0.84)   # szybkość biegu (część MOVE_SPEED), losowana na każdą drogę; średnio 0.8 jak dawniej
+DETOUR = 1.35              # okrężna droga po flagę może być najwyżej tyle razy dłuższa od najkrótszej...
+DETOUR_HOME = 1.2          # ...a z flagą do domu tyle
+DETOUR_MIN = 12            # do celu bliższego niż tyle kroków bot biegnie prosto
+TAIL_RANGE = 8.0           # kolega najwyżej tyle kratek przed botem, biegnący w tę samą stronę...
+TAIL_WIDTH = 0.6           # ...i tak mało w bok od jego toru = bot biegnie za nim gęsiego i zbacza na bok
 # tryby bez flag: walka w ruchu
 FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
 STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki (poziom 100)
@@ -97,7 +109,11 @@ class BotBrain:
         self.radial = 0.0          # w walce: + podchodzi, - cofa się
         self.level = DEFAULT_LEVEL  # poziom botów serwera (odświeżany co klatkę w think)
         self.hunt = None           # (x, y, z, do_kiedy) – ostatnie miejsce, gdzie widział cel
-        self.cells = None          # podłogi, po których bot może wędrować (x, y, z)
+        self.via = None            # (miejsce, mapa odległości) z GameMap.route_points na okrężnej drodze
+        self.heading = None        # kierunek biegu (inny niż p.a, gdy bot w biegu celuje); None = stoi
+        self.server = None         # serwer z ostatniego think()
+        self.errand = None         # po co bot teraz biegnie (atak, dom...) – nowe zadanie = nowy wybór drogi
+        self.new_habits()
 
     def reset(self):
         """Po odrodzeniu: zapomnij drogę i cel."""
@@ -106,6 +122,23 @@ class BotBrain:
         self.target_id = None
         self.roam_goal = None
         self.hunt = None
+        self.via = self.errand = None
+        self.new_habits()
+
+    def new_habits(self, mates=()):
+        """Losuje, jak bot biega: gdzie skręca, którym torem i jak szybko."""
+        self.taste = random.getrandbits(30)
+        # z kilku wylosowanych torów bierzemy ten najdalszy od torów kolegów
+        lanes = [(random.uniform(-LANE, LANE), random.uniform(-LANE, LANE)) for _ in range(8 if mates else 1)]
+        self.lane = max(lanes, key=lambda a: min((math.hypot(a[0] - b.lane[0], a[1] - b.lane[1]) for b in mates), default=0))
+        self.run_speed = random.uniform(*RUN_SPEED)
+
+    def find_path(self, goal):
+        """Droga do celu według gustu bota i jego torem (ostatni punkt to dokładnie cel)."""
+        me = self.p
+        path = self.map.find_path(me.x, me.y, goal[0], goal[1], me.z, goal[2], self.taste)
+        lx, ly = self.lane
+        return [(x + lx, y + ly) for x, y in path[:-1]] + path[-1:]
 
     # --- wybór celu -------------------------------------------------------
     def visible_enemy(self, server):
@@ -134,30 +167,87 @@ class BotBrain:
             return home                          # niosę flagę – do domu
         if own.state != "base":
             return own.x, own.y, own.z           # ratuj własną flagę
-        return enemy.x, enemy.y, enemy.z         # leć po flagę wroga
+        return enemy.x, enemy.y, enemy.z         # leć po flagę wroga (albo osłaniaj kolegę, który ją niesie)
+
+    def choose_route(self, server, goal, detour):
+        """Wybiera drogę do dalekiego celu: prosto albo przez jedno z miejsc GameMap.route_points – tę, którą
+        biegnie najmniej kolegów. Bez szukania drogi: odległości są już policzone."""
+        me, m = self.p, self.map
+        self.via = None
+        start, end = m.node_at(me.x, me.y, me.z), m.node_at(*goal)
+        if start is None or end is None:
+            return
+        to_goal = m.distance_field((end,))
+        if to_goal[start] < DETOUR_MIN:
+            return
+        limit = to_goal[start] * detour
+        options = [None]
+        for point in m.route_points():
+            node, field = point
+            if field[start] > 3 and to_goal[node] > 3 and field[start] + to_goal[node] <= limit:
+                options.append(point)
+        used = [b.brain.via for b in server.players.values()
+                if b.is_bot and b is not me and b.alive and b.team == me.team and b.brain.errand == self.errand]
+        random.shuffle(options)
+        options.sort(key=lambda o: sum(1 for u in used if u is o))
+        for option in options:
+            if option is None or not self.dead_end(option[0], goal):
+                self.via = option
+                return
+
+    def dead_end(self, node, goal):
+        """Czy z tego miejsca trzeba by wracać tą samą drogą (zaułek)."""
+        me, m = self.p, self.map
+        x, y, z = m.nav_graph()[1][node]
+        there = m.find_path(me.x, me.y, x + 0.5, y + 0.5, me.z, z, self.taste)
+        back = m.find_path(x + 0.5, y + 0.5, goal[0], goal[1], z, goal[2], self.taste)
+        return len(set(there[-6:-1]) & set(back[:5])) > 1
+
+    def ctf_move(self, server, goal, now):
+        """Bieg w trybie flag: nowe zadanie (atak, powrót z flagą) = nowe zwyczaje i nowa droga."""
+        me = self.p
+        own, enemy = server.flags[me.team], server.flags[1 - me.team]
+        if enemy.carrier is me and goal == self.map.flag_bases[me.team]:
+            errand = "home"
+        elif own.state != "base":
+            errand = "rescue"
+        else:
+            errand = "escort" if enemy.carrier else "attack"
+        if errand != self.errand:
+            self.errand = errand
+            self.via = None
+            self.new_habits([b.brain for b in server.players.values()
+                             if b.is_bot and b is not me and b.alive and b.team == me.team])
+            self.next_plan = now
+            if errand in ("attack", "home"):
+                self.choose_route(server, goal, DETOUR if errand == "attack" else DETOUR_HOME)
+        if self.via:
+            node, field = self.via
+            here = self.map.node_at(me.x, me.y, me.z)
+            if here is not None and not 0 <= field[here] <= 2:
+                x, y, z = self.map.nav_graph()[1][node]
+                move = self.follow_path((x + 0.5, y + 0.5, z), now)
+                if move is not None:
+                    return move
+            if here is not None:
+                self.via = None                  # dobiegł (albo nie da się dojść) – dalej prosto do celu
+        return self.follow_path(goal, now)
 
     def pick_roam_goal(self, now):
         """Losowe wolne miejsce na mapie, do którego da się dojść."""
         me = self.p
         m = self.map
-        if self.cells is None:               # wszystkie podłogi (parter i piętra) – liczone raz
-            self.cells = [(x + 0.5, y + 0.5, s) for y in range(m.height) for x in range(m.width)
-                          for s in m.cell_surfaces(x, y)]
-            # na mapie z piętrami: najpierw losujemy piętro (małe piętra też są odwiedzane), potem kratkę
-            by_story = {}
-            for c in self.cells:
-                by_story.setdefault(min(len(m.stories) - 1, int((c[2] + 0.01) // STORY_HEIGHT)), []).append(c)
-            self.story_cells = list(by_story.values())
-            self.story_weights = [math.sqrt(len(c)) for c in self.story_cells]
+        places, story_places, story_weights = m.roam_places()
+        # na mapie z piętrami: najpierw losujemy piętro (małe piętra też są odwiedzane), potem kratkę
         for _ in range(6):
             if m.has_upper:
-                cells = random.choices(self.story_cells, self.story_weights)[0]
+                cells = random.choices(story_places, story_weights)[0]
                 gx, gy, gz = random.choice(cells)
             else:
-                gx, gy, gz = random.choice(self.cells)
+                gx, gy, gz = random.choice(places)
             if math.hypot(gx - me.x, gy - me.y) < 5 and (not m.has_upper or abs(gz - me.z) < 1.0):
                 continue
-            path = m.find_path(me.x, me.y, gx, gy, me.z, gz)
+            path = self.find_path((gx, gy, gz))
             if path:
                 self.roam_goal, self.path = (gx, gy, gz), path
                 self.plan_goal = self.goal_key(self.roam_goal)
@@ -179,12 +269,61 @@ class BotBrain:
         me = self.p
         key = self.goal_key(goal)
         if now >= self.next_plan or key != self.plan_goal:
-            self.path = self.map.find_path(me.x, me.y, goal[0], goal[1], me.z, goal[2])
+            self.path = self.sidestep(goal, self.find_path(goal))
             self.plan_goal = key
             self.next_plan = now + REPLAN_EVERY * random.uniform(0.8, 1.2)
         while self.path and math.hypot(self.path[0][0] - me.x, self.path[0][1] - me.y) < 0.15:
             self.path.pop(0)
         return math.atan2(self.path[0][1] - me.y, self.path[0][0] - me.x) if self.path else None
+
+    def tailing(self, x, y, dx, dy):
+        """Ilu kolegów biegnie tuż przed miejscem (x, y) tym samym torem w kierunku (dx, dy)."""
+        count = 0
+        for mate in self.server.players.values():
+            if mate is self.p or not mate.alive or mate.team != self.p.team or abs(mate.z - self.p.z) > 1.0:
+                continue
+            ang = mate.brain.heading if mate.is_bot else mate.a
+            if ang is None or math.cos(ang) * dx + math.sin(ang) * dy < 0.7:
+                continue
+            ahead = (mate.x - x) * dx + (mate.y - y) * dy
+            if 0.0 < ahead < TAIL_RANGE and abs((mate.y - y) * dx - (mate.x - x) * dy) < TAIL_WIDTH:
+                count += 1
+        return count
+
+    def sidestep(self, goal, path):
+        """Bot biegnący gęsiego za kolegą przechodzi na ukos na sąsiednie kratki i biegnie obok niego
+        (jeśli jest tam miejsce, a droga się nie wydłuża); w wąskim przejściu zostaje na swojej drodze."""
+        if len(path) < 3 or self.server is None or not self.server.teamplay:
+            return path
+        me, m = self.p, self.map
+        cx, cy = int(me.x), int(me.y)
+        dx, dy = int(path[0][0]) - cx, int(path[0][1]) - cy
+        here = m.node_at(me.x, me.y, me.z)
+        end = m.node_at(*goal)
+        if here is None or end is None or abs(dx) + abs(dy) != 1:
+            return path
+        tail = self.tailing(me.x, me.y, dx, dy)
+        if not tail:
+            return path
+        ids, nodes, _, _ = m.nav_graph()
+        floor = nodes[here][2]
+        field = m.distance_field((end,))
+        best = None
+        for side in random.sample((-1, 1), 2):
+            sx, sy = -dy * side, dx * side
+            beside, corner = ids.get((cx + sx, cy + sy, floor)), ids.get((cx + sx + dx, cy + sy + dy, floor))
+            if beside is None or corner is None or (cx + dx, cy + dy, floor) not in ids:
+                continue                                  # ściana albo inny poziom
+            if not 0 <= field[corner] <= field[here]:
+                continue
+            n = self.tailing(me.x + sx, me.y + sy, dx, dy)
+            if n < tail:
+                best, tail = (cx + sx + dx + 0.5, cy + sy + dy + 0.5), n
+        if best is None:
+            return path
+        lx, ly = self.lane
+        rest = m.find_path(best[0], best[1], goal[0], goal[1], floor, goal[2], self.taste)
+        return [(best[0] + lx, best[1] + ly)] + [(x + lx, y + ly) for x, y in rest[:-1]] + rest[-1:]
 
     def combat_move(self, dist, ang, now):
         """Ruch w walce: bieg na boki ze zmianami kierunku, trzymanie dystansu (słaby bot zmienia kierunek
@@ -222,6 +361,8 @@ class BotBrain:
             self.hunt = None
         if self.roam_goal is None or (math.hypot(self.roam_goal[0] - me.x, self.roam_goal[1] - me.y) < 0.6
                                       and (not self.map.has_upper or abs(self.roam_goal[2] - me.z) < 1.0)):
+            if not self.server.take_plan():       # 0.2.1.4: na początku rundy wszystkie boty chcą drogę naraz
+                return None                       # – ten poczeka chwilę na swoją kolej
             self.pick_roam_goal(now)
         if self.roam_goal is None:
             if now >= self.wander_until:
@@ -235,18 +376,20 @@ class BotBrain:
         me = self.p
         if not me.alive or server.round_over:
             return
+        self.server = server
         self.level = getattr(server, "bot_level", DEFAULT_LEVEL)
         seen = self.visible_enemy(server)
         goal = self.ctf_goal(server) if server.ctf else None
 
         # ruch
         if goal:
-            move_ang = self.follow_path(goal, now)
+            move_ang = self.ctf_move(server, goal, now)
         else:
             move_ang = self.dm_move(seen, now)
+        self.heading = move_ang
         if move_ang is not None:
             # w walce (każdy na każdego) szybkość zależy od poziomu; w drodze i w CTF jak dawniej
-            step = MOVE_SPEED * (0.8 if goal or not seen else by_level(self.level, *COMBAT_SPEED)) * dt
+            step = MOVE_SPEED * (self.run_speed if goal or not seen else by_level(self.level, *COMBAT_SPEED)) * dt
             nx, ny = self.map.move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
             if not goal and abs(nx - me.x) + abs(ny - me.y) < step * 0.3:
                 if seen:                          # w walce ściana z boku – biegnij w drugą stronę
