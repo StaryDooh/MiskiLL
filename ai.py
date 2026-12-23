@@ -15,6 +15,12 @@ Boty nie biegną gęsiego (od 0.1.3.9): każdy ma własny „gust” (skręca gd
 długie), własny tor (nie środkiem kratki), trochę inną szybkość, a do dalekiej flagi i z flagą do domu wybiera
 drogę, którą nie biegnie kolega.
 
+W trybie „Podkładanie bomby” (0.3.0.0) bot walczy tak samo, ale ma zadanie: atakujące boty idą razem pod jeden ul, ten z bombą ją
+podkłada, reszta osłania; broniące dzielą się między ule, a gdy bomba leży – wszystkie biegną do niej i jeden ją rozbraja.
+
+Od 0.2.2.0 bot szuka rzeczy z podłogi, gdy nie walczy: mając tylko psikacza – najbliższej broni (także po zabitym
+misiu), a mając mało zdrowia – najbliższej beczułki. W trybie flag po broń nie nadkłada drogi, a po beczułkę zbacza tylko kawałek.
+
 Poziom bota (1–100, ustawiany przy starcie serwera) to jego celność w procentach:
 przy każdym strzale bot losuje, czy trafi. Gdy ma trafić, celuje dokładnie w środek
 misia; gdy ma spudłować, celuje obok, poza misiem. Poziom 30 = średnio 3 trafienia na 10 strzałów.
@@ -25,8 +31,8 @@ ale nigdy nie stoi w miejscu. Poziom 100 rusza się tak jak wszystkie boty przed
 import math
 import random
 
-from common import (BEAR_HEIGHT, EYE_HEIGHT, HIT_RADIUS, LEVEL_HEIGHT, MOVE_SPEED, PLAYER_RADIUS, WEAPON_PISTOL,
-                    WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_STATS, keep_apart, WEAPON_BAZOOKA, WEAPON_SMG, WEAPON_SNIPER)
+from common import (BEAR_HEIGHT, MODE_BOMB, EYE_HEIGHT, HEALTH_CHAR, HEALTH_PICKUP, HIT_RADIUS, LEVEL_HEIGHT, MAX_HP, MOVE_SPEED, PLAYER_RADIUS,
+                    WEAPON_PISTOL, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_STATS, keep_apart, WEAPON_BAZOOKA, WEAPON_SMG, WEAPON_SNIPER)
 
 BOT_NAMES = ["Gumiś", "Kudłacz", "Pluszak", "Mruczek", "Łapa", "Futrzak", "Miodek", "Pazur",
              "Gawron", "Bury", "Śnieżek", "Kłapouch", "Mariola", "Kolanija",   # 0.0.6.37: + Mariola, Kolanija (od autora)
@@ -56,6 +62,13 @@ DETOUR_HOME = 1.2          # ...a z flagą do domu tyle
 DETOUR_MIN = 12            # do celu bliższego niż tyle kroków bot biegnie prosto
 TAIL_RANGE = 8.0           # kolega najwyżej tyle kratek przed botem, biegnący w tę samą stronę...
 TAIL_WIDTH = 0.6           # ...i tak mało w bok od jego toru = bot biegnie za nim gęsiego i zbacza na bok
+# szukanie broni i beczułek (0.2.2.0)
+LOW_HP = MAX_HP - HEALTH_PICKUP   # z takim zdrowiem (albo mniejszym) bot idzie po beczułkę – nic się z niej nie marnuje
+# w trybie flag droga przez beczułkę albo broń może być dłuższa od prostej najwyżej o tyle kroków. Po broń boty nie nadkładają
+# drogi: przy 2 krokach zdobywały ok. 8% mniej flag, przy 6 – ok. 13% (pomiar w 0.2.2.0)
+KIT_DETOUR, GUN_DETOUR = 6, 0
+ITEM_REACH = 6             # ...i nie dalej niż tyle kroków od bota
+ITEM_CHECK = 1.0           # gdy nie ma po co iść, bot szuka znowu po tylu sekundach
 # tryby bez flag: walka w ruchu
 FIGHT_RANGE = (3.5, 7.5)   # bot trzyma się w tej odległości od celu (bliżej odskakuje, dalej podchodzi)
 STRAFE_TIME = (0.45, 1.3)  # co ile sekund zmienia kierunek biegu na boki (poziom 100)
@@ -63,6 +76,13 @@ STRAFE_TIME_SLOW = (1.6, 2.6)   # ...a tak na poziomie 1 (pomiędzy – liniowo)
 COMBAT_SPEED = (0.35, 0.75)     # szybkość w walce (część MOVE_SPEED) na poziomie 1 i 100
 BACK_OFF = (0.15, 0.8)          # jak mocno bot odskakuje od bliskiego celu na poziomie 1 i 100
 HUNT_TIME = 4.0            # tyle sekund szuka celu tam, gdzie go ostatnio widział
+
+
+# podkładanie bomby (0.3.0.0)
+GUARD_RANGE = 7.0          # obrońca ula (i osłona podłożonej bomby) chodzi najwyżej tyle kratek od niego
+GUARD_WAIT = (1.0, 3.5)    # tyle sekund stoi w jednym miejscu, zanim przejdzie w inne
+GUN_TIME = 20.0            # przez tyle pierwszych sekund rundy boty idą najpierw po najbliższą broń
+DEFUSE_RUSH = 12.0         # gdy do wybuchu zostało mniej niż tyle s, bot rozbraja, nawet gdy widzi przeciwnika
 
 
 def aim(ang, pitch, dist, hit):
@@ -113,6 +133,11 @@ class BotBrain:
         self.heading = None        # kierunek biegu (inny niż p.a, gdy bot w biegu celuje); None = stoi
         self.server = None         # serwer z ostatniego think()
         self.errand = None         # po co bot teraz biegnie (atak, dom...) – nowe zadanie = nowy wybór drogi
+        self.item = None           # po co bot idzie: (x, y, z, numer kratki albo Drop, czy szedł z małym zdrowiem)
+        self.item_until = 0.0      # jeśli do tej pory nie doszedł, rezygnuje
+        self.next_item = 0.0       # kiedy znowu szukać
+        self.spot = None           # podkładanie bomby: miejsce, które bot właśnie obstawia, i do kiedy tam stoi
+        self.spot_until = 0.0
         self.new_habits()
 
     def reset(self):
@@ -123,6 +148,9 @@ class BotBrain:
         self.roam_goal = None
         self.hunt = None
         self.via = self.errand = None
+        self.item, self.next_item = None, 0.0
+        self.spot, self.spot_until = None, 0.0
+        self.p.using = False
         self.new_habits()
 
     def new_habits(self, mates=()):
@@ -159,7 +187,7 @@ class BotBrain:
 
     def ctf_goal(self, server):
         me = self.p
-        own, enemy = server.flags[me.team], server.flags[1 - me.team]
+        own, enemy = server.rules.flags[me.team], server.rules.flags[1 - me.team]
         if enemy.carrier is me:
             home = self.map.flag_bases[me.team]
             if own.state != "base" and math.hypot(home[0] - me.x, home[1] - me.y) < 3.0:
@@ -168,6 +196,94 @@ class BotBrain:
         if own.state != "base":
             return own.x, own.y, own.z           # ratuj własną flagę
         return enemy.x, enemy.y, enemy.z         # leć po flagę wroga (albo osłaniaj kolegę, który ją niesie)
+
+    # --- broń i beczułki z podłogi -------------------------------------------
+    def item_lies(self, server, what, now):
+        """Czy rzecz (numer kratki z GameMap.items albo Drop) nadal leży."""
+        if isinstance(what, int):
+            return server.items_back[what] <= now
+        return now < what.until and what.ammo > 0
+
+    def wanted_items(self, server, now):
+        """Czego bot teraz potrzebuje: (beczułki, bronie) – słowniki numer węzła -> (x, y, z, rzecz)."""
+        me, m = self.p, self.map
+        kits, guns = {}, {}
+        low, unarmed = me.hp <= LOW_HP, not me.owned
+        if not low and not unarmed:
+            return kits, guns
+        ids = m.nav_graph()[0]
+        for i, (x, y, z, kind) in enumerate(m.items):
+            if (low if kind == HEALTH_CHAR else unarmed) and self.item_lies(server, i, now):
+                node = ids.get((int(x), int(y), z))      # None = za nisko pod stropem, nikt tego nie podniesie
+                if node is not None:
+                    (kits if kind == HEALTH_CHAR else guns)[node] = (x, y, z, i)
+        if unarmed:
+            for d in server.drops:
+                node = m.node_at(d.x, d.y, d.z) if now >= d.ready and self.item_lies(server, d, now) else None
+                if node is not None and abs(m.nav_graph()[1][node][2] - d.z) <= 1.0:
+                    guns[node] = (d.x, d.y, d.z, d)
+        if server.teamplay:                              # po to samo nie biegnie dwóch kolegów
+            taken = [b.brain.item[3] for b in server.players.values()
+                     if b.is_bot and b is not me and b.alive and b.team == me.team and b.brain.item]
+            for found in (kits, guns):
+                for node in [n for n, it in found.items() if it[3] in taken]:
+                    del found[node]
+        return kits, guns
+
+    def find_item(self, server, now, goal):
+        """Najbliższa (po drodze, nie w linii prostej) beczułka, a gdy bot jej nie potrzebuje albo jej nie ma – broń.
+        goal – cel w trybie flag: wtedy liczy się tylko to, co leży po drodze (GUN_DETOUR – tylko w ataku) albo blisko niej (KIT_DETOUR)."""
+        me, m = self.p, self.map
+        kits, guns = self.wanted_items(server, now)
+        if goal is not None and self.errand != "attack":
+            guns = {}
+        start = m.node_at(me.x, me.y, me.z)
+        if start is None or not (kits or guns):
+            return None
+        field = None
+        if goal is not None:
+            end = m.node_at(*goal)
+            field = self.via[1] if self.via else m.distance_field((end,)) if end is not None else None
+            if field is None or field[start] < 0:
+                return None
+        gun = None
+        for node, steps in m.walk_from(start, None if goal is None else ITEM_REACH):
+            if node not in kits and (gun or node not in guns):
+                continue
+            if field is not None and (field[node] < 0 or steps + field[node] - field[start]
+                                      > (KIT_DETOUR if node in kits else GUN_DETOUR)):
+                continue
+            if node in kits:
+                return kits[node], steps
+            gun = guns[node], steps
+            if not kits:
+                break
+        return gun
+
+    def item_move(self, server, now, goal=None):
+        """Kierunek do broni albo beczułki, po którą bot idzie; None = niczego nie szuka."""
+        me = self.p
+        low = me.hp <= LOW_HP
+        if self.item:
+            x, y, z, what, was_low = self.item
+            kit = isinstance(what, int) and self.map.items[what][3] == HEALTH_CHAR
+            if now >= self.item_until:                   # nie może dojść (np. ktoś stoi na drodze)
+                self.item, self.next_item = None, now + 5 * ITEM_CHECK
+            elif low != was_low or not (low if kit else not me.owned) or not self.item_lies(server, what, now):
+                self.item, self.next_item = None, now    # już ma, ktoś zabrał albo pilniejsza jest beczułka
+        if self.item is None:
+            if now < self.next_item or not (low or not me.owned):
+                return None
+            if goal is None and not server.take_plan():  # szukanie po całej mapie: najwyżej kilka botów na tick
+                return None
+            found = self.find_item(server, now, goal)
+            if found is None:
+                self.next_item = now + ITEM_CHECK * random.uniform(0.8, 1.2)
+                return None
+            self.item = (*found[0], low)
+            self.item_until = now + 3.0 + found[1] * 0.5
+            self.roam_goal = None
+        return self.follow_path(self.item[:3], now)
 
     def choose_route(self, server, goal, detour):
         """Wybiera drogę do dalekiego celu: prosto albo przez jedno z miejsc GameMap.route_points – tę, którą
@@ -206,7 +322,7 @@ class BotBrain:
     def ctf_move(self, server, goal, now):
         """Bieg w trybie flag: nowe zadanie (atak, powrót z flagą) = nowe zwyczaje i nowa droga."""
         me = self.p
-        own, enemy = server.flags[me.team], server.flags[1 - me.team]
+        own, enemy = server.rules.flags[me.team], server.rules.flags[1 - me.team]
         if enemy.carrier is me and goal == self.map.flag_bases[me.team]:
             errand = "home"
         elif own.state != "base":
@@ -215,12 +331,15 @@ class BotBrain:
             errand = "escort" if enemy.carrier else "attack"
         if errand != self.errand:
             self.errand = errand
-            self.via = None
+            self.via = self.item = None
             self.new_habits([b.brain for b in server.players.values()
                              if b.is_bot and b is not me and b.alive and b.team == me.team])
             self.next_plan = now
             if errand in ("attack", "home"):
                 self.choose_route(server, goal, DETOUR if errand == "attack" else DETOUR_HOME)
+        move = self.item_move(server, now, goal)
+        if move is not None:
+            return move
         if self.via:
             node, field = self.via
             here = self.map.node_at(me.x, me.y, me.z)
@@ -273,8 +392,17 @@ class BotBrain:
             self.plan_goal = key
             self.next_plan = now + REPLAN_EVERY * random.uniform(0.8, 1.2)
         while self.path and math.hypot(self.path[0][0] - me.x, self.path[0][1] - me.y) < 0.15:
+            if len(self.path) > 1 and self.falling():
+                break
             self.path.pop(0)
         return math.atan2(self.path[0][1] - me.y, self.path[0][0] - me.x) if self.path else None
+
+    def falling(self):
+        """Czy bot jest nad dziurą w stropie, ale jeszcze trzyma się jej brzegu: musi dojść do środka i spaść, zanim pójdzie dalej
+        (dalsza droga prowadzi już pod stropem)."""
+        me = self.p
+        floor = self.map.surface_in_cell(int(me.x), int(me.y), me.z)
+        return floor is not None and me.z - floor > 1.0
 
     def tailing(self, x, y, dx, dy):
         """Ilu kolegów biegnie tuż przed miejscem (x, y) tym samym torem w kierunku (dx, dy)."""
@@ -350,8 +478,12 @@ class BotBrain:
         if seen:
             dist, ang, target, _ = seen
             self.hunt = (target.x, target.y, target.z, now + HUNT_TIME)
-            self.roam_goal = None
+            self.roam_goal = self.item = None
             return self.combat_move(dist, ang, now)
+        if me.hp <= LOW_HP:                       # ranny: beczułka jest ważniejsza niż pościg
+            move = self.item_move(self.server, now)
+            if move is not None:
+                return move
         if self.hunt and now < self.hunt[3]:
             hx, hy, hz = self.hunt[:3]
             if math.hypot(hx - me.x, hy - me.y) > 0.6 or self.map.has_upper and abs(hz - me.z) > 1.0:
@@ -359,6 +491,9 @@ class BotBrain:
                 if move is not None:
                     return move
             self.hunt = None
+        move = self.item_move(self.server, now)
+        if move is not None:
+            return move
         if self.roam_goal is None or (math.hypot(self.roam_goal[0] - me.x, self.roam_goal[1] - me.y) < 0.6
                                       and (not self.map.has_upper or abs(self.roam_goal[2] - me.z) < 1.0)):
             if not self.server.take_plan():       # 0.2.1.4: na początku rundy wszystkie boty chcą drogę naraz
@@ -371,30 +506,114 @@ class BotBrain:
             return me.a
         return self.follow_path(self.roam_goal, now)
 
+    # --- podkładanie bomby --------------------------------------------------
+    def guard(self, center, now):
+        """Pilnuje miejsca center: chodzi między losowymi punktami w pobliżu, w każdym chwilę stoi i się rozgląda."""
+        me = self.p
+        if self.spot is not None and math.hypot(self.spot[0] - me.x, self.spot[1] - me.y) < 0.6:
+            if now < self.spot_until:
+                me.a += 0.02 * self.strafe_dir
+                return None
+            self.spot = None
+        if self.spot is None or math.hypot(self.spot[0] - center[0], self.spot[1] - center[1]) > GUARD_RANGE:
+            if not self.server.take_plan():
+                return None
+            m = self.map
+            start = m.node_at(*center)
+            nodes = m.nav_graph()[1]
+            near = [nodes[i] for i, _ in m.walk_from(start, int(GUARD_RANGE))] if start is not None else []
+            near = [n for n in near if math.hypot(n[0] + 0.5 - center[0], n[1] + 0.5 - center[1]) > 2.0] or near
+            if not near:
+                return self.follow_path(center, now)
+            x, y, z = random.choice(near)
+            self.spot = (x + 0.5, y + 0.5, z)
+        self.spot_until = now + random.uniform(*GUARD_WAIT)      # odliczanie zaczyna się, gdy bot dojdzie
+        return self.follow_path(self.spot, now)
+
+    def work(self, spot, now, safe):
+        """Podchodzi do spot i trzyma E (podkłada albo rozbraja); nie zaczyna, dopóki nie jest bezpiecznie (safe)."""
+        me = self.p
+        if math.hypot(spot[0] - me.x, spot[1] - me.y) < 0.6 and self.server.rules.can_work(me):
+            me.using = safe or me.using
+            return None
+        return self.follow_path(spot, now)
+
+    def bomb_move(self, server, seen, now):
+        """Podkładanie bomby: (kierunek ruchu, czy bot walczy – wtedy rusza się jak w walce drużynowej)."""
+        me, rules = self.p, server.rules
+        bomb, m = rules.bomb, self.map
+        busy, me.using = me.using, False
+        attacker = me.team == rules.attackers
+        planted = bomb.state == "planted"
+        mates = [b for b in server.players.values() if b.is_bot and b.alive and b.team == me.team]
+        if attacker and bomb.carrier is me:
+            spots = m.hive_places()[rules.target]
+            spot = spots[me.id % len(spots)]
+            me.using = busy
+            return self.work(spot, now, not seen), False
+        if planted and not attacker:
+            # rozbraja bot, który ma najbliżej (chyba że robi to już człowiek), reszta osłania
+            human = any(not p.is_bot and rules.working(p) for p in server.players.values())
+            closest = min(mates, key=lambda b: (not rules.working(b), math.hypot(b.x - bomb.x, b.y - bomb.y)))
+            if closest is me and not human:
+                left = rules.until - now
+                me.using = busy
+                if not seen or busy or left < DEFUSE_RUSH:
+                    return self.work((bomb.x, bomb.y, bomb.z), now, not seen or left < DEFUSE_RUSH), False
+                me.using = False
+        if seen:
+            self.spot = self.item = None
+            return self.combat_move(seen[0], seen[1], now), True
+        if attacker and bomb.state == "dropped":
+            closest = min(mates, key=lambda b: math.hypot(b.x - bomb.x, b.y - bomb.y))
+            if closest is me:
+                return self.follow_path((bomb.x, bomb.y, bomb.z), now), False
+        if not planted and (me.hp <= LOW_HP or now < rules.started + GUN_TIME):
+            move = self.item_move(server, now)           # najpierw broń, ranny – beczułka
+            if move is not None:
+                return move, False
+        if planted:
+            center = bomb.x, bomb.y, bomb.z
+            if attacker and rules.works:                 # ktoś rozbraja – biegiem do niego
+                return self.follow_path(center, now), False
+        elif not attacker:                               # obrońcy po równo przy obu ulach
+            order = sorted(b.id for b in mates)
+            center = m.hive_places()[(order.index(me.id) + rules.number) % len(m.hives)][0]
+        elif bomb.carrier is not None and not bomb.carrier.is_bot:
+            center = bomb.x, bomb.y, bomb.z              # bombę niesie człowiek: boty idą z nim
+        else:
+            center = m.hive_places()[rules.target][0]
+        return self.guard(center, now), False
+
     # --- jedna klatka -----------------------------------------------------
     def think(self, server, now, dt):
         me = self.p
-        if not me.alive or server.round_over:
-            return
         self.server = server
+        if not me.alive or server.round_over or server.rules.frozen:
+            return
         self.level = getattr(server, "bot_level", DEFAULT_LEVEL)
         seen = self.visible_enemy(server)
-        goal = self.ctf_goal(server) if server.ctf else None
+        goal = self.ctf_goal(server) if server.rules.flags else None
+        fight = bool(seen)
 
         # ruch
         if goal:
             move_ang = self.ctf_move(server, goal, now)
+        elif server.mode == MODE_BOMB and server.rules.stage == "play":
+            move_ang, fight = self.bomb_move(server, seen, now)
         else:
             move_ang = self.dm_move(seen, now)
         self.heading = move_ang
         if move_ang is not None:
             # w walce (każdy na każdego) szybkość zależy od poziomu; w drodze i w CTF jak dawniej
-            step = MOVE_SPEED * (self.run_speed if goal or not seen else by_level(self.level, *COMBAT_SPEED)) * dt
+            step = MOVE_SPEED * (self.run_speed if goal or not fight else by_level(self.level, *COMBAT_SPEED)) * dt
             nx, ny = self.map.move_with_collision(me.x, me.y, math.cos(move_ang) * step, math.sin(move_ang) * step, me.z)
             if not goal and abs(nx - me.x) + abs(ny - me.y) < step * 0.3:
-                if seen:                          # w walce ściana z boku – biegnij w drugą stronę
+                if fight:                         # w walce ściana z boku – biegnij w drugą stronę
                     self.strafe_dir = -self.strafe_dir
                     self.strafe_until = now + strafe_time(self.level)
+                elif self.item:                   # utknął w drodze po broń albo beczułkę
+                    self.item, self.next_item = None, now + 2 * ITEM_CHECK
                 elif self.roam_goal is not None:  # utknął w drodze – inny cel
                     self.roam_goal, self.path = None, []
                 else:
@@ -408,7 +627,7 @@ class BotBrain:
         me.z = self.map.ground_height(me.x, me.y, me.z)    # boty nie skaczą; ze stopni i z piętra schodzą od razu
 
         # celowanie i strzał
-        if seen:
+        if seen and not me.using:
             _, ang, target, pitch = seen
             if target.id != self.target_id:
                 self.target_id, self.seen_since = target.id, now

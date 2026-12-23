@@ -40,13 +40,15 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    Za pierwszym razem: mapa nr 1, 6 botów, poziom botów 30.
    Później: tak jak ostatnio.
 3. Chcesz coś zmienić? Po lewej stronie okna wybierz:
-   a) MAPĘ - z listy (przycisk ze strzałką w kółku odświeża listę,
+   a) TRYB GRY - "Flagi (CTF)", "Walka drużynowa",
+      "Każdy na każdego" albo "Podkładanie bomby".
+   b) MAPĘ - z listy. Widać na niej tylko mapy, które pasują do
+      wybranego trybu (przycisk ze strzałką w kółku odświeża listę,
       gdy dodasz nową mapę).
-   b) TRYB GRY - "Flagi (CTF)", "Drużynowa" albo
-      "Każdy na każdego".
-   c) DO ILU WYGRYWA SIĘ RUNDĘ: w trybie flag - ile flag,
+   c) DO ILU SIĘ GRA: w trybie flag - ile flag,
       w trybie "Każdy na każdego" - ile fragów (zestrzeleń misiów),
-      w trybie "Drużynowa" - ile fragów całej drużyny.
+      w trybie "Walka drużynowa" - ile fragów całej drużyny,
+      w trybie "Podkładanie bomby" - ile wygranych rund.
    d) BOTY (misie sterowane przez komputer): od 0 do 16.
       Przykład: 6 -> w grze zawsze będzie 6 misiów.
       Gdy dołączy człowiek, jeden bot znika i robi mu miejsce.
@@ -76,9 +78,12 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
    (np. "Miś 2"). Nazwy "Bot-..." mają tylko boty.
    Pole "Przedrostek Bot-" w oknie serwera: gdy jest odznaczone, boty
    nazywają się bez "Bot-" (np. "Gumiś" zamiast "Bot-Gumiś").
-   PRZYDZIAŁ DO DRUŻYN (flagi i walka drużynowa) - przełącznik:
+   PRZYDZIAŁ DO DRUŻYN - przełącznik:
    "Autobalans" - drużyny dobiera serwer i o nic nie pyta.
    "Wybierają gracze" - każdy sam wybiera drużynę, gdy wchodzi do gry.
+   Suwak "Według skuteczności" (tylko przy "Autobalans") - co kilka
+   meczów (od 5 do 20) serwer dzieli graczy tak, żeby obie drużyny
+   były podobnie silne. Wtedy nie można samemu zmienić drużyny.
    Po zmianie kliknij [Restart].
    Przycisk "Zablokowane nicki" pokazuje listę - tam możesz
    nick ODBLOKOWAĆ albo dopisać nowy ręcznie.
@@ -135,6 +140,7 @@ STEROWANIE
   Kółko myszy ....... zmiana broni
   W A S D ........... chodzenie (przód, lewo, tył, prawo)
   Spacja ............ skok
+  E (trzymaj) ....... podłóż albo rozbrój bombę (przy ulu)
   Tab ............... tabela wyników
   1 2 3 4 ........... głosowanie po rundzie (mapa, tryb gry)
   Esc ............... menu: imię, czułość myszy, pole widzenia,
@@ -252,6 +258,17 @@ NABOJE
 
 
 ---------------------------------------------------------------------
+BECZUŁKI Z MIODKIEM
+---------------------------------------------------------------------
+- Mała drewniana beczułka z miodkiem stoi na ziemi. Znajdziesz
+  ją na wszystkich mapach z gry.
+- Przejdź przez nią, a dostaniesz 60 HP (najwyżej do 100).
+- Gdy masz pełne zdrowie, beczułka zostaje na miejscu.
+- Po 30 sekundach w tym samym miejscu stoi nowa.
+- Uwaga: boty też chodzą po broń i po beczułki!
+
+
+---------------------------------------------------------------------
 ZASADY (tryb "Zdobądź flagę")
 ---------------------------------------------------------------------
 - Drużyny: misie BRUNATNE i misie POLARNE.
@@ -286,13 +303,39 @@ ZASADY (tryb "Walka drużynowa")
 
 
 ---------------------------------------------------------------------
+ZASADY (tryb "Podkładanie bomby")
+---------------------------------------------------------------------
+- Na mapie stoją dwa ULE: A i B. Na ekranie widać, w którą stronę
+  do nich iść i jak są daleko.
+- Jedna drużyna PODKŁADA BOMBĘ, druga BRONI ULI. W następnej
+  rundzie zamieniacie się.
+- Masz bombę? Podejdź do ula A albo B i TRZYMAJ KLAWISZ E przez
+  3 sekundy. Nie odchodź i nie puszczaj!
+- Podłożona bomba tyka i wybucha, zwykle po 30
+  sekundach (można to zmienić na serwerze). Drużyna, która
+  ją podłożyła, musi jej teraz pilnować.
+- Bronisz uli? Podejdź do podłożonej bomby i TRZYMAJ KLAWISZ E
+  przez 6 sekund, a ją rozbroisz.
+- Kto trzyma E, ten nie strzela. Poproś kolegę o osłonę!
+- Miś z bombą padł? Bomba leży na ziemi. Podniesie ją każdy
+  z jego drużyny, kto na nią wejdzie.
+- Na początku rundy jest odliczanie: 5, 4, 3, 2, 1, start!
+- Kto padnie, NIE WRACA do końca rundy. Oglądasz wtedy kolegę
+  z drużyny. Kliknij myszką, a zobaczysz następnego.
+- Padli wszyscy ludzie? Boty grają jeszcze 20 sekund i też
+  odpadają. Wygrywa drużyna, która miała w rundzie więcej
+  fragów. Gdy bomba leży już przy ulu, gra czeka, co z nią będzie.
+- Drużyna, która pierwsza wygra 5 rund, wygrywa mecz.
+
+
+---------------------------------------------------------------------
 KONIEC RUNDY I GŁOSOWANIE
 ---------------------------------------------------------------------
 - W trybie "Każdy na każdego" wygrywa miś, który pierwszy
   zestrzeli 15 misiów (u góry ekranu widać, kto prowadzi).
-- Po każdej rundzie gracze głosują:
-  1. najpierw na TRYB GRY - flagi, walka drużynowa
-     albo każdy na każdego,
+- Po każdej rundzie gracze głosują (w "Podkładaniu bomby"
+  dopiero po całym meczu):
+  1. najpierw na TRYB GRY,
   2. potem na NASTĘPNĄ MAPĘ - pierwsza opcja to "Nie zmieniaj"
      (gramy dalej na tej samej mapie), pod nią 5 losowych innych
      map, na których da się grać w wybranym trybie.
@@ -335,9 +378,8 @@ GRA NIE ZNAJDUJE SERWERA? Sprawdź po kolei:
    kliknij swoją sieć -> wybierz "Sieć PRYWATNA".
    W sieci "publicznej" Windows blokuje grę.
    Albo zainstaluj grę jeszcze raz (dla wszystkich użytkowników)
-   i na pytanie "Zezwolić na grę w sieci także wtedy, gdy Windows
-   uzna sieć za PUBLICZNĄ?" odpowiedz "Tak". Wtedy typ sieci
-   nie ma znaczenia.
+   i zaznacz też pole "Zezwalaj na grę w sieciach publicznych".
+   Wtedy typ sieci nie ma znaczenia.
 5. Ostatnia deska ratunku - podaj adres serwera ręcznie:
    a) Na pulpicie kliknij prawym przyciskiem ikonę "Miśki LL"
       -> Właściwości.
@@ -358,13 +400,16 @@ WŁASNE MAPY
 ---------------------------------------------------------------------
 1. Menu Start -> Miśki LL -> "Edytor map".
    Edytor otworzy się w przeglądarce internetowej.
-2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty).
-   Zaznacz "Tryby gry", do których jest Twoja mapa - jeden, dwa
+2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty,
+   bronie, beczułki i ule).
+   Zaznacz "Tryby gry", do których jest Twoja mapa - jeden, kilka
    albo wszystkie. Bez tego nie da się na niej zagrać.
-   Flagi są potrzebne tylko do trybu "Przechwytywanie flagi".
+   Flagi są potrzebne tylko do trybu "Przechwytywanie flagi",
+   a ule A i B tylko do trybu "Podkładanie bomby".
 3. Kliknij "Zapisz mapę" i zapisz plik w folderze "Moje mapy"
    (Menu Start -> Miśki LL -> "Moje mapy").
-4. W oknie serwera wybierz swoją mapę z listy i kliknij [Restart].
+4. W oknie serwera wybierz tryb, potem swoją mapę z listy i kliknij
+   [Restart].
    Twoje mapy mają na liście dopisek "(moja)".
 Gdy zamkniesz edytor bez zapisu, przeglądarka zapyta, czy na pewno.
 A gdy mimo to go zamkniesz - przy następnym otwarciu edytor zapyta,

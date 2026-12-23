@@ -3,9 +3,11 @@
 Edytor map ma własną kopię zasad ruchu (słupki kratek, murki, osiągalność: buildWorld, reachable, check),
 a serwer – common.GameMap i mapa.problems. Ten skrypt wycina model z edytor_map_zrodlo.html, uruchamia go
 w Node.js i dla każdej mapy z folderu mapy/ (wszystkie tryby) oraz dla wielu jej losowo zepsutych odmian
-(ściany, wysokości, usunięte starty i flagi) porównuje werdykt: „da się grać” / „nie da się”.
+(ściany, wysokości, usunięte starty, flagi i ule) porównuje werdykt: „da się grać” / „nie da się”.
 
-Uruchomienie:  python sprawdz_edytor.py [ile_odmian_na_mapę=40]
+Od 0.2.2.0 w odmianach pojawiają się też beczułki ('+'), a od 0.3.0.0 w trybie bomby ule przestawione w losowe miejsca.
+
+Uruchomienie:  python sprawdz_edytor.py [ile_odmian_na_mapę=40] [kawałek nazwy pliku mapy – tylko te mapy]
 Kod wyjścia 0 = edytor i gra zgadzają się wszędzie, 1 = są różnice (wypisuje przykłady), 2 = brak Node.js.
 Wymaga Node.js (https://nodejs.org) – to narzędzie autora, gra go nie potrzebuje.
 """
@@ -35,7 +37,7 @@ const out = [];
 for (const c of cases) {
   let msgs = [], ok;
   try {
-    map = fromJSON(c.data); map.dm = c.mode === "dm"; map.tdm = c.mode === "tdm"; map.ctf = c.mode === "ctf"; world = buildWorld(map);
+    map = fromJSON(c.data); for (const [k] of MODES) map[k] = c.mode === k; world = buildWorld(map);
     const holder = { innerHTML: "" };
     document.getElementById = () => holder;
     ok = check();
@@ -64,7 +66,7 @@ def python_verdict(data, mode):
     return not errors, errors
 
 
-def mutate(data, rng):
+def mutate(data, rng, mode):
     """Losowo zepsuta kopia mapy: ściany, wysokości, usunięte starty/flagi – w środku mapy, bez brzegu."""
     d = copy.deepcopy(data)
     stories = d["stories"] if "stories" in d else [d]
@@ -82,26 +84,34 @@ def mutate(data, rng):
             if tiles[y][x] not in "#WM-":
                 heights[y][x] = str(rng.randint(0, 6))
         elif kind < 0.85:
-            tiles[y][x] = "." if k == 0 or tiles[y][x] != "-" else "-"
+            tiles[y][x] = rng.choice(".+") if k == 0 or tiles[y][x] != "-" else "-"
         else:                                   # zabierz start albo flagę
             for yy in range(h):
                 for xx in range(w):
-                    if tiles[yy][xx] in "SbpBP" and rng.random() < 0.2:
+                    if tiles[yy][xx] in "SbpBP12" and rng.random() < 0.2:
                         tiles[yy][xx] = "."
         st["tiles"] = ["".join(r) for r in tiles]
         st["heights"] = ["".join(r) for r in heights]
+    if mode == "bomb" and rng.random() < 0.6:       # ul w innym miejscu (czasem ciasnym albo odciętym)
+        hive = rng.choice("12")
+        for st in stories:
+            st["tiles"] = [r.replace(hive, ".") for r in st["tiles"]]
+        st = rng.choice(stories)
+        x, y = rng.randint(1, w - 2), rng.randint(1, h - 2)
+        st["tiles"][y] = st["tiles"][y][:x] + hive + st["tiles"][y][x + 1:]
     return d
 
 
 def main(argv):
     variants = int(argv[0]) if argv else 40
+    paths = sorted(glob.glob(os.path.join(ROOT, "mapy", f"*{argv[1] if len(argv) > 1 else ''}*.json")))
     node = shutil.which("node") or shutil.which("nodejs")
     if not node:
         print("Brak Node.js – zainstaluj go (https://nodejs.org), żeby porównać edytor z grą.")
         return 2
     rng = random.Random(1)
     cases = []
-    for path in sorted(glob.glob(os.path.join(ROOT, "mapy", "*.json"))):
+    for path in paths:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         name = os.path.basename(path)
@@ -109,7 +119,7 @@ def main(argv):
         for mode in modes:
             cases.append((f"{name} {mode}", data, mode))
             for i in range(variants):
-                cases.append((f"{name} {mode} odmiana {i + 1}", mutate(data, rng), mode))
+                cases.append((f"{name} {mode} odmiana {i + 1}", mutate(data, rng, mode), mode))
     with tempfile.TemporaryDirectory() as tmp:
         js = os.path.join(tmp, "model.js")
         with open(js, "w", encoding="utf-8") as f:
@@ -130,7 +140,7 @@ def main(argv):
         else:
             differ.append((label, py_ok, py_msgs, js["ok"], js["msgs"]))
     good = sum(1 for (_, d, c), js in zip(cases, js_out) if js["ok"])
-    print(f"Przypadków: {len(cases)} (map w folderze mapy/: {len(glob.glob(os.path.join(ROOT, 'mapy', '*.json')))}, "
+    print(f"Przypadków: {len(cases)} (map: {len(paths)}, "
           f"po {variants} odmian na tryb); grywalnych według edytora: {good}; zgodnych werdyktów: {ok_count}")
     if differ:
         print(f"RÓŻNICE: {len(differ)}")

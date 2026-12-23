@@ -19,22 +19,29 @@ import shutil
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_CTF, MODE_DM, MODE_TDM, TEAM_FRAG_LIMIT
+from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT
 
 FILE_NAME = "serwer.cfg"
 FRAG_LIMIT_MAX = 50                          # najwięcej fragów do wygranej, jakie da się ustawić
 TEAM_FRAG_LIMIT_MAX = 100                    # ...i fragów całej drużyny (walka drużynowa)
+BOMB_FUSE_MIN, BOMB_FUSE_MAX = 15, 180       # podkładanie bomby: ile sekund od podłożenia do wybuchu
+BOTS_ALONE_MIN, BOTS_ALONE_MAX = 5, 120      # podkładanie bomby: ile sekund boty grają bez ludzi
+ROUNDS_LIMIT_MAX = 20                        # ...i wygranych krótkich rund (podkładanie bomby)
 TEAMS_AUTO, TEAMS_CHOICE = "auto", "wybor"   # 0.1.1.0: kto dobiera drużyny
 FIRST_MAP = "lesna_polana_32_21.json"        # pierwsze uruchomienie: mała, prosta mapa
 
 
 class Setting:
     """Jedno ustawienie: nazwa, wartość domyślna, opis (komentarz w pliku) i dozwolone wartości:
-    zakres (low, high) dla liczb, lista choices dla słów, bool = tak/nie, inaczej dowolny tekst."""
+    zakres (low, high) dla liczb (z off_zero także 0 = wyłączone), lista choices dla słów, bool = tak/nie, inaczej dowolny tekst."""
 
-    def __init__(self, name, default, about, low=None, high=None, choices=None):
+    def __init__(self, name, default, about, low=None, high=None, choices=None, off_zero=False):
         self.name, self.default, self.about = name, default, about
-        self.low, self.high, self.choices = low, high, choices
+        self.low, self.high, self.choices, self.off_zero = low, high, choices, off_zero
+
+    def clamp(self, number):
+        """Najbliższa dozwolona liczba."""
+        return 0 if self.off_zero and number <= 0 else max(self.low, min(self.high, number))
 
     def parse(self, text):
         """(wartość, opis błędu albo None)."""
@@ -46,11 +53,12 @@ class Setting:
                 return False, None
             return self.default, f"może być tylko „tak” albo „nie”; przyjmuję „{self.to_text(self.default)}”"
         if self.low is not None:
+            allowed = f"od {self.low} do {self.high}" + (" albo 0" if self.off_zero else "")
             if not re.fullmatch(r"[+-]?[0-9]{1,9}", text):
-                return self.default, f"to musi być liczba od {self.low} do {self.high}; przyjmuję {self.default}"
-            value = max(self.low, min(self.high, int(text)))
+                return self.default, f"to musi być liczba {allowed}; przyjmuję {self.default}"
+            value = self.clamp(int(text))
             if value != int(text):
-                return value, f"dozwolone są liczby od {self.low} do {self.high}; przyjmuję {value}"
+                return value, f"dozwolone są liczby {allowed}; przyjmuję {value}"
             return value, None
         if self.choices:
             word = text.casefold().replace("ó", "o")
@@ -65,7 +73,7 @@ class Setting:
         if type(value) is not type(self.default):
             return False
         if self.low is not None:
-            return self.low <= value <= self.high
+            return self.clamp(value) == value
         return not self.choices or value in self.choices
 
     @staticmethod
@@ -83,13 +91,23 @@ SETTINGS = [
                                 "Mapa z folderu Dokumenty/MiskiLL/mapy: moje/plik.json, pobrana z innego serwera: pobrane/plik.json",
                                 "Można też podać pełną ścieżkę do pliku."]),
     Setting("tryb", MODE_CTF, ["Tryb gry: ctf = flagi (dwie drużyny), tdm = walka drużynowa (dwie drużyny, bez flag),",
-                               "dm = każdy na każdego"], choices=(MODE_CTF, MODE_TDM, MODE_DM)),
+                               "dm = każdy na każdego, bomb = podkładanie bomby przy ulach (krótkie rundy bez odradzania)"], choices=(MODE_CTF, MODE_TDM, MODE_DM, MODE_BOMB)),
     Setting("limit", CAPTURE_LIMIT, ["Tryb flag: ile przechwyceń wygrywa rundę (1–20)"], 1, 20),
     Setting("fragi", FRAG_LIMIT, [f"Każdy na każdego: ile fragów wygrywa rundę (1–{FRAG_LIMIT_MAX})"], 1, FRAG_LIMIT_MAX),
     Setting("fragi_druzyn", TEAM_FRAG_LIMIT, [f"Walka drużynowa: ile fragów całej drużyny wygrywa rundę (1–{TEAM_FRAG_LIMIT_MAX})"],
             1, TEAM_FRAG_LIMIT_MAX),
-    Setting("druzyny", TEAMS_AUTO, ["Przydział do drużyn (tryby ctf i tdm): auto = dobiera serwer, wybor = wybierają gracze"],
+    Setting("rundy", ROUNDS_LIMIT, [f"Podkładanie bomby: ile wygranych rund daje wygrany mecz (1–{ROUNDS_LIMIT_MAX})"],
+            1, ROUNDS_LIMIT_MAX),
+    Setting("wybuch", int(BOMB_FUSE), [f"Podkładanie bomby: po ilu sekundach od podłożenia wybucha bomba ({BOMB_FUSE_MIN}–{BOMB_FUSE_MAX})"],
+            BOMB_FUSE_MIN, BOMB_FUSE_MAX),
+    Setting("boty_same", BOTS_ALONE, ["Podkładanie bomby: po ilu sekundach od odpadnięcia z rundy ostatniego człowieka odpadają też",
+                                      f"wszystkie boty i runda się kończy ({BOTS_ALONE_MIN}–{BOTS_ALONE_MAX})"], BOTS_ALONE_MIN, BOTS_ALONE_MAX),
+    Setting("druzyny", TEAMS_AUTO, ["Przydział do drużyn (we wszystkich trybach poza dm): auto = dobiera serwer, wybor = wybierają gracze"],
             choices=(TEAMS_AUTO, TEAMS_CHOICE)),
+    Setting("wyrownywanie", 0, ["Co ile meczów podzielić graczy na drużyny o podobnej skuteczności (5–20, 0 = nigdy).",
+                                "Skuteczność to fragi, zgony i flagi z ostatnich meczów (plik statystyki.json obok tego pliku).",
+                                "Gdy włączone, drużyny zawsze dobiera serwer – gracze ich nie wybierają ani nie zmieniają."],
+            5, 20, off_zero=True),
     Setting("boty", 6, ["Miejsca dla botów (0–16); każdy człowiek zajmuje miejsce jednego bota, 0 = bez botów"], 0, 16),
     Setting("poziom", 30, [f"Poziom botów, czyli ile strzałów na 100 trafiają ({LEVEL_MIN}–{LEVEL_MAX})"], LEVEL_MIN, LEVEL_MAX),
     Setting("przedrostek", True, ["Przedrostek „Bot-” przed imionami botów: tak = „Bot-Gumiś”, nie = „Gumiś”"]),

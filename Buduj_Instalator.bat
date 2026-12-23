@@ -132,6 +132,9 @@ if errorlevel 1 goto :fail
 rem numer wersji ma byc ten sam w common.py, wersja.txt, edytor_map.html i CHANGELOG.md
 %PY% sprawdz_wersje.py
 if errorlevel 1 goto :fail
+rem pliki gry nie moga siegac po nazwy, ktorych w innych plikach juz nie ma
+%PY% sprawdz_nazwy.py
+if errorlevel 1 goto :fail
 rem przepis MiskiLL.spec jest zapisany na koncu tego pliku (za znacznikiem)
 %PY% -c "import sys; m='### '+'MiskiLL.spec ###'; t=open(sys.argv[1], encoding='ascii').read(); open('MiskiLL.spec', 'w', encoding='ascii').write(t.split(m)[-1].lstrip())" "%~f0"
 if errorlevel 1 goto :fail

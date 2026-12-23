@@ -18,6 +18,7 @@ import random
 import secrets
 import socket
 import sys
+import textwrap
 import threading
 
 import dziennik
@@ -25,13 +26,13 @@ import settings
 
 from common import (
     EYE_HEIGHT, FIRE_COOLDOWN, GAME_PORT, GAME_VERSION, GRAVITY,
-    JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_CTF, MODE_NAMES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
+    BOMB_REACH, HIVES, JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_BOMB, MODE_CTF, MODE_NAMES, ROUND_MODES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
     EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
-    TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, decode, encode, enlarge_buffers, quiet_udp_errors,
+    TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, clean_text, decode, encode, enlarge_buffers, quiet_udp_errors,
     clock, keep_apart, pellet_offsets,
     SHOTGUN_PELLETS, SHOTGUN_RANGE, TEST_BUILD, WEAPON_NAMES, WEAPON_PISTOL, WEAPON_SHOTGUN,
     RIFLE_BURST, WEAPON_RIFLE, SHOTGUN_CHAR,
-    WEAPONS, WEAPON_SMG, WEAPON_BAZOOKA, SMG_BURST,
+    HEALTH_CHAR, WEAPONS, WEAPON_SMG, WEAPON_BAZOOKA, SMG_BURST,
     BAZOOKA_SPEED, BAZOOKA_FRAGMENTS, BAZOOKA_RANGE, ITEM_WEAPONS, WEAPON_SNIPER, SNIPER_RELOAD,
     RELOAD_TIMES, WEAPON_STATS, player_from_list, shot_from_list, PLAYER_SLOW,
 )
@@ -103,6 +104,10 @@ SNIPER_VIEW_POS = (0.25, -0.29, 0.42)
 SNIPER_VIEW_SCALE = 0.85
 SNIPER_MUZZLE_OFFSET = (SNIPER_VIEW_POS[0], SNIPER_VIEW_POS[1] + SNIPER_BARREL_Y * SNIPER_VIEW_SCALE,
                         SNIPER_VIEW_POS[2] + SNIPER_MUZZLE_Z * SNIPER_VIEW_SCALE)
+BOMB_STATES = ("carried", "dropped", "planted", "boom", "defused")
+WATCH_DELAY = 1.6                     # tryby rundowe: tyle sekund po śmierci gra pokazuje kolegę z drużyny
+HIVE_NEAR = 6.0                       # bliżej niż tyle kratek widać literę nad ulem, dalej – znacznik na ekranie
+WATCH_BACK, WATCH_UP = 2.6, 1.9       # kamera za kolegą: tyle kratek z tyłu i tyle nad jego stopami
 PICKUP_RANGE = 25.0                   # 0.2.1.6: broń na ziemi widać z tylu kratek (w lunecie SNIPER_ZOOM razy dalej)
 PICKUP_CHECK = 0.2                    # co tyle sekund gra sprawdza, która broń jest w zasięgu
 SNIPER_ZOOM = 3.0                     # przybliżenie lunety (pole widzenia 3 razy węższe; 0.0.6.13: o 40% mniej, było 5)
@@ -233,6 +238,26 @@ def clean_flag(f):
             "z": _num(f.get("z", 0.0)), "c": _int(f.get("c", 0))}
 
 
+def clean_round(r):
+    """Tryby rundowe: stan rundy, jej numer, sekundy do końca stanu, ile misiów zostało, kto wygrał, napis i kto atakuje."""
+    if r.get("s") not in ("wait", "start", "play", "pause"):
+        raise ValueError("zły stan rundy")
+    alive = _list(r.get("al", [0, 0]))
+    if len(alive) != len(TEAM_NAMES):
+        raise ValueError("zła liczba misiów")
+    return {"s": r["s"], "n": _int(r.get("n", 0), 0), "t": _num(r.get("t", 0.0), 0.0, 3600.0),
+            "al": [_int(v, 0, 1000) for v in alive], "w": _int(r.get("w", -1), -1, len(TEAM_NAMES) - 1),
+            "x": clean_text(r.get("x", ""), 120), "at": _team(r.get("at"))}
+
+
+def clean_bomb(b):
+    if b.get("st") not in BOMB_STATES:
+        raise ValueError("zły stan bomby")
+    return {"st": b["st"], "x": _num(b["x"]), "y": _num(b["y"]), "z": _num(b["z"]), "c": _int(b.get("c", 0)),
+            "h": _int(b.get("h", -1), -1, len(HIVES) - 1),
+            "w": {_int(pid): _num(k, 0.0, 1.0) for pid, k in _list(b.get("w", []))[:64]}}
+
+
 def clean_shot(row):
     sh = shot_from_list(row)                       # 0.1.0.1: strzał przychodzi jako lista (SHOT_FIELDS)
     out = {"o": _int(sh["o"]), "x": _num(sh["x"]), "y": _num(sh["y"]), "z": _num(sh["z"]),
@@ -306,7 +331,9 @@ def clean_state(msg):
             raise ValueError("zły wynik drużyn")
         win = _int(msg.get("win", -1), -1, len(TEAM_NAMES) - 1)
         state["tp"] = {"fl": [clean_flag(f) for f in _list(msg.get("fl", []))],
-                       "ts": [_int(ts[0]), _int(ts[1])], "lim": _int(msg.get("lim", 0)), "win": win}
+                       "ts": [_int(ts[0]), _int(ts[1])], "lim": _int(msg.get("lim", 0)), "win": win,
+                       "r": clean_round(msg["r"]) if msg.get("r") is not None else None,
+                       "b": clean_bomb(msg["b"]) if msg.get("b") is not None else None}
     return state
 
 
@@ -503,7 +530,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     from panda3d.core import WindowProperties
     from ursina import (
         Button, Entity, InputField, Sky, Slider, Text, Texture, Ursina, Vec3, application, camera, color,
-        held_keys, invoke, time as utime, window,
+        held_keys, invoke, scene, time as utime, window,
     )
     from pathlib import Path
 
@@ -706,13 +733,20 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
     # --- Modele broni i misia: modele.py (0.0.6.31) ------------------------
     modele.init()
-    from modele import (TEAM_TAG_COLORS, PICKUP_MODELS, make_bazooka, make_bear, make_pistol, make_rifle,
+    from modele import (TEAM_TAG_COLORS, PICKUP_MODELS, make_bazooka, make_bear, make_bomb, make_hive, make_pistol, make_rifle,
                         make_shotgun, make_smg, make_sniper, show_bear_weapon)
 
     def make_pickup(x, y, z, kind=SHOTGUN_CHAR, dropped=False):
-        """Broń leżąca na kratce (pompka, szturmak, polewaczka, bazia): obraca się powoli nad złotym kółkiem.
+        """Broń leżąca na kratce: obraca się powoli nad złotym kółkiem. Beczułka z miodkiem po prostu stoi na ziemi.
         dropped – broń po zabitym misiu: mniejsze, białe kółko (leży tylko chwilę)."""
         root = Entity(position=map_to_world(x, y, z))
+        root.lying = True             # czy rzecz leży (False = ktoś ją zabrał); widać ją, gdy leży i jest blisko
+        root.spot = x, y              # miejsce na mapie
+        root.spin = None              # obracająca się część (beczułka jej nie ma)
+        if kind == HEALTH_CHAR:
+            shared_model(("podłoga", kind), lambda h: PICKUP_MODELS[kind](h, detail=False, scale=1.15), root, KOLOR_SHADER,
+                         y=0.02, rotation_y=(x * 47 + y * 31) % 360)     # każda trochę inaczej obrócona
+            return root
         Entity(parent=root, model="circle", shader=KOLOR_SHADER, rotation_x=90, y=0.035,   # nad płytą z betonu (0.02)
                color=color.rgba32(255, 255, 255, 120) if dropped else color.rgba32(255, 215, 70, 150),
                scale=0.6 if dropped else 0.9)
@@ -721,8 +755,6 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
         make = PICKUP_MODELS.get(kind, make_shotgun)
         shared_model(("podłoga", kind), lambda h: make(h, detail=False, scale=1.1, rotation_z=90), spin, KOLOR_SHADER)
         root.spin = spin
-        root.lying = True             # czy broń leży (False = ktoś ją zabrał); widać ją, gdy leży i jest blisko
-        root.spot = x, y              # miejsce na mapie
         return root
 
     STRIDE = 2.0                  # tyle kratek miś przechodzi na jeden pełny cykl kroków (0.0.4.7: było 1.25 –
@@ -798,6 +830,16 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                position=map_to_world(x, y, h + 0.06))
         return base
 
+    # --- Ule i bomba (tryb „Podkładanie bomby”) ------------------------------
+    def make_hive_at(hive):
+        """Ul na mapie; stoi w każdym trybie (jest przeszkodą), litera nad nim – tylko w trybie bomby."""
+        x, y, z, kind = hive
+        root = Entity(position=map_to_world(x, y, z))
+        root.body = shared_model("ul-" + kind, lambda h: make_hive(h, kind), root, KOLOR_SHADER)
+        root.letter = Text(HIVES[kind], parent=root, y=2.05, scale=19.55, origin=(0, 0), billboard=True,
+                           color=color.rgb32(255, 225, 90), enabled=False)
+        return root
+
     # --- HUD ------------------------------------------------------------
     crosshair = Text("+", origin=(0, 0), scale=2, color=color.white)   # bez lunety ze sniperką – niewidoczny
     hp_text = Text("", position=(-0.85, -0.42), origin=(-0.5, 0), scale=2.2, color=color.white)
@@ -823,6 +865,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
                             scale=(0.62, 0.045), position=(0, -0.07), enabled=False)
     respawn_bar = Entity(parent=camera.ui, model="quad", color=color.rgb32(255, 215, 70), shader=KOLOR_SHADER,
                          origin=(-0.5, 0), scale=(0.6, 0.03), position=(-0.3, -0.07, -0.01), enabled=False)
+    # Podkładanie i rozbrajanie bomby: pasek rośnie, dopóki gracz trzyma E.
+    work_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.6), shader=KOLOR_SHADER,
+                         scale=(0.42, 0.04), position=(0, -0.29), enabled=False)
+    work_bar = Entity(parent=camera.ui, model="quad", color=color.rgb32(255, 176, 20), shader=KOLOR_SHADER,
+                      origin=(-0.5, 0), scale=(0.0, 0.026), position=(-0.2, -0.29, -0.01), enabled=False)
+    # Znaczniki na ekranie: ule A i B oraz bomba – w którą stronę i ile kratek.
+    markers = [Text("", origin=(0, 0), scale=0.9775, enabled=False) for _ in range(len(HIVES) + 1)]
     # Pasek pobierania mapy: na dole ekranu, gdy gra pobiera od serwera mapę, której jeszcze nie ma.
     MAP_BAR_W = 0.9
     map_bar_bg = Entity(parent=camera.ui, model="quad", color=color.rgba(0, 0, 0, 0.6), shader=KOLOR_SHADER,
@@ -856,7 +905,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     sounds = Sounds(app.loader, os.path.join(here, "dzwieki"),
                     names=("strzal", "plask", "trafienie", "krok1", "krok2", "krok3", "krok4", "krok5",
                            "strzelba", "przeladowanie", "podniesienie", "karabin",
-                           "polewaczka", "bazia", "wybuch", "sniperka"))
+                           "polewaczka", "bazia", "wybuch", "sniperka", "pik", "rozbrojona"))
 
     def ball_burst(position, tag):
         # tag: True/False (kulka pistoleciku – czy TWOJA trafiła przeciwnika) albo (grupa, trafiła) dla śrutu:
@@ -1270,12 +1319,13 @@ void main() { col = texture(scene, uv); }
             self.scope_hold = False
             self.pickup_msg = ""           # napis po podniesieniu broni
             self.trigger = False           # kliknięcie myszą od ostatniej klatki (strzelba nie strzela seriami)
-            self.pickups = []              # bronie leżące na mapie (Entity, w kolejności GameMap.items)
+            self.pickups = []              # bronie i beczułki leżące na mapie (Entity, w kolejności GameMap.items)
             self.drops = {}                # broń po zabitych misiach: numer -> Entity
             self.near_pickups = []         # 0.2.1.6: broń na ziemi, którą teraz widać (update_pickups)
             self.next_pickup_check, self.pickup_zoom, self.pickup_turn = 0.0, False, 0.0
             self.drops_tick, self.new_drops = -1, None   # 0.0.6.33: tick ostatniej listy "dr" i lista do pokazania
             self.events_tick, self.new_events = -1, None  # 0.1.0.1: to samo dla zdarzeń ("ev")
+            self.state_tick = -1           # 0.2.2.0: najnowszy przyjęty stan (spóźniony nie udaje beczułki)
             self.pending_shots = []        # 0.1.0.1: strzały ze stanów pominiętych w tej klatce (rysowane z najnowszym)
             self.slow = {}                 # 0.1.0.1: numer misia -> (tick, rzadkie pola PLAYER_SLOW z ostatniej pełnej listy)
             self.ammo = {}                 # zapas pocisków (liczony też na bieżąco przy strzałach)
@@ -1307,6 +1357,16 @@ void main() { col = texture(scene, uv); }
             self.picker = None         # okienko wyboru drużyny (TeamPicker)
             self.flags = {}            # powstaną, gdy serwer przyśle mapę
             self.bases = []
+            self.hives = []            # ule na mapie (Entity, w kolejności GameMap.hives)
+            self.bomb = None           # model bomby (powstaje przy pierwszym użyciu)
+            self.bomb_state = ""       # ostatni stan bomby (dźwięki i wybuch tylko przy zmianie)
+            self.next_beep = 0.0       # tykanie: kiedy następne „pik”
+            self.count_shown = 0       # odliczanie przed rundą: ostatnia sekunda, przy której było „pik”
+            self.using = False         # trzymamy E i podkładamy albo rozbrajamy bombę
+            self.died_at = -100.0      # tryby rundowe: kiedy odpadliśmy (potem kamera przechodzi do kolegi)
+            self.watch = None          # numer misia, którego oglądamy
+            self.watch_a = None        # wygładzony kierunek patrzenia kamery za nim
+            self.view = 0.0, 0.0, 0.0, 0.0, 0.0   # kamera w tej klatce: x, y, wysokość, kąt, pochylenie
             self.world = None
             self.bees = None           # pszczółki przy plastrach miodu (po wczytaniu mapy)
             self.menu = None
@@ -1503,8 +1563,9 @@ void main() { col = texture(scene, uv); }
                 destroy_tree(bear)
             for flag in self.flags.values():
                 destroy_tree(flag)
-            for base in self.bases:
-                destroy_tree(base)
+            for item in self.bases + self.hives + ([self.bomb] if self.bomb is not None else []):
+                destroy_tree(item)
+            self.hives, self.bomb, self.bomb_state, self.watch, self.using = [], None, "", None, False
             for item in self.pickups:
                 destroy_tree(item)
             self.pickups = []
@@ -1514,6 +1575,7 @@ void main() { col = texture(scene, uv); }
             self.near_pickups, self.next_pickup_check = [], 0.0
             self.drops_tick, self.new_drops = -1, None
             self.events_tick, self.new_events = -1, None
+            self.state_tick = -1
             self.slow = {}
             self.pending_shots = []
             self.owned, self.weapon, self.ammo, self.server_ammo = set(), WEAPON_PISTOL, {}, {}
@@ -1563,6 +1625,7 @@ void main() { col = texture(scene, uv); }
             if len(m.flag_bases) == 2:
                 self.flags = {0: make_flag(0), 1: make_flag(1)}
                 self.bases = [make_base(0, m), make_base(1, m)]
+            self.hives = [make_hive_at(hive) for hive in m.hives]
             print(f"Mapa: {m.name} ({m.width}x{m.height})", flush=True)
 
         def apply_state(self, msg):
@@ -1575,6 +1638,9 @@ void main() { col = texture(scene, uv); }
                 self.next_hello = 0.0
                 return
             self.last_state = clock()
+            fresh = self.newer(msg["tick"], self.state_tick)
+            if fresh:
+                self.state_tick = msg["tick"]
             self.merge_players(msg)
             self.add_snapshot(msg)
             self.round_text, self.frag_limit, self.vote = msg["rw"], msg["flim"], msg["vote"]
@@ -1584,6 +1650,7 @@ void main() { col = texture(scene, uv); }
             self.teamplay = msg["tp"]
             for b in self.bases:
                 show(is_ctf, b)
+            self.take_round()
             for item, up in zip(self.pickups, msg["it"]):
                 if item.lying != up:
                     item.lying = up
@@ -1609,7 +1676,7 @@ void main() { col = texture(scene, uv); }
                 pid = pl["id"]
                 present.add(pid)
                 if pid == self.my_id:
-                    self.apply_own(pl)
+                    self.apply_own(pl, fresh)
                     continue
                 team = pl.get("tm") if self.teamplay else None
                 if pid in self.bears and self.bears[pid].team != team:
@@ -1617,11 +1684,13 @@ void main() { col = texture(scene, uv); }
                 if pid not in self.bears:
                     bear = make_bear(pid, pl["n"], team)
                     bear.position = map_to_world(pl["x"], pl["y"], pl.get("z", 0))
+                    bear.seen = False
                     self.bears[pid] = bear
                 bear = self.bears[pid]
                 if bear.nick != pl["n"]:              # zmiana nazwy w menu Esc albo numer od serwera
                     bear.nick = pl["n"]
                     bear.tag.text = pl["n"]           # tylko przy zmianie: budowanie napisu kosztuje
+                bear.seen = bear.seen or pl["al"]     # kto czeka na następną rundę, tego nie ma na mapie
                 self.targets[pid] = (pl["x"], pl["y"], pl.get("z", 0.0), pl["a"], pl["al"], pl.get("p", 0.0))
                 show_bear_weapon(bear, pl["w"])
             for pid in list(self.bears):
@@ -1693,8 +1762,8 @@ void main() { col = texture(scene, uv); }
                 self.near_pickups = []
                 for item in (*self.pickups, *self.drops.values()):
                     # widoczna broń znika kratkę dalej, żeby na samej granicy nie migała
-                    far = math.hypot(item.spot[0] - self.x, item.spot[1] - self.y) > reach + (1.0 if item.enabled else 0.0)
-                    if show(item.lying and not far, item):
+                    far = math.hypot(item.spot[0] - self.view[0], item.spot[1] - self.view[1]) > reach + (1.0 if item.enabled else 0.0)
+                    if show(item.lying and not far, item) and item.spin:
                         self.near_pickups.append(item)
             self.pickup_turn = (self.pickup_turn + dt * 70) % 360
             turn, y = self.pickup_turn * Entity.rotation_directions[0], 0.35 + 0.06 * math.sin(now * 2.5)
@@ -1770,7 +1839,9 @@ void main() { col = texture(scene, uv); }
                             a[3] + da * min(k, 1.0), b[4], a[5] + (b[5] - a[5]) * min(k, 1.0))
             return out
 
-        def apply_own(self, pl):
+        def apply_own(self, pl, fresh=True):
+            """Własny miś ze stanu gry. fresh=False – stan przyszedł spóźniony, po nowszym."""
+            same_life = pl["sp"] == self.spawn_id and self.alive and pl["al"]
             if pl["sp"] != self.spawn_id:   # odrodzenie: serwer ustawia pozycję
                 self.spawn_id = pl["sp"]
                 self.x, self.y, self.a = pl["x"], pl["y"], pl["a"]
@@ -1803,11 +1874,16 @@ void main() { col = texture(scene, uv); }
                 self.weapon = WEAPON_PISTOL
             if pl["hp"] < self.hp:
                 damage_flash.color = color.rgba(1, 0, 0, 0.35)
+            elif same_life and fresh and pl["hp"] > self.hp:      # beczułka
+                self.pickup_until = now + 2.0
+                self.pickup_msg = f"Miodek: +{pl['hp'] - self.hp} HP (masz {pl['hp']})"
+                sounds.play("podniesienie", 0.7)
             self.hp = pl["hp"]
             if self.alive and not pl["al"]:
                 self.respawn_total = max(pl.get("rs", RESPAWN_TIME), 0.1)   # pełna długość paska
+                self.died_at = now
             self.alive = pl["al"]
-            self.respawn_left = pl.get("rs", 0.0) if not self.alive else 0.0
+            self.respawn_left = pl.get("rs", 0.0) if not self.alive and self.can_return() else 0.0
             team = pl.get("tm") if self.teamplay else None
             if team != self.team:
                 if team is not None and self.team is not None and not self.changing_team:
@@ -1816,6 +1892,221 @@ void main() { col = texture(scene, uv); }
                 self.team = team
             if self.alive and self.team_wish is None:
                 self.changing_team = False
+
+        # --- tryby rundowe ---
+        def round(self):
+            """Stan krótkiej rundy (clean_round) albo None w trybach z odradzaniem."""
+            return self.teamplay.get("r") if self.mode in ROUND_MODES else None
+
+        def can_return(self):
+            """Czy zabity miś wraca sam po chwili (w trybach rundowych – dopiero w następnej rundzie)."""
+            r = self.round()
+            return r is None or r["s"] == "wait"
+
+        def can_shoot(self):
+            r = self.round()
+            return r is None or r["s"] == "play"
+
+        def take_round(self):
+            """Zmiana stanu bomby: dźwięki, wybuch, nowa runda."""
+            r, bomb = self.round(), self.teamplay.get("b")
+            state = bomb["st"] if bomb and r else ""
+            if state != self.bomb_state:
+                old, self.bomb_state = self.bomb_state, state
+                if state == "planted":
+                    self.next_beep = 0.0
+                elif state == "defused" and old == "planted":
+                    sounds.play("rozbrojona", 0.9)
+                elif state == "boom" and old == "planted":
+                    spot = map_to_world(bomb["x"], bomb["y"], bomb["z"] + 0.6)
+                    for _ in range(3):                 # wielki rozprysk miodu
+                        effects.blast(spot, (255, 180, 30), count=70, size=BAZOOKA_BALL_SIZE * 1.5)
+                    sounds.play("wybuch", 1.0)
+                if self.mode == MODE_BOMB:
+                    for i, hive in enumerate(self.hives):  # ul, przy którym wybuchła bomba, znika do następnej rundy
+                        show(not (state == "boom" and bomb["h"] == i), hive.body)
+
+        def hive_name(self, i):
+            return HIVES[self.map.hives[i][3]] if 0 <= i < len(self.map.hives) else "?"
+
+        def work_kind(self):
+            """Co można teraz zrobić klawiszem E: "plant" (podłożyć), "defuse" (rozbroić) albo None."""
+            r, bomb = self.round(), self.teamplay.get("b")
+            if self.mode != MODE_BOMB or not r or r["s"] != "play" or not bomb or not self.alive:
+                return None
+            if bomb["st"] == "carried" and bomb["c"] == self.my_id:
+                near = any(math.hypot(self.x - x, self.y - y) <= BOMB_REACH and abs(self.z - z) < 1.2 for x, y, z, _ in self.map.hives)
+                return "plant" if near else None
+            if bomb["st"] == "planted" and self.team != r["at"] and abs(self.z - bomb["z"]) < 1.2 \
+                    and math.hypot(self.x - bomb["x"], self.y - bomb["y"]) <= BOMB_REACH:
+                return "defuse"
+            return None
+
+        def mates(self):
+            """Żywi koledzy z drużyny, których można oglądać (numery, po kolei)."""
+            return sorted(pl["id"] for pl in self.players if pl["al"] and pl["id"] != self.my_id and pl.get("tm") == self.team
+                          and pl["id"] in self.bears)
+
+        def watch_next(self, step):
+            mates = self.mates()
+            if self.watch in mates and mates:
+                self.watch, self.watch_a = mates[(mates.index(self.watch) + step) % len(mates)], None
+
+        def watched_bear(self, now):
+            """Miś, za którym leci kamera, albo None (gramy sami, tryb z odradzaniem, nikt z drużyny nie został)."""
+            if self.alive or self.round() is None or self.choosing() or self.my_id is None or now - self.died_at < WATCH_DELAY:
+                self.watch = None
+                return None
+            mates = self.mates()
+            if self.watch not in mates:
+                self.watch, self.watch_a = (mates[0] if mates else None), None
+            return self.bears.get(self.watch)
+
+        def watch_camera(self, dt):
+            """Kamera za oglądanym misiem: patrzy tam, gdzie on; nie wchodzi w ściany ani w strop."""
+            tx, ty, tz, ta = self.watched_at
+            if self.watch_a is None:
+                self.watch_a = ta
+            turn = (ta - self.watch_a + math.pi) % (2 * math.pi) - math.pi
+            self.watch_a += turn * min(1.0, dt * 6)
+            back, up = self.watch_a + math.pi, tz + EYE_HEIGHT
+            room = self.map.trace_shot(tx, ty, up, back, math.atan2(WATCH_UP - EYE_HEIGHT, WATCH_BACK), WATCH_BACK + 0.4) - 0.4
+            k = max(0.0, min(1.0, room / WATCH_BACK))
+            return (tx + math.cos(back) * WATCH_BACK * k, ty + math.sin(back) * WATCH_BACK * k,
+                    up + (WATCH_UP - EYE_HEIGHT) * k + 0.25 * (1 - k), self.watch_a, -0.16)
+
+        def place_marker(self, row, x, y, z, text, col, near):
+            """Napis na ekranie tam, gdzie jest punkt świata; punkt poza ekranem – przy lewym albo prawym brzegu
+            (każdy znacznik w swoim wierszu). near – z bliska znacznik na ekranie jest niepotrzebny."""
+            marker = markers[row]
+            cx, cy, ch, a, p = self.view
+            dx, dy, dz = x - cx, y - cy, z - ch
+            depth = (dx * math.cos(a) + dy * math.sin(a)) * math.cos(p) + dz * math.sin(p)
+            right = dx * math.sin(a) - dy * math.cos(a)
+            up = -(dx * math.cos(a) + dy * math.sin(a)) * math.sin(p) + dz * math.cos(p)
+            half = window.aspect_ratio / 2
+            k = half / math.tan(math.radians(camera.fov) / 2)
+            edge = half - 0.09
+            if depth > 0.1 and abs(right / depth * k) < edge:
+                sx, sy = right / depth * k, max(-0.2, min(0.28, up / depth * k))
+                if near:
+                    show(False, marker)
+                    return
+            else:
+                sx, sy = math.copysign(edge, right), 0.09 - 0.05 * row
+                text = text + " »" if right > 0 else "« " + text
+            show(True, marker)
+            set_text(marker, text)
+            marker.color = col
+            marker.position = (sx, sy)
+
+        def update_bomb(self, now):
+            """Model bomby, tykanie i znaczniki uli."""
+            r, bomb = self.round(), self.teamplay.get("b")
+            shown = self.mode == MODE_BOMB and r is not None and not self.menu_open() and self.vote is None
+            spots = []
+            if shown:
+                alight = bomb["h"] if bomb and bomb["st"] == "planted" else -1
+                for i, (x, y, z, kind) in enumerate(self.map.hives):
+                    far = math.hypot(x - self.view[0], y - self.view[1])
+                    gone = bomb is not None and bomb["st"] == "boom" and bomb["h"] == i
+                    show(2.0 < far < HIVE_NEAR and not gone, self.hives[i].letter)     # tuż przy ulu litera zasłaniałaby widok
+                    if alight in (-1, i) and not gone:
+                        spots.append((x, y, z + 2.3, HIVES[kind], color.rgb32(255, 90, 60) if alight == i else color.rgb32(255, 225, 90)))
+                if bomb and bomb["st"] == "dropped" and self.team == r["at"]:
+                    spots.append((bomb["x"], bomb["y"], bomb["z"] + 0.8, "BOMBA", color.rgb32(255, 150, 60)))
+            else:
+                for hive in self.hives:
+                    show(False, hive.letter)
+            for row, spot in enumerate((spots + [None] * len(markers))[:len(markers)]):
+                if spot is None:
+                    show(False, markers[row])
+                else:
+                    x, y, z, text, col = spot
+                    far = math.hypot(x - self.view[0], y - self.view[1])
+                    self.place_marker(row, x, y, z, f"{text}  {round(far)}", col, far < HIVE_NEAR and text != "BOMBA")
+            visible = bomb is not None and self.mode == MODE_BOMB and bomb["st"] in ("carried", "dropped", "planted", "defused") \
+                and not (bomb["st"] == "carried" and bomb["c"] == self.my_id)
+            if visible and self.bomb is None:
+                self.bomb = make_bomb(scene)
+            if self.bomb is None:
+                return
+            show(visible, self.bomb)
+            if not visible:
+                return
+            carrier = self.bears.get(bomb["c"]) if bomb["st"] == "carried" else None
+            if carrier is not None:                    # na plecach misia
+                a = math.radians(carrier.rotation_y)
+                self.bomb.position = carrier.position + Vec3(-math.sin(a) * 0.36, 0.62, -math.cos(a) * 0.36)
+            else:
+                self.bomb.position = map_to_world(bomb["x"], bomb["y"], self.map.floor_at(bomb["x"], bomb["y"], bomb["z"]))
+            left = r["t"] if r else 0.0
+            period = 0.18 if left < 5 else 0.45 if left < 12 else 1.0
+            if bomb["st"] == "planted" and r["s"] == "play" and now >= self.next_beep:
+                self.next_beep = now + period
+                sounds.play("pik", 0.7, where=self.bomb.world_position, listener=camera.world_position, hear_range=45.0, quietest=0.25)
+            show(bomb["st"] != "defused" and (bomb["st"] != "planted" or self.next_beep - now > period / 2), self.bomb.lamp)
+
+        def round_hud(self, now):
+            """Napisy trybów rundowych: czas i ile misiów zostało (u góry), co robić (na dole)."""
+            r, bomb, names = self.round(), self.teamplay.get("b"), {pl["id"]: pl["n"] for pl in self.players}
+            left = math.ceil(r["t"])
+            clock_text = f"{left // 60}:{left % 60:02d}"
+            planted = bomb is not None and bomb["st"] == "planted"
+            if r["s"] == "wait":
+                set_text(flag_text, "Czekamy na przeciwników – runda zacznie się sama")
+            elif r["s"] == "play" and planted:
+                set_text(flag_text, f"Runda {r['n']}     BOMBA PRZY ULU {self.hive_name(bomb['h'])}: {left} s     Zostało misiów: {r['al'][0]} na {r['al'][1]}")
+            else:
+                set_text(flag_text, f"Runda {r['n']}     {'Czas ' + clock_text + '     ' if r['s'] == 'play' else ''}Zostało misiów: {r['al'][0]} na {r['al'][1]}")
+            text = ""
+            if self.watch is not None:
+                text = f"Oglądasz: {names.get(self.watch, '?')}     (kliknięcie – następny miś)"
+            elif self.alive and bomb is not None and r["s"] in ("start", "play"):
+                attack, kind = self.team == r["at"], self.work_kind()
+                if kind and not self.using:
+                    text = "Trzymaj E, żeby podłożyć bombę" if kind == "plant" else "Trzymaj E, żeby rozbroić bombę"
+                elif self.using:
+                    text = "Podkładasz bombę – nie puszczaj E!" if kind == "plant" else "Rozbrajasz bombę – nie puszczaj E!"
+                elif planted:
+                    hive = self.hive_name(bomb["h"])
+                    text = f"Pilnujcie bomby przy ulu {hive}, aż wybuchnie!" if attack else f"Biegnij do ula {hive} i rozbrój bombę!"
+                elif not attack:
+                    text = "Brońcie uli A i B!"
+                elif bomb["c"] == self.my_id:
+                    text = "Masz bombę! Zanieś ją do ula A albo B"
+                elif bomb["st"] == "dropped":
+                    text = "Bomba leży na ziemi – podnieś ją!"
+                else:
+                    text = f"Bombę niesie {names.get(bomb['c'], '?')} – osłaniaj go w drodze do ula"
+            set_text(info_text, text)
+            working = self.using and bomb is not None
+            show(working, work_bar_bg, work_bar)
+            if working:
+                work_bar.scale_x = 0.4 * bomb["w"].get(self.my_id, 0.0)
+
+        def round_center(self, now):
+            """Duży napis na środku: odliczanie, wynik rundy, śmierć. None = nie ma nic do powiedzenia."""
+            r = self.round()
+            if r["s"] == "start":
+                left = math.ceil(r["t"])
+                if left != self.count_shown:
+                    self.count_shown = left
+                    if left <= 3:
+                        sounds.play("pik", 0.5)
+                role = ""
+                if self.mode == MODE_BOMB and r["at"] is not None:
+                    role = "Twoja drużyna podkłada bombę!\n" if self.team == r["at"] else "Twoja drużyna broni uli!\n"
+                return f"Runda {r['n']}\n{role}Zaczynamy za {left}"
+            if r["s"] == "pause":
+                return "\n".join(textwrap.wrap(r["x"], 38))
+            if self.alive or self.spawn_id < 0 or r["s"] == "wait":
+                return None
+            if self.changing_team:
+                return "Zmieniasz drużynę!\nZagrasz w następnej rundzie"
+            if now - self.died_at < WATCH_DELAY:
+                return "Twój miś padł!\nWrócisz w następnej rundzie"
+            return "" if self.watch is not None else "Poczekaj na następną rundę"
 
         def owns(self, weapon):
             return weapon == WEAPON_PISTOL or (weapon in self.owned and self.ammo.get(weapon, 0) > 0)
@@ -2004,12 +2295,17 @@ void main() { col = texture(scene, uv); }
                 self.p = max(-1.4, min(1.4, self.p + sy - self.sway_last[1]))
                 self.sway_last = (sx, sy)
             playing = look.captured
+            watched = self.watched_bear(now)
+            self.using = bool(playing and held_keys["e"] and self.work_kind())
+            r = self.round()
+            armed = playing and self.can_shoot() and not self.using      # w czasie odliczania i z zajętymi łapami miś nie strzela
+            walking = playing and not self.using and not (r is not None and r["s"] == "start")
 
             if self.alive:
                 old_x, old_y, was_air = self.x, self.y, self.grounded_z < 0
                 fwd = held_keys["w"] - held_keys["s"]
                 side = held_keys["d"] - held_keys["a"]
-                if playing and (fwd or side):
+                if walking and (fwd or side):
                     ca, sa = math.cos(self.a), math.sin(self.a)
                     dx = ca * fwd + sa * side
                     dy = sa * fwd - ca * side
@@ -2051,7 +2347,7 @@ void main() { col = texture(scene, uv); }
                         if self.step_dist >= STRIDE / 2:
                             self.step_dist -= STRIDE / 2
                             own_footstep()
-                if playing and held_keys["space"] and self.grounded_z >= 0:
+                if walking and held_keys["space"] and self.grounded_z >= 0:
                     self.vz = JUMP_SPEED
                     self.z += 1e-3
                     self.grounded_z = -1.0
@@ -2059,7 +2355,7 @@ void main() { col = texture(scene, uv); }
                 if st.fire == "reload" and self.owns(self.weapon):
                     # pompka, bazia i snajpa: tylko pojedyncze strzały – każdy wymaga nowego kliknięcia; kliknięcie
                     # w czasie przeładowania przepada (nie strzeli samo po przeładowaniu)
-                    if playing and self.trigger and now - self.last_fire.get(self.weapon, -10.0) >= st.cooldown:
+                    if armed and self.trigger and now - self.last_fire.get(self.weapon, -10.0) >= st.cooldown:
                         fired = self.weapon                 # use_ammo może zmienić broń (ostatni pocisk)
                         self.last_fire[fired] = now
                         if fired == WEAPON_SNIPER and self.zoomed:
@@ -2076,7 +2372,7 @@ void main() { col = texture(scene, uv); }
                     # potem trzeba puścić przycisk i kliknąć jeszcze raz. Odrzut podbija celownik (AUTO_FIRE).
                     if self.trigger or not held_keys["left mouse"]:
                         self.burst = 0
-                    if playing and held_keys["left mouse"] and self.burst < st.burst \
+                    if armed and held_keys["left mouse"] and self.burst < st.burst \
                             and now - self.last_shot >= st.cooldown:
                         carry, recoil, kick, name, volume = AUTO_FIRE[self.weapon]
                         # równe tempo niezależnie od liczby klatek: spóźnienie klatki nie przepada
@@ -2088,7 +2384,7 @@ void main() { col = texture(scene, uv); }
                         self.recoil = recoil
                         kick(self)
                         sounds.play(name, volume)
-                elif playing and held_keys["left mouse"] and now - self.last_shot >= FIRE_COOLDOWN:
+                elif armed and held_keys["left mouse"] and now - self.last_shot >= FIRE_COOLDOWN:
                     self.last_shot = now
                     self.shot_seq += 1
                     self.recoil = 1.0
@@ -2107,6 +2403,12 @@ void main() { col = texture(scene, uv); }
             camera.rotation_y = angle_to_rot_y(self.a)
             camera.rotation_x = -math.degrees(self.p)
             camera.rotation_z = 0 if standing else 25
+            self.view = self.x, self.y, self.z + eye, self.a, self.p
+            if watched is not None:                    # tryby rundowe: po śmierci oglądamy kolegę z drużyny
+                self.watched_at = watched.x, watched.z, watched.y, math.radians(90.0 - watched.rotation_y)
+                self.view = self.watch_camera(dt)
+                camera.position = map_to_world(*self.view[:3])
+                camera.rotation = Vec3(-math.degrees(self.view[4]), angle_to_rot_y(self.view[3]), 0)
             self.recoil = max(0.0, self.recoil - dt * 8)
             held = self.weapon if self.owns(self.weapon) else WEAPON_PISTOL
             with_shotgun = held == WEAPON_SHOTGUN
@@ -2140,7 +2442,7 @@ void main() { col = texture(scene, uv); }
             if abs(camera.fov - want_fov) > 0.01:
                 camera.fov = want_fov
             show(self.zoomed, scope_view)
-            show(held != WEAPON_SNIPER, crosshair)      # sniperka bez lunety: bez krzyżyka (życzenie autora)
+            show(held != WEAPON_SNIPER and watched is None, crosshair)      # sniperka bez lunety: bez krzyżyka (życzenie autora)
             show(self.alive and held == WEAPON_SNIPER and not self.zoomed, sniper)
             since_sniper = now - self.last_fire.get(WEAPON_SNIPER, -10.0)
             sniper.z = SNIPER_VIEW_POS[2] - self.recoil * 0.1
@@ -2187,6 +2489,8 @@ void main() { col = texture(scene, uv); }
                 msg = {"t": "input", "q": self.input_seq, "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                        "a": round(self.a, 3), "p": round(self.p, 3), "sp": self.spawn_id,
                        "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0}
+                if self.using:
+                    msg["u"] = 1                     # 0.3.0.0: podkłada albo rozbraja bombę
                 if self.menu_open():
                     msg["mn"] = 1                    # 0.0.6.40: menu Esc otwarte – serwer czeka 2 min, zanim wyrzuci za bezczynność
                 if self.render_tick is not None:
@@ -2208,7 +2512,8 @@ void main() { col = texture(scene, uv); }
                 airborne = tz - self.map.floor_at(tx, ty, tz) > 0.12
                 if animate_bear(bear, dt, alive, airborne, tp):
                     footstep(bear)
-                show(alive, bear.tag)
+                show(alive and bear is not watched, bear.tag)     # nick oglądanego misia jest w napisie na dole
+                show(bear.seen, bear)
 
             # flagi
             for f in self.teamplay.get("fl", []):
@@ -2232,6 +2537,8 @@ void main() { col = texture(scene, uv); }
                 for flag in self.flags.values():
                     show(False, flag)
 
+            self.update_bomb(now)
+
             # HUD
             effects.update(dt)
             if self.bees is not None:
@@ -2241,7 +2548,7 @@ void main() { col = texture(scene, uv); }
                 set_text(info_text, self.team_note)
             self.update_teams(now)
             damage_flash.color = color.rgba(1, 0, 0, max(0.0, damage_flash.color.a - dt * 1.2))
-            dead = self.my_id is not None and not self.alive and not self.round_text and not self.choosing()
+            dead = self.my_id is not None and not self.alive and not self.round_text and not self.choosing() and self.can_return()
             self.respawn_left = max(0.0, self.respawn_left - dt)
             show(dead and self.respawn_left > 0, respawn_bar_bg, respawn_bar)
             if respawn_bar.enabled:
@@ -2255,7 +2562,9 @@ void main() { col = texture(scene, uv); }
             if self.choosing():
                 set_text(center_text, "")
             elif self.round_text:
-                set_text(center_text, self.round_text + ("" if self.vote else "\nZa chwilę nowa runda..."))
+                set_text(center_text, self.round_text + ("" if self.vote else ("\nZa chwilę nowy mecz..." if self.round() else "\nZa chwilę nowa runda...")))
+            elif self.my_id is not None and self.round() and self.round_center(now) is not None:
+                set_text(center_text, self.round_center(now))
             elif self.my_id is not None and not self.alive:
                 if self.spawn_id < 0:                  # zaraz po połączeniu – miś jeszcze nie wszedł do gry
                     set_text(center_text, "")
@@ -2286,8 +2595,10 @@ void main() { col = texture(scene, uv); }
 
         def scoreboard(self):
             def line(pl):
-                caps = f"{pl.get('c', 0):>2} flag  " if self.mode == MODE_CTF else ""
-                return f"  {pl['n']:<16} {caps}{pl['s']:>3} fragów  {pl['d']:>3} zgonów  "
+                what = {MODE_CTF: "flag", MODE_BOMB: "bomb"}.get(self.mode)      # flagi albo podłożone i rozbrojone bomby
+                caps = f"{pl.get('c', 0):>2} {what}  " if what else ""
+                out = "odpadł  " if self.round() and not pl["al"] else ""
+                return f"  {pl['n']:<16} {caps}{pl['s']:>3} fragów  {pl['d']:>3} zgonów  {out}"
             rows = sorted(self.players, key=lambda pl: (-pl.get("c", 0), -pl["s"], pl["d"]))
             if not self.teamplay:
                 return "  Miśki LL – wyniki  \n\n" + "\n".join(line(pl) for pl in rows)
@@ -2309,9 +2620,13 @@ void main() { col = texture(scene, uv); }
                     set_text(flag_text, f"Prowadzi: {lead['n']} ({lead['s']})")
                 return
             ts = self.teamplay["ts"]
-            set_text(team_score_text, f"Brunatne {ts[0]} : {ts[1]} Polarne   (do {self.teamplay['lim']})")
+            set_text(team_score_text, f"Brunatne {ts[0]} : {ts[1]} Polarne   (do {self.teamplay['lim']}{' rund' if self.round() else ''})")
             set_text(team_text, f"Drużyna: {TEAM_NAMES[self.team]}")
             team_text.color = TEAM_TAG_COLORS[self.team]
+            if self.round():
+                self.round_hud(now=clock())
+                return
+            show(False, work_bar_bg, work_bar)
             if self.mode != MODE_CTF:
                 set_text(flag_text, "")
                 set_text(info_text, "")
@@ -2427,7 +2742,7 @@ void main() { col = texture(scene, uv); }
 
         def open_menu(self):
             look.capture(False)
-            for t in (feed_text, flag_text, team_score_text, info_text, vote_text, vote_bg):
+            for t in (feed_text, flag_text, team_score_text, info_text, vote_text, vote_bg, work_bar_bg, work_bar, *markers):
                 t.enabled = False
             if self.menu is None:
                 self.menu = SettingsMenu(self)
@@ -2475,6 +2790,9 @@ void main() { col = texture(scene, uv); }
                     and not self.menu_open():
                 self.cast_vote(int(key) - 1)
             elif key == "left mouse down" and look.captured:
+                if self.watch is not None:
+                    self.watch_next(1)                 # oglądamy kolegów: następny miś
+                    return
                 self.trigger = True                    # strzelba: jedno kliknięcie = jeden strzał
             elif key == "1" and not self.menu_open():
                 self.weapon = WEAPON_PISTOL

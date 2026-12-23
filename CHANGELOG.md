@@ -10,6 +10,190 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.3.0.8] - 2026-12-23
+
+### Dodano
+- **Podkładanie bomby: ustawienie, po ilu sekundach od podłożenia wybucha bomba** (15–180 s, domyślnie 30). Suwak „Wybuch bomby”
+  w oknie serwera, `wybuch` w `serwer.cfg` i opcja `--wybuch`.
+
+### Zmieniono
+- Okno serwera: suwak czasu botów bez ludzi stoi obok suwaka wybuchu i ma krótszy podpis „Boty bez ludzi”. Okno nie urosło.
+
+### Techniczne
+- Zmienił się tylko serwer. Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.7] - 2026-12-23
+
+### Zmieniono
+- Podkładanie bomby: bomba wybucha po 30 s od podłożenia (było 25).
+- Okno serwera otwiera się na środku i u góry ekranu.
+
+### Techniczne
+- Zmienił się tylko serwer. Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.6] - 2026-12-23
+
+### Zmieniono
+- Podkładanie bomby: literki A i B nad ulami, odległości do uli i napis „BOMBA” większe o 15%.
+
+### Techniczne
+- Zmieniła się tylko gra (klient). Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.5] - 2026-12-23
+
+### Dodano
+- **Podkładanie bomby: ustawienie, po ilu sekundach od odpadnięcia ostatniego człowieka odpadają też wszystkie boty** (5–120 s,
+  domyślnie 20). Suwak „Bez ludzi w rundzie boty odpadają po” w oknie serwera (widoczny tylko w tym trybie), `boty_same`
+  w `serwer.cfg` i opcja `--boty-same`. Wygrywa drużyna, która miała w tej rundzie więcej fragów (remis = wygrywa obrona).
+  Gdy bomba jest podłożona albo właśnie podkładana, gra czeka na wybuch albo rozbrojenie. Gracze widzą na liście zdarzeń, ile sekund boty jeszcze grają.
+
+### Techniczne
+- Protokół (24) i format mapy (6) bez zmian – wystarczy nowy serwer.
+
+## [0.3.0.4] - 2026-12-23
+
+### Zmieniono
+- **Pompka mocniejsza z bliska: 12 HP za kulkę (było 10), razem do 120 HP.** Do 3 kratek miś z pełnym zdrowiem odpada od
+  jednego strzału nawet wtedy, gdy jedna kulka chybi. Średnio za strzał z celownikiem na wysokości oczu: 3 kratki – 119 HP
+  (było 99), 4 – 90 (było 74), 6 – 42 (było 33). Rozrzut, zasięg, przeładowanie i zapas strzałów bez zmian.
+
+### Techniczne
+- Protokół (24) i format mapy (6) bez zmian – obrażenia liczy serwer, więc wystarczy nowy serwer.
+
+## [0.3.0.3] - 2026-12-23
+
+### Zmieniono
+- **Zapora Windows w instalatorze: dwa pola wyboru zamiast okna z pytaniem.** Na stronie zadań (instalacja dla wszystkich)
+  są teraz pola „Zezwalaj na grę w sieciach prywatnych (domowych)” – zaznaczone – i „Zezwalaj na grę w sieciach
+  publicznych” – odznaczone. Okno „Zezwolić na grę w sieci także wtedy, gdy Windows uzna sieć za PUBLICZNĄ?” zniknęło.
+- Instalacja cicha (np. mkAktualizator z `/TASKS="desktopicon,firewall"`) niczego nie pyta i zezwala na grę w sieciach
+  prywatnych, jak dotąd.
+- Odznaczenie pola naprawdę zabiera zgodę: reguła „Miski LL” jest przy każdej instalacji dla wszystkich usuwana
+  i zakładana od nowa według zaznaczonych pól (oba odznaczone = brak reguły).
+- **Aktualizacja u kogoś, kto wcześniej odpowiedział „Tak”:** instalator sprawdza, czy obecna reguła obejmuje sieci
+  publiczne. Jeśli tak, przy zwykłej instalacji pole „publiczne” jest już zaznaczone, a instalacja cicha tej zgody
+  nie zabiera.
+- Instrukcja: w „Gra nie znajduje serwera?” zamiast pytania jest pole „Zezwalaj na grę w sieciach publicznych”.
+
+### Techniczne
+- Zmienił się tylko instalator (`MiskiLL.iss`). Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.2] - 2026-12-23
+
+### Usunięto
+- Tryb „Podkładanie bomby” i ule z czterech małych map: „Leśna polana”, „Miodowa wieża”, „Miodowe wzgórza” i „Miodowy most”.
+  Bomba zostaje na siedmiu pozostałych mapach.
+
+### Naprawiono
+- Serwer w konsoli z opcją `--mode`, gdy zapamiętana mapa nie pasuje do trybu, bierze pierwszą pasującą mapę, zamiast się zamykać.
+
+### Techniczne
+- Protokół (24) i format mapy (6) bez zmian – wystarczy nowy serwer, gry 0.3.0.1 działają z nim dalej.
+
+## [0.3.0.1] - 2026-12-23
+
+### Usunięto
+- **Tryb „Wyniszczenie”.** Zniknął z gry, serwera, głosowania i edytora map. Mapa, na której był zaznaczony, dalej się wczytuje,
+  a ten jeden tryb jest pomijany. Serwer z `tryb elim` w `serwer.cfg` wypisze ostrzeżenie i uruchomi tryb flag.
+
+### Zmieniono
+- Litery A i B nad ulami oraz odległości do uli są o 35% mniejsze.
+
+### Techniczne
+- Protokół 24 – **grę i serwer trzeba zaktualizować razem**. Format mapy (6) bez zmian.
+
+## [0.3.0.0] - 2026-12-23
+
+### Dodano
+- **Tryb „Wyniszczenie”.** Krótkie rundy bez odradzania: rundę wygrywa drużyna, w której został choć jeden miś. Gdy skończy się czas
+  (2 minuty), liczy się, ile misiów zostało, a przy równej liczbie – ich zdrowie.
+- **Tryb „Podkładanie bomby”.** Jedna drużyna podkłada bombę przy ulu A albo B, druga broni uli; po każdej rundzie zamiana ról.
+  Podkładanie (3 s) i rozbrajanie (6 s) to trzymanie klawisza `E` przy ulu. Bomba wybucha po 25 s.
+- Mecz w obu trybach wygrywa drużyna, która pierwsza wygra 5 rund (1–20: suwak w oknie serwera, `rundy` w `serwer.cfg`, `--rundy`).
+  Przed każdą rundą jest odliczanie 5 s, a kto odpadnie, ogląda kolegów z drużyny (kliknięcie – następny miś).
+- **Ule** na wszystkich 11 mapach. W edytorze map jest grupa „Ule” (A i B) i dwa nowe tryby do zaznaczenia. Edytor i serwer
+  sprawdzają, czy mapa do bomby ma po jednym ulu A i B i czy obie drużyny mogą do nich dojść.
+- Boty podkładają bombę, bronią uli, rozbrajają bombę i podnoszą zgubioną.
+- Dźwięki tykania i rozbrojenia bomby, na ekranie znaczniki uli z odległością.
+
+### Zmieniono
+- **Okno serwera: najpierw tryb gry, potem mapa.** Lista map pokazuje tylko te, na których da się grać w wybrany tryb.
+  Tak samo pyta serwer w konsoli.
+
+### Naprawiono
+- Boty czasem stawały w miejscu przy dziurze w podłodze piętra, zamiast zeskoczyć na dół.
+
+### Techniczne
+- Zasady wszystkich trybów są w nowym pliku `tryby.py`; `server.py` zajmuje się tylko tym, co wspólne.
+- Protokół 23 i format mapy 6 (ule `1` i `2`) – **grę i serwer trzeba zaktualizować razem**. Stare mapy wczytują się dalej.
+- `sprawdz_serwer.py` sprawdza przebieg rund, bombę, listy map według trybu i wybór w oknie serwera; `sprawdz_edytor.py` – ule.
+
+## [0.2.3.0] - 2026-12-23
+
+### Dodano
+- **Balansowanie drużyn według skuteczności graczy.** Co 5–20 meczów (do wyboru), przed nową rundą, serwer dzieli graczy na
+  dwie drużyny o podobnej sile i przenosi przy tym jak najmniej osób. Domyślnie wyłączone. Włącza je suwak
+  „Według skuteczności” w oknie serwera, `wyrownywanie` w `serwer.cfg` albo opcja `--wyrownywanie N`.
+- Skuteczność to fragi na minutę, fragi do zgonów i (w trybie flag) przechwycone flagi, w porównaniu ze średnią serwera.
+  Kto zagrał mniej niż 3 mecze albo 5 minut, dostaje średnią.
+- Serwer zapisuje wyniki ostatnich 20 meczów każdego nicku w pliku `statystyki.json` obok `serwer.cfg`, także przy
+  wyłączonym balansowaniu.
+- Przy włączonym balansowaniu gracz nie wybiera ani nie zmienia drużyny.
+
+### Techniczne
+- Nowy plik `statystyki.py` (wyniki, skuteczność, podział). `sprawdz_serwer.py` sprawdza zapis wyników i podział drużyn.
+- Protokół (22) i format mapy (5) bez zmian – wystarczy nowy serwer, gry od 0.2.2.0 działają z nim dalej.
+
+## [0.2.2.3] - 2026-12-23
+
+### Zmieniono
+- **Zamiast apteczek są małe beczułeczki z miodkiem.** Stoją na ziemi, nie unoszą się i nie obracają. Działają tak samo:
+  60 HP, najwyżej do 100, a po 30 s w tym samym miejscu stoi nowa. Miejsca na mapach są te same.
+- W edytorze map narzędzie nazywa się „Beczułka miodu” i wybiera je klawisz `M` (wcześniej `A`).
+
+### Techniczne
+- Model `make_honey_barrel` w `modele.py`; `turned_mesh` robi bryły toczone. Znak kratki (`+`) i nazwy stałych (`HEALTH_CHAR`,
+  `HEALTH_PICKUP`) zostają.
+- Protokół (22) i format mapy (5) bez zmian – gra 0.2.2.3 współpracuje z serwerem od 0.2.2.0.
+
+## [0.2.2.2] - 2026-12-23
+
+### Naprawiono
+- **Okno serwera znów się uruchamia.** Od 0.2.1.7 serwer z oknem kończył się przy starcie błędem
+  `module 'server' has no attribute 'FRAG_LIMIT_MAX'`. Serwer w konsoli działał.
+
+### Techniczne
+- `serwer_okno.py` bierze największe limity fragów prosto z `serwer_cfg.py`.
+- Nowy `sprawdz_nazwy.py` sprawdza, czy pliki gry nie sięgają po nazwy, których w innych plikach już nie ma. Woła go też
+  `Buduj_Instalator.bat`, więc z takim błędem instalator się nie zbuduje.
+- `sprawdz_serwer.py` otwiera prawdziwe okno serwera, przełącza tryby, blokuje gracza, klika [Restart] i zamyka okno.
+- Protokół (22) i format mapy (5) bez zmian – gra 0.2.2.0 i 0.2.2.1 współpracuje z serwerem 0.2.2.2.
+
+## [0.2.2.1] - 2026-12-23
+
+### Dodano
+- **Apteczki na wszystkich 11 mapach dołączonych do gry**: po 4 na mapach 32×21, po 6 na „Miodowych polach” i „Smacznym
+  popołudniu”, po 8 na mapach 64×64. Obie drużyny mają do nich tak samo daleko, a reszta układu map się nie zmieniła.
+
+### Techniczne
+- Mapy są zapisane w formacie 5. Protokół (22) bez zmian – gra 0.2.2.1 współpracuje z serwerem 0.2.2.0.
+
+## [0.2.2.0] - 2026-12-23
+
+### Dodano
+- **Apteczki.** Biała walizeczka z zielonym krzyżem dodaje misiowi 60 HP, najwyżej do 100. Miś z pełnym zdrowiem jej
+  nie zabiera, a po 30 s w tym samym miejscu leży nowa.
+- **Apteczka w edytorze map**: w grupie „Bronie i apteczki” (kratka `+`, klawisz `A`), widać ją też w podglądzie 3D.
+- **Boty szukają broni i apteczek**, gdy nie walczą: z samym psikaczem idą po najbliższą broń (także po zabitym misiu),
+  a mając najwyżej 40 HP – po najbliższą apteczkę. W trybie flag biorą broń, która leży po drodze,
+  a po apteczkę zbaczają tylko kawałek, żeby dalej zdobywać tyle samo flag.
+
+### Techniczne
+- **Protokół 22, format mapy 5** – grę i serwer trzeba zaktualizować razem. Stare mapy działają dalej bez zmian.
+- Mapy dołączone do gry nie mają jeszcze apteczek.
+- `HEALTH_PICKUP` i `HEALTH_CHAR` w `common.py`, `LOW_HP`, `KIT_DETOUR` i `GUN_DETOUR` w `ai.py`; `GameMap.walk_from` szuka najbliższych miejsc.
+- `sprawdz_serwer.py` sprawdza apteczki i boty, a `sprawdz_edytor.py` także mapy z apteczkami.
+
 ## [0.2.1.7] - 2026-12-23
 
 ### Zmieniono

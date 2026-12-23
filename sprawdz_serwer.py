@@ -11,13 +11,19 @@
 9. Głosowanie i zmiana mapy (0.2.1.4): mapy wczytują się w tle, a serwer nie staje; błąd w tle nie psuje gry.
 10. Stan gry przy 16 misiach i ciągłym strzelaniu mieści się w STATE_LIMIT bajtach, a odłożone rzeczy dochodzą (0.2.1.5).
 11. Na Linuksie: folder Dokumenty z ustawień systemu i jednorazowe przeniesienie starych folderów (0.2.1.7).
+12. Beczułki i boty szukające broni oraz beczułek (0.2.2.0).
+13. Prawdziwe okno serwera: start, wszystkie tryby, okna blokad, [Restart] i zamknięcie (0.2.2.2).
+14. Wyniki graczy w statystyki.json i wyrównywanie drużyn według skuteczności (0.2.3.0).
+15. Podkładanie bomby (0.3.0.0): odliczanie, brak odradzania, wynik rundy i meczu, zamiana
+    ról, podkładanie, rozbrajanie i wybuch, dołączanie w trakcie rundy; stan rundy, który czyta gra; mapy według trybu.
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
-Trwa ok. 30 sekund, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
+Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
 Komunikaty są bez polskich znaków (konsola Windows).
 """
 import contextlib
 import io
+import itertools
 import json
 import os
 import random
@@ -36,8 +42,9 @@ os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = TEMP      # przed import
 
 import mapa  # noqa: E402
 import server  # noqa: E402
-from common import MODE_CTF, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode  # noqa: E402
+from common import MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode  # noqa: E402
 from siec import ServerFinder  # noqa: E402
+from statystyki import PlayerStats, split_teams  # noqa: E402
 
 NESTED = zlib.compress(b"[" * 200000, 9)
 STRANGER, PLAYER = ("10.0.0.9", 5000), ("10.0.0.1", 5000)
@@ -475,6 +482,371 @@ def test_state_size():
     close(game)
 
 
+def test_items():
+    """Beczułka: ile dodaje, kto jej nie bierze, kiedy wraca. Boty: ranny idzie po beczułkę, z samym psikaczem – po broń."""
+    from common import GameMap, HEALTH_PICKUP, ITEM_RESPAWN, MAX_HP, MODE_DM, MODE_TDM
+    rows = ["#" * 24] + ["#" + "." * 22 + "#" for _ in range(8)] + ["#" * 24]
+    rows[1] = "#b" + "." * 20 + "p#"
+    rows[4] = "#...G" + "." * 13 + "+....#"
+    arena = GameMap.from_dict({"version": 5, "name": "Test", "modes": ["dm", "tdm"], "stories": [{"tiles": rows}]})
+    copy = GameMap.from_dict(arena.to_dict())
+    check([i[3] for i in copy.items] == ["G", "+"], "beczulka w pliku mapy")
+    real, now = server.clock, [1000.0]
+    server.clock = lambda: now[0]
+    try:
+        def start(mode, bots):
+            old = new_server()
+            close(old)
+            game = server.GameServer(old.port, arena, mode, bot_slots=bots)
+            game.log = lambda text: None
+            game.sync_bots()
+            return game, list(game.players.values())
+
+        def play(game, seconds, done):
+            for _ in range(int(seconds * TICK_RATE)):
+                now[0] += 1 / TICK_RATE
+                game.tick += 1
+                game.update()
+                if done():
+                    return True
+            return False
+
+        game, (bear,) = start(MODE_DM, 1)
+        kit = 1
+        x, y, z, _ = arena.items[kit]
+
+        def step_on(hp):
+            bear.hp, bear.x, bear.y, bear.z = hp, x, y, z
+            game.update_items(now[0])
+            return bear.hp
+
+        check(step_on(MAX_HP) == MAX_HP and game.items_back[kit] == 0, "zdrowy mis nie zabiera beczulki")
+        check(step_on(10) == 10 + HEALTH_PICKUP and step_on(10) == 10, f"beczulka dodaje {HEALTH_PICKUP} HP i znika")
+        now[0] += ITEM_RESPAWN + 0.1
+        check(step_on(70) == MAX_HP, "po czasie lezy nowa, a zdrowie nie przekracza 100")
+        now[0] += ITEM_RESPAWN + 0.1
+        bear.hp, bear.x, bear.y = MAX_HP, 12.5, 7.5
+        check(play(game, 12, lambda: bool(bear.owned)), "bot z samym psikaczem idzie po bron")
+        bear.hp = 30
+        check(play(game, 12, lambda: bear.hp == 90), "ranny bot idzie po beczulke")
+        close(game)
+
+        game, bears = start(MODE_TDM, 4)
+        mates = [p for p in bears if p.team == bears[0].team]
+        for p in bears:
+            p.x, p.y = (3.5, 7.5) if p in mates else (20.5, 1.5)
+            p.owned, p.ammo = set(), {}
+        for p in mates:
+            p.brain.server, game.bot_plans = game, 2
+            p.brain.item_move(game, now[0])
+        check(sum(1 for p in mates if p.brain.item) == 1, "po te sama bron idzie tylko jeden z druzyny")
+        close(game)
+    finally:
+        server.clock = real
+
+
+def test_skill():
+    """Wyrównywanie drużyn według skuteczności (0.2.3.0)."""
+    rng, worst, uneven = random.Random(3), 0.0, 0
+    for _ in range(300):
+        people = [(i, rng.randint(0, 1), rng.uniform(0.2, 3.0)) for i in range(rng.randint(2, 9))]
+        bots, bot = rng.randint(0, 6), rng.uniform(0.2, 2.0)
+        moved, brown_bots, power = split_teams(people, bots, bot)
+        teams = [1 - t if i in moved else t for i, t, _ in people]
+        sizes = [teams.count(0), teams.count(1)]
+        full = [sizes[0] + brown_bots, sizes[1] + bots - brown_bots]
+        uneven += abs(sizes[0] - sizes[1]) > 1 or abs(full[0] - full[1]) > 1
+        best = min(abs(sum(p[2] if c else -p[2] for p, c in zip(people, sides)) + (2 * b - bots) * bot)
+                   for sides in itertools.product((0, 1), repeat=len(people)) if abs(2 * sum(sides) - len(people)) <= 1
+                   for b in range(bots + 1) if abs(2 * (sum(sides) + b) - len(people) - bots) <= 1)
+        worst = max(worst, (abs(power[0] - power[1]) - best) / sum(power))
+    check(not uneven, "podzial wedlug skutecznosci: druzyny rowne liczebnie")
+    check(worst <= 0.0501, f"podzial wedlug skutecznosci: sily bliskie najlepszym (najwyzej {worst:.1%} gorzej)")
+    check(split_teams([("a", 0, 1.0), ("b", 0, 1.0), ("c", 1, 1.0), ("d", 1, 1.0)], 0, 1.0)[0] == [],
+          "rowne druzyny: nikt nie zmienia druzyny")
+
+    path = os.path.join(TEMP, "statystyki.json")
+    game = new_server()
+    game.bot_slots, game.skill_every, game.team_choice = 0, 5, False
+    game.stats = PlayerStats(path)
+    game.send = lambda data, addr: True
+    addresses = [("127.0.0.1", 41000 + i) for i in range(4)]
+    for i, address in enumerate(addresses):
+        game.handle({**hello(game), "name": f"Gracz{'ABCD'[i]}", "sid": f"{i:016x}"}, address)
+    players = [game.players[a] for a in addresses]
+    for p, team in zip(players, (0, 0, 1, 1)):
+        p.team = team                                # dwaj najlepsi (A i B) razem
+    changes = []
+    for number in range(5):
+        for p, frags in zip(players, (20, 18, 4, 2)):
+            p.played, p.score, p.deaths = 200.0, frags, 10
+        game.end_round("koniec", 0)
+        before = [p.team for p in players]
+        game.restart_round()
+        changes.append(before != [p.team for p in players])
+    check(changes == [False] * 4 + [True] and players[0].team != players[1].team, "co 5 meczow najlepsi trafiaja do roznych druzyn")
+    team = players[0].team
+    game.handle({"t": "team", "i": 1 - team}, addresses[0])
+    check(players[0].team == team, "przy wyrownywaniu gracz nie zmienia druzyny")
+    close(game)
+    again = PlayerStats(path)
+    check(len(again.players) == 4 and all(len(e["mecze"]) == 5 for e in again.players.values()) and again.since == 0,
+          "wyniki graczy wracaja z pliku")
+    again.path = None
+    for _ in range(30):
+        again.add_match(MODE_CTF, [("graczd", "D\"}, ", 200, 50, 0, 0), ("nowy", "Nowy", 10, 5, 0, 0)], [], 30)
+    check(len(again.players["graczd"]["mecze"]) == 20 and "nowy" not in again.players, "pamietamy 20 meczow; krotka gra sie nie liczy")
+    again.path = path
+    again.save()
+    check(PlayerStats(path).players == again.players, "zapis i odczyt pliku wynikow: dokladnie to samo")
+    check(again.skills(["nieznany"], 30, MODE_CTF, 5)[0]["nieznany"] == 1.0, "nieznany gracz ma srednia")
+    saved = sys.stdout
+    for text in ("{", "[]", '{"gracze": {"a": 5}, "boty": {}}', "[" * 100000):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        try:
+            sys.stdout = io.StringIO()
+            broken = PlayerStats(path)
+            broken.add_match(MODE_CTF, [("a", "A", 100, 1, 1, 0)], [], 30)
+        finally:
+            sys.stdout = saved
+        check(len(PlayerStats(path).players) == 1, "zepsuty plik wynikow: serwer liczy od nowa")
+
+
+class RoundGame:
+    """Serwer w trybie rundowym z udawanym zegarem, bez botów. Gracze stoją tam, gdzie postawi ich test."""
+
+    def __init__(self, mode, people=2, limit=2):
+        self.now, self.count = 1000.0, 0
+        self.real_clock, server.clock = server.clock, lambda: self.now
+        self.game = server.GameServer(free_port(), mapa.load_file(mapa.find_map("miodowe_pola_50_40")), mode, bot_slots=0, rounds_limit=limit)
+        self.game.log = lambda text: None
+        self.game.send = lambda data, addr: True
+        self.people = [self.join() for _ in range(people)]
+
+    def join(self):
+        address = ("127.0.0.1", 42000 + self.count)
+        self.game.handle({**hello(self.game), "name": f"Gracz{'ABCDEF'[self.count]}", "sid": f"{self.count:016x}"}, address)
+        self.count += 1
+        return self.game.players[address]
+
+    @property
+    def rules(self):
+        return self.game.rules
+
+    def run(self, seconds, until=lambda: False):
+        for _ in range(int(seconds * TICK_RATE)):
+            self.now += 1 / TICK_RATE
+            self.game.tick += 1
+            for p in self.game.players.values():
+                p.last_seen = p.last_active = self.now
+            self.game.update()
+            if until():
+                return True
+        return False
+
+    def stage(self, name, seconds=30.0):
+        """Czeka na stan rundy: "start", "play" albo "pause"."""
+        return self.rules.stage == name or self.run(seconds, lambda: self.rules.stage == name)
+
+    def team(self, team):
+        return [p for p in self.game.players.values() if p.team == team]
+
+    def kill(self, victim):
+        shooter = self.team(1 - victim.team)[0]
+        victim.hp = 1
+        self.game.hurt(shooter, victim, 50)
+
+    def close(self):
+        server.clock = self.real_clock
+        close(self.game)
+
+
+def test_rounds():
+    """Podkładanie bomby: krótkie rundy bez odradzania (0.3.0.0)."""
+    from common import BOMB_DEFUSE_TIME, BOMB_FUSE, BOMB_PLANT_TIME, ROUND_COUNTDOWN, ROUND_TIME
+    try:
+        from client import clean_state
+    except ImportError:                              # brak Ursiny: sprawdzamy sam serwer
+        clean_state = None
+
+    def seen(run):
+        return clean_state(decode(run.game.state_message()))["tp"] if clean_state else None
+
+    run = RoundGame(MODE_BOMB)
+    game, rules = run.game, run.rules
+    try:
+        a, b = run.people
+        check(a.team != b.team and run.stage("start", 1), "bomba: dwoch graczy w dwoch druzynach, runda startuje")
+        began = run.now
+        run.kill(b)
+        check(run.stage("play") and abs(run.now - began - ROUND_COUNTDOWN) < 0.2, "odliczanie trwa ROUND_COUNTDOWN s")
+        check(a.alive and b.alive, "w czasie odliczania strzaly nie rania")
+        run.kill(b)
+        run.run(0.1)
+        check(rules.stage == "pause" and rules.winner == a.team and game.team_score[a.team] == 1, "ostatni mis wygrywa runde")
+        run.run(2.0)
+        check(not b.alive, "zabity mis nie wraca w trakcie rundy")
+        check(run.stage("start") and b.alive, "w nastepnej rundzie wraca")
+        run.stage("play")
+        late = run.join()
+        run.run(1.0)
+        check(not late.alive, "kto dolaczy w trakcie rundy, czeka na nastepna")
+        state = seen(run)
+        if state:
+            check(state["r"]["s"] == "play" and state["r"]["al"] == [1, 1] and state["b"]["st"] == "carried", "gra rozumie stan rundy")
+        run.run(ROUND_TIME + 1, lambda: rules.stage != "play")
+        check(rules.winner == 1 - rules.attackers, "koniec czasu bez podlozonej bomby: wygrywa obrona")
+    finally:
+        run.close()
+
+    run = RoundGame(MODE_BOMB, people=4, limit=3)
+    game, rules = run.game, run.rules
+
+    def place(p, x, y, z):
+        p.x, p.y, p.z = x, y, z
+
+    def plant():
+        """Miś z bombą podchodzi do pierwszego ula i trzyma E."""
+        p = rules.bomb.carrier
+        place(p, *game.map.hive_spots(game.map.hives[0])[0][:3])
+        p.using = True
+        return p
+
+    try:
+        run.stage("play")
+        first = rules.attackers
+        carrier = rules.bomb.carrier
+        check(carrier in run.team(first), "bombe dostaje ktos z atakujacych")
+        carrier.using = True
+        run.run(BOMB_PLANT_TIME + 0.5)
+        check(rules.bomb.state == "carried", "z dala od ula nie da sie podlozyc bomby")
+        plant()
+        run.run(BOMB_PLANT_TIME - 0.5)
+        check(rules.bomb.state == "carried" and rules.working(carrier), "podkladanie trwa")
+        state = seen(run)
+        if state:
+            check(state["b"]["c"] == carrier.id and 0.7 < state["b"]["w"][carrier.id] < 1, "gra rozumie stan bomby")
+        carrier.using = False
+        run.run(0.2)
+        carrier.using = True
+        run.run(BOMB_PLANT_TIME - 0.5)
+        check(rules.bomb.state == "carried", "puszczenie E = od nowa")
+        run.run(1.0)
+        check(rules.bomb.state == "planted" and rules.bomb.hive == 0, "bomba podlozona przy ulu A")
+        for p in run.team(first):
+            run.kill(p)
+        run.run(0.5)
+        check(rules.stage == "play", "po podlozeniu smierc atakujacych nie konczy rundy")
+        saver = run.team(1 - first)[0]
+        place(saver, rules.bomb.x, rules.bomb.y, rules.bomb.z)
+        saver.using = True
+        run.run(BOMB_DEFUSE_TIME - 0.5)
+        check(rules.bomb.state == "planted", "rozbrajanie trwa")
+        run.run(1.0)
+        check(rules.bomb.state == "defused" and rules.winner == 1 - first and saver.captures == 1, "obrona rozbraja bombe i wygrywa")
+        run.stage("start")
+        check(rules.attackers == 1 - first, "w nastepnej rundzie zamiana rol")
+        run.stage("play")
+        plant()
+        run.run(BOMB_PLANT_TIME + 0.2)
+        planted = run.now
+        check(rules.bomb.state == "planted", "druga bomba podlozona")
+        run.stage("pause", BOMB_FUSE + 2)
+        check(rules.bomb.state == "boom" and rules.winner == 1 - first and BOMB_FUSE - 1 < run.now - planted < BOMB_FUSE + 1,
+              "bomba wybucha po BOMB_FUSE s i wygrywa atak")
+        run.stage("start")
+        run.stage("play")
+        carrier = rules.bomb.carrier
+        mate = next(p for p in run.team(carrier.team) if p is not carrier)
+        place(mate, 1.5, 1.5, 0.0)
+        run.kill(carrier)
+        run.run(0.2)
+        check(rules.bomb.state == "dropped", "zabity mis gubi bombe")
+        place(mate, rules.bomb.x, rules.bomb.y, rules.bomb.z)
+        run.run(0.2)
+        check(rules.bomb.carrier is mate, "kolega ja podnosi")
+        del game.players[mate.addr]
+        rules.lost(mate)
+        run.run(0.2)
+        check(rules.stage == "pause" and rules.winner == 1 - carrier.team, "bez atakujacych wygrywa obrona")
+        check(game.round_over, "3 wygrane rundy koncza mecz")
+    finally:
+        run.close()
+
+    # 0.3.0.5: po odpadnięciu wszystkich ludzi boty grają jeszcze bots_alone sekund
+    for case in ("fragi", "remis", "podkladana", "podlozona"):
+        run = RoundGame(MODE_BOMB, people=4, limit=5)
+        try:
+            game, rules = run.game, run.rules
+            game.bots_alone, game.bomb_fuse = 5, 20
+            run.stage("play")
+            bot = rules.bomb.carrier                           # udaje bota: stoi, gdzie go postawi test
+            foe = run.team(1 - bot.team)[0]
+            run.run(1)
+            for p in run.people:
+                if p not in (bot, foe):
+                    p.alive = False
+            game.humans = lambda run=run, bots=(bot, foe): [p for p in run.people if p not in bots]
+            rules.frags = [1, 1]
+            if case == "fragi":
+                rules.frags[bot.team] = 2
+            place(foe, 1.5, 1.5, 0.0)
+            start = run.now
+            if case in ("fragi", "remis"):
+                run.stage("pause", 10)
+                check(rules.stage == "pause" and 4.9 < run.now - start < 5.2 and not bot.alive and not foe.alive
+                      and rules.winner == (bot.team if case == "fragi" else foe.team), f"same boty odpadaja po 5 s ({case})")
+                continue
+            x, y, z, _ = game.map.hives[0]
+            place(bot, x, y + 1.2, z)
+            run.run(3.5 if case == "podkladana" else 0.1)
+            bot.using = True
+            run.run(2.5)
+            check(rules.stage == "play" and bot.alive, f"podkladana bomba wstrzymuje koniec ({case})")
+            if case == "podkladana":
+                bot.using = False
+                run.run(0.2)
+                check(rules.stage == "pause" and rules.bomb.state != "planted", "przerwane podkladanie: boty odpadaja od razu")
+                continue
+            run.run(10)
+            check(rules.stage == "play" and rules.bomb.state == "planted" and bot.alive, "podlozona bomba: gra czeka")
+            planted = rules.until - 20
+            run.stage("pause", 22)
+            check(rules.bomb.state == "boom" and rules.winner == bot.team and 19.5 < run.now - planted < 20.5,
+                  "...az wybuchnie po czasie ustawionym na serwerze")
+        finally:
+            run.close()
+
+    # mapa po głosowaniu może zmienić tryb w trakcie rundy
+    run = RoundGame(MODE_BOMB)
+    try:
+        run.stage("play")
+        for mode in (MODE_CTF, MODE_DM, MODE_BOMB, MODE_TDM):
+            run.game.round_over = False
+            run.game.set_mode(mode)
+            run.game.restart_round()
+            run.run(1.0)
+            seen(run)
+            check(run.game.mode == mode and all(p.alive for p in run.people), f"zmiana trybu na {mode}")
+    finally:
+        run.close()
+
+    bridge = mapa.load_file(mapa.find_map("smaczne_popoludnie_41_41"))
+    over = [(int(x), int(y), s) for x, y, z, _ in bridge.hives for s in bridge.cell_surfaces(int(x), int(y)) if s > z]
+    reached = {bridge.nav_graph()[1][i] for i, _ in bridge.walk_from(bridge.node_at(*bridge.spawn_points[0]))}
+    check(len(over) == 2 and reached.issuperset(over), "po pietrze nad ulem da sie przejsc")
+    check(all(bridge._cell_blocked(int(x), int(y), z) for x, y, z, _ in bridge.hives), "przez ul nie da sie przejsc")
+
+    old = {**bridge.to_dict(), "modes": ["dm", "elim", "bomb"]}          # 0.3.0.1: mapa z usuniętym trybem „elim”
+    check(type(bridge).from_dict(old).modes == ["dm", "bomb"], "mapa z nieznanym trybem wczytuje sie bez niego")
+
+    for mode in MAP_MODES:
+        keys = [path for path, _ in server.map_choices(mode)]
+        good = all(not mapa.problems(mapa.load_file(path) if path else mapa.builtin_map(), mode) for path in keys)
+        check(good and len(keys) >= (7 if mode == MODE_BOMB else 11), f"lista map do trybu {mode}: {len(keys)}, na kazdej da sie grac")
+
+
 def test_folders():
     """Foldery ustawień i map na Linuksie: każdy przypadek w osobnym programie i osobnym folderze domowym."""
     if sys.platform == "win32":
@@ -517,6 +889,92 @@ def test_folders():
     case("stare-i-nowe", polish, [path for path, _ in same], want_maps="Dokumenty/MiskiLL/mapy", moved=same)
 
 
+# Osobny program: prawdziwe okno serwera, w którym test sam klika wszystkie tryby, okna blokad i [Restart].
+WINDOW = """
+import sys, time
+import serwer_okno, server
+from serwer_cfg import ServerConfig
+
+errors = []
+
+def use(window):
+    window.report_callback_exception = lambda kind, value, trace: errors.append(repr(value))
+    def wait(seconds, until=lambda: False):
+        end = time.time() + seconds
+        while time.time() < end and not until():
+            window.update()
+            time.sleep(0.02)
+    wait(10, lambda: window.game is not None)
+    wait(1)
+    for label in serwer_okno.MODES:
+        window.mode_menu.set(label)
+        window.mode_changed()
+        wait(0.1)
+        mode = serwer_okno.MODES[label]
+        fits = [key for key, _, modes in window.maps if mode in modes]     # 0.3.0.0: na liście tylko pasujące mapy
+        if list(window.map_files.values()) != fits or window.chosen_cfg()["mapa"] not in fits:
+            errors.append("zla lista map do trybu " + mode)
+    everything = window.maps
+    window.maps = [(key, name, modes if i == 2 else ["dm"]) for i, (key, name, modes) in enumerate(everything)]
+    window.mode_changed()                          # ostatni tryb (bomba) ma teraz jedną mapę
+    if window.chosen_cfg()["mapa"] != everything[2][0]:
+        errors.append("jedyna pasujaca mapa nie jest wybrana")
+    window.maps = everything
+    window.mode_changed()
+    window.ban("Lobuz")
+    window.ban_ip("10.0.0.77", "Lobuz")
+    window.open_ban_window()
+    window.open_ip_window()
+    wait(0.5)
+    window.unban("Lobuz")
+    window.unban_ip("10.0.0.77")
+    window.skill.set(7)                            # 0.2.3.0: wyrównywanie co 7 meczów, ale tylko z autobalansem
+    window.teams_btn.set("Wybierają gracze")
+    window.update_labels()
+    if window.chosen_cfg()["wyrownywanie"] != 0:
+        errors.append("wyrownywanie wlaczone, choc druzyny wybieraja gracze")
+    window.teams_btn.set("Autobalans")
+    window.update_labels()
+    first = window.game
+    window.on_restart()
+    wait(12, lambda: window.game is not None and window.game is not first)
+    wait(1)
+    if window.game is None or window.game is first or window.game.tick is None:
+        errors.append("serwer nie wstal po [Restart]: " + window.note.cget("text"))
+    elif window.game.skill_every != 7 or ServerConfig().read()["wyrownywanie"] != 7:
+        errors.append("wyrownywanie co 7 meczow nie zadzialalo po [Restart]")
+    elif window.game.mode != "bomb":
+        errors.append("po [Restart] nie dziala wybrany tryb")
+    window.on_close()
+
+serwer_okno.ServerWindow.mainloop = use
+sys.argv = ["server.py", "--port", sys.argv[1]]
+server.main()
+print("OKNO", errors)
+"""
+
+
+def test_window():
+    """Okno serwera naprawdę się otwiera i działa (0.2.2.2). Wymaga ekranu i biblioteki customtkinter."""
+    if sys.platform.startswith("linux") and not server.has_screen():
+        print("[--]   okno serwera: pominiete (brak ekranu)")
+        return
+    try:
+        import customtkinter  # noqa: F401
+    except ImportError:
+        print("[--]   okno serwera: pominiete (brak customtkinter)")
+        return
+    try:
+        out = subprocess.run([sys.executable, "-c", WINDOW, str(free_port())], capture_output=True, timeout=60,
+                             encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                             cwd=os.path.dirname(os.path.abspath(__file__)))
+        result = next((line for line in out.stdout.splitlines() if line.startswith("OKNO")), out.stderr[-600:])
+    except subprocess.TimeoutExpired:
+        result = "nie zamknelo sie po 60 s"
+    check(result == "OKNO []", "okno serwera: start, tryby, blokady, [Restart], zamkniecie"
+          + ("" if result == "OKNO []" else ": " + result))
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 20000
     try:
@@ -527,7 +985,11 @@ def main():
         test_limits()
         test_map_change()
         test_state_size()
+        test_items()
+        test_skill()
+        test_rounds()
         test_folders()
+        test_window()
         test_stop()
         test_no_screen()
         test_flood()

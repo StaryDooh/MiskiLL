@@ -5,9 +5,9 @@ albo we własnym folderze gracza Dokumenty/MiskiLL/mapy. Mapy pobrane z cudzych 
 odkłada do Dokumenty/MiskiLL/mapy/pobrane – można potem postawić z nimi własny serwer (od 0.0.3.6).
 Tworzy się je w edytorze edytor_map.html (otwierany w przeglądarce, bez internetu).
 
-Format pliku (wersja 4, od 0.1.3.2):
+Format pliku (wersja 5, od 0.2.2.0):
 {
-  "format": "miski-ll-mapa", "version": 4,
+  "format": "miski-ll-mapa", "version": 5,
   "name": "Leśna Polana", "author": "Krzysztof Markowski",
   "width": 32, "height": 21,
   "modes": ["dm", "tdm", "ctf"],   # do jakich trybów gry autor przeznaczył mapę (każdy osobno)
@@ -20,6 +20,7 @@ Format pliku (wersja 4, od 0.1.3.2):
     {...}                            # piętro 2 (opcjonalnie, od 0.0.3.1) – jak piętro 1, 3 m wyżej
   ]
 }
+Wersja 4 (do 0.2.1.7) wygląda tak samo, tylko nie ma w niej apteczek (znak '+').
 Wersje 2 i 3 (do 0.1.3.1) wyglądają tak samo, ale nadają się zawsze do dm, a z ctf – także do tdm.
 Wersja 1 (do 0.0.2.7) miała "tiles"/"heights"/"floors" na wierzchu – to sam parter; gra dalej ją wczytuje.
 Mapę w wersji nowszej niż gra odrzucamy z komunikatem „ta mapa jest z nowszej wersji gry”.
@@ -34,7 +35,7 @@ import threading
 import unicodedata
 
 import settings
-from common import MODE_CTF, MODE_NAMES, TEAMPLAY_MODES, GameMap, map_bytes, map_hash, mirror_rows
+from common import HIVES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, TEAMPLAY_MODES, GameMap, map_bytes, map_hash, mirror_rows
 
 BUILTIN_NAME = "Leśna Polana"
 
@@ -199,8 +200,8 @@ def save_file(game_map, path):
 # (%APPDATA%\MiskiLL\skroty_map.json), więc gra uruchomiona drugi raz od razu wie, jakie ma mapy.
 # Przy trafieniu po skrócie mapa jest i tak wczytywana i sprawdzana – stary wpis nikogo nie oszuka.
 INDEX_FILE = "skroty_map.json"
-INDEX_VERSION = 3          # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map): 3 = format mapy 4 (0.1.3.2)
-_index = None              # ścieżka -> {"t": czas zmiany w ns, "s": rozmiar, "n": nazwa, "h": skrót} (None = zła mapa)
+INDEX_VERSION = 6          # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map) albo problems(): 6 = bez trybu usuniętego w 0.3.0.1, 5 = format mapy 6 i tryby "m" (0.3.0.0), 4 = format mapy 5 (0.2.2.0), 3 = format mapy 4 (0.1.3.2)
+_index = None              # ścieżka -> {"t": czas zmiany w ns, "s": rozmiar, "n": nazwa, "h": skrót, "m": tryby} (None = zła mapa)
 _index_dirty = False
 _index_lock = threading.Lock()   # okno serwera i wątek serwera (głosowanie) mogą pytać naraz
 _builtin_sha = None
@@ -221,9 +222,9 @@ def _load_index():
         entries = data.get("mapy") if data.get("wersja") == INDEX_VERSION else None
         for path, e in (entries or {}).items():
             if isinstance(e, dict) and isinstance(e.get("t"), int) and isinstance(e.get("s"), int):
-                ok = isinstance(e.get("h"), str) and len(e["h"]) == 64 and isinstance(e.get("n"), str)
-                _index[path] = {"t": e["t"], "s": e["s"], "n": e["n"], "h": e["h"]} if ok else \
-                    {"t": e["t"], "s": e["s"], "n": None, "h": None}
+                ok = isinstance(e.get("h"), str) and len(e["h"]) == 64 and isinstance(e.get("n"), str) \
+                    and isinstance(e.get("m"), list)
+                _index[path] = {k: e[k] for k in "tsnhm"} if ok else {"t": e["t"], "s": e["s"], "n": None, "h": None}
     except (OSError, ValueError, AttributeError):
         pass                                       # brak albo zepsuty spis – zbudujemy go od nowa
     return _index
@@ -269,7 +270,7 @@ def _info(path, loaded=None):
     if e is None or (e["t"], e["s"]) != stamp:
         try:
             gm = load_file(path)
-            e = {"t": stamp[0], "s": stamp[1], "n": gm.name, "h": map_hash(map_bytes(gm))}
+            e = {"t": stamp[0], "s": stamp[1], "n": gm.name, "h": map_hash(map_bytes(gm)), "m": playable_modes(gm)}
             if loaded is not None:
                 loaded.append(gm)
         except (OSError, ValueError) as exc:
@@ -286,7 +287,7 @@ def _remember(path, game_map, sha):
     path = os.path.abspath(path)
     stamp = _stamp(path)
     if stamp is not None:
-        _load_index()[path] = {"t": stamp[0], "s": stamp[1], "n": game_map.name, "h": sha}
+        _load_index()[path] = {"t": stamp[0], "s": stamp[1], "n": game_map.name, "h": sha, "m": playable_modes(game_map)}
         _index_dirty = True
 
 
@@ -350,15 +351,33 @@ def find_map(name):
 
 def builtin_map():
     from common import _LEFT_TOP
-    return GameMap(mirror_rows(_LEFT_TOP), name=BUILTIN_NAME)
+    return GameMap(mirror_rows(_LEFT_TOP), name=BUILTIN_NAME, modes=[MODE_DM, MODE_TDM, MODE_CTF])
+
+
+def playable_modes(game_map):
+    """Tryby, w które da się grać na mapie: zaznaczone przez autora i bez błędów ([] – nie da się grać wcale).
+    Sprawdzenie dużej mapy trwa, a mapa się nie zmienia, więc wynik zostaje przy niej (0.2.1.4)."""
+    if getattr(game_map, "playable_modes", None) is None:
+        game_map.playable_modes = [m for m in game_map.modes if not problems(game_map, m)]
+    return game_map.playable_modes
+
+
+def modes_of(path):
+    """Tryby, w które da się grać na mapie z pliku ("" = mapa wbudowana) – ze spisu map, bez wczytywania pliku (0.3.0.0)."""
+    if not path:
+        return playable_modes(builtin_map())
+    with _index_lock:
+        if _info(path) is None:
+            return []
+        return _load_index()[os.path.abspath(path)]["m"]
 
 
 def problems(game_map, mode=MODE_CTF):
     """Lista błędów, przez które na mapie nie da się grać w trybie mode (pusta = w porządku)."""
-    ctf = mode == MODE_CTF
+    ctf, bomb = mode == MODE_CTF, mode == MODE_BOMB
     errors = []
     m = game_map
-    count = {ch: sum(row.count(ch) for st in m.stories for row in st.tiles) for ch in "BPbpS"}
+    count = {ch: sum(row.count(ch) for st in m.stories for row in st.tiles) for ch in "BPbpS" + "".join(HIVES)}
     if not m.modes:
         errors.append("mapa nie ma zaznaczonego żadnego trybu gry (zaznacz przynajmniej jeden w edytorze map)")
     elif mode not in m.modes:
@@ -372,6 +391,9 @@ def problems(game_map, mode=MODE_CTF):
             errors.append("brak punktu odrodzenia dla misiów brunatnych")
         if count["p"] + count["S"] == 0:
             errors.append("brak punktu odrodzenia dla misiów polarnych")
+        for ch, name in HIVES.items() if bomb else ():
+            if count[ch] != 1:
+                errors.append(f"mapa musi mieć dokładnie jeden ul {name} (jest {count[ch]})")
     elif count["b"] + count["p"] + count["S"] == 0:
         errors.append("brak punktów odrodzenia")
     if errors:
@@ -380,9 +402,12 @@ def problems(game_map, mode=MODE_CTF):
     for x, y, z in m.cells("SbpBP"):
         if z not in m.cell_surfaces(int(x), int(y)):
             errors.append(f"punkt ({int(x)},{int(y)}, {story_name(m, z)}): miś się tu nie zmieści – za nisko pod stropem")
+    for hive in m.hives if bomb else ():
+        if not m.hive_spots(hive):
+            errors.append(f"ul {HIVES[hive[3]]} ({int(hive[0])},{int(hive[1])}): nie ma przy nim miejsca, żeby stanąć i podłożyć bombę")
     if errors:
         return errors[:5]
-    # osiągalność: z każdego punktu odrodzenia da się dojść do obu baz (bez flag: do pierwszego punktu odrodzenia)
+    # osiągalność: z każdego punktu odrodzenia da się dojść do obu baz (bez flag: do pierwszego punktu odrodzenia; bomba: do obu uli)
     # (liczone na samym obiekcie mapy – nic nie podmieniamy, serwer może w tym czasie grać)
     targets = m.cells("BP") if ctf else m.cells("Sbp")[:1]
     for sx, sy, sz in m.cells("Sbp"):
@@ -391,6 +416,10 @@ def problems(game_map, mode=MODE_CTF):
                 errors.append(f"z punktu odrodzenia ({int(sx)},{int(sy)}) nie da się dojść do "
                               f"({int(tx)},{int(ty)}) – za wysoki stopień, brak schodów albo zamurowane przejście")
                 break
+        for hive in m.hives if bomb else ():
+            if not any((int(sx), int(sy), sz) == (int(x), int(y), z) or m.find_path(sx, sy, x, y, sz, z)
+                       for x, y, z in m.hive_spots(hive)):
+                errors.append(f"z punktu odrodzenia ({int(sx)},{int(sy)}) nie da się dojść do ula {HIVES[hive[3]]}")
     return errors[:5]
 
 

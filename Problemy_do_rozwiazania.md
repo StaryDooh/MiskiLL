@@ -1,6 +1,6 @@
 # Miśki LL – problemy do rozwiązania i plany
 
-Stan na **23.12.2026, wersja 0.2.1.7**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
+Stan na **23.12.2026, wersja 0.3.0.8**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
 są opisane w `CHANGELOG.md`.
 
 **Jak czytać:** każda sprawa ma numer i jest rozbita na kroki, które można robić po kolei. W obrębie części najważniejsze są
@@ -16,7 +16,7 @@ na górze. Numer w nawiasie, np. (dawny 14), to numer z poprzedniej wersji tej l
 | Nr | Sprawa | Priorytet |
 |----|--------|-----------|
 | V1–V6 | Plan: serwer na VPS w internecie | 🌐 |
-| P1–P4 | Plany rozwoju gry (bomba, apteczki, balansowanie drużyn, mapy do losowania) | – |
+| P2 | Plan rozwoju gry: mapy do losowania | – |
 
 ---
 
@@ -142,17 +142,6 @@ czy dopiero, gdy pojawią się kłopoty. Samo hasło w programie będzie opcjona
 
 Punkty od autora są zapisane wiernie, pod każdym jest to, co jeszcze zostało.
 
-### P1. Balansowanie drużyn według skuteczności (dawny plan 5)
-
-> * Możliwość włączania na serwerze automatycznego balansowania drużyn na podstawie skuteczności graczy mierzonej co 5-20 meczy.
-
-Wybór drużyny i równa liczebność są gotowe (0.1.1.0). **Kroki:**
-1. Zapisywać wyniki graczy (ostatnie 20 meczów na nick) w `statystyki.json` obok `serwer.cfg`.
-2. Policzyć skuteczność: fragi na minutę, fragi do zgonów, flagi. Kto zagrał mało, dostaje średnią serwera.
-3. Co N meczów (5–20), między rundami, podzielić graczy na dwie drużyny o podobnej sumie, przenosząc jak najmniej osób.
-4. Opcja w oknie serwera i w `serwer.cfg`, domyślnie wyłączona.
-- **Do decyzji:** czy przy włączonym balansowaniu gracz może sam zmienić drużynę.
-
 ### P2. Wybieranie map do losowania (dawny plan 6)
 
 > Wybieranie map do losowania z listy dostępnych. Przemyśleć co zrobić, jeżeli gracze zagłosują na tryb rozgrywki, do którego nie ma mapy wśród wybranych do losowania?
@@ -163,28 +152,8 @@ Serwer już tak działa dla wszystkich map (`start_mode_vote`), wystarczy podać
 2. Lista z zaznaczaniem w oknie serwera, a przy niej ostrzeżenie „żadna wybrana mapa nie ma trybu flag”.
 3. Głosowanie losuje tylko z wybranych map.
 
-### P3. Apteczki i boty szukające broni (dawny plan 4)
-
-> * Dodanie apteczek przywracających HP.
-
-Bronie są gotowe. **Kroki:**
-1. Apteczka: nowa kratka w edytorze, np. `+`, przywraca 50 HP, wraca po czasie jak broń. Miś z pełnym zdrowiem jej nie zabiera.
-   Zmienia się format mapy i protokół.
-2. Boty: gdy nie walczą, idą po najbliższą broń (mając tylko psikacza) albo apteczkę (mając mało HP).
-
-### P4. Nowe tryby gry: bomba i wyniszczenie (dawny plan 1)
-
-> Dodanie trybów gry: podłożenie bomby i walka drużynowa na wyniszczenie. Warto aby po wybraniu trybu gry widoczne były jedynie mapy dla tego trybu. Wprowadzić w edytorze map oznaczenie do jakich trybów się nadają. Czyli mapy z podkładaniem bomby muszą mieć miejsce na podłożenie bomby, mapy z przejęciem flagi muszą mieć miejsce na flagę. Twórca mapy powinien mieć możliwość zaznaczenia do jakich trybów przeznaczona jest mapa. Tryb każdy na każdego obejmowałby wszystkie mapy.
-
-Oznaczanie trybów w edytorze i walka drużynowa na punkty (z odradzaniem) są gotowe. Od 0.1.3.2, decyzją autora, także „każdy na każdego”
-zaznacza się osobno. **Kroki:**
-1. Okno serwera: najpierw wybór trybu, potem tylko pasujące mapy.
-2. Wydzielić zasady trybów do osobnego pliku (`tryby.py`), żeby nowe tryby nie rozrastały się po całym kodzie.
-3. Tryb rundowy bez odradzania: stan rundy, odliczanie, oglądanie kolegi po śmierci. Na tym powstaje **wyniszczenie**.
-4. **Bomba:** strefy A i B w edytorze i ich sprawdzanie na mapie, podkładanie, rozbrajanie, nowe zadania botów.
-
 ---
 
 # Proponowana kolejność
 
-Do wyboru autora: serwer na VPS (V1 do V6) albo plany gry (P1 do P4). Są od siebie niezależne.
+Do wyboru autora: serwer na VPS (V1 do V6) albo mapy do losowania (P2). Są od siebie niezależne.

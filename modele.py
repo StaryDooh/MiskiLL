@@ -7,8 +7,8 @@ dopiero po init(), które gra woła po utworzeniu okna Ursiny (tak jak efekty.py
 import math
 import random
 
-from common import (BAZOOKA_CHAR, RIFLE_CHAR, SHOTGUN_CHAR, SMG_CHAR, SNIPER_CHAR, TEAM_FUR, WEAPON_BAZOOKA,
-                    WEAPON_PISTOL, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_SNIPER)
+from common import (BAZOOKA_CHAR, HEALTH_CHAR, RIFLE_CHAR, SHOTGUN_CHAR, SMG_CHAR, SNIPER_CHAR, TEAM_FUR,
+                    WEAPON_BAZOOKA, WEAPON_PISTOL, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_SNIPER)
 
 # --- Wymiary (w układzie modelu: z = do przodu, y = w górę) – też dla widoku z pierwszej osoby w client.py ---
 PISTOL_SCALE = 0.51                  # 0.0.6.4: -40% (był wielki jak karabin), 0.0.6.5: jeszcze -15%
@@ -663,6 +663,108 @@ def show_bear_weapon(bear, weapon):
         model.enabled = w == weapon
 
 # --- Broń na podłodze (do podniesienia) -------------------------------
-PICKUP_MODELS = {SHOTGUN_CHAR: make_shotgun, RIFLE_CHAR: make_rifle, SMG_CHAR: make_smg, BAZOOKA_CHAR: make_bazooka,
+def turned_mesh(profile, slices=24, start=0, step=1):
+    """Bryła toczona wokół osi y (np. beczułka): profile to [(wysokość, promień)] od dołu do góry.
+    start, step – które z wąskich pionowych pasków zrobić (np. co drugi, żeby klepki miały dwa kolory)."""
+    verts, norms, tris = [], [], []
+    for i in range(start, slices, step):
+        for (y0, r0), (y1, r1) in zip(profile, profile[1:]):
+            n = len(verts)
+            for ang in (2 * math.pi * i / slices, 2 * math.pi * (i + 1) / slices):
+                for y, r in ((y0, r0), (y1, r1)):
+                    verts.append(Vec3(math.cos(ang) * r, y, math.sin(ang) * r))
+                    size = math.hypot(y1 - y0, r1 - r0)
+                    norms.append(Vec3(math.cos(ang) * (y1 - y0) / size, (r0 - r1) / size, math.sin(ang) * (y1 - y0) / size))
+            tris += [n, n + 2, n + 1, n + 1, n + 2, n + 3]
+    return Mesh(vertices=verts, triangles=tris, normals=norms)
+
+
+def make_honey_barrel(parent, detail=True, **kw):
+    """Beczułka z miodkiem (0.2.2.3): drewniane klepki, dwie obręcze, miód wylewający się górą i drewniany nabierak.
+    Stoi na ziemi: dno jest na y = 0."""
+    root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+    _, ball, tube, _ = parts(root)
+    honey, shine = (255, 176, 20), (255, 214, 90)
+
+    def turned(col, profile, **which):
+        Entity(parent=root, model=turned_mesh(profile, **which), color=color.rgb32(*col), shader=KOLOR_SHADER)
+
+    def radius(y):                                       # beczułka jest najgrubsza w połowie wysokości
+        return 0.205 - 0.055 * ((y - 0.23) / 0.23) ** 2
+
+    staves = [(0.46 * i / 8, radius(0.46 * i / 8)) for i in range(9)]
+    turned((176, 112, 56), staves, start=0, step=2)
+    turned((150, 92, 44), staves, start=1, step=2)
+    for y in (0.09, 0.37):                               # obręcze
+        turned((92, 96, 104), [(y - 0.022, radius(y - 0.022)), (y - 0.022, radius(y - 0.022) + 0.009),
+                               (y + 0.022, radius(y + 0.022) + 0.009), (y + 0.022, radius(y + 0.022))])
+    ball(honey, (0.315, 0.09, 0.315), y=0.46)            # miód z górką
+    for ang, length in ((0.3, 0.17), (1.2, 0.09), (2.2, 0.21), (3.3, 0.11), (4.1, 0.18), (5.3, 0.13)):
+        x, z = math.cos(ang), math.sin(ang)              # zacieki: dłuższe i krótsze, z kroplą na końcu
+        count = round(length / 0.04) + 1
+        for i in range(count):                           # kulki jedna przy drugiej, po krzywiźnie beczułki
+            y = 0.45 - length * i / (count - 1)
+            last = i == count - 1
+            ball(honey, (0.066, 0.08, 0.066) if last else (0.052, 0.13, 0.052), x=x * (radius(y) - 0.004), y=y, z=z * (radius(y) - 0.004))
+    ball(shine, (0.1, 0.02, 0.07), x=-0.06, y=0.5, z=-0.05)
+    stick = Entity(parent=root, x=0.03, y=0.49, z=0.02, rotation_z=24, rotation_x=-14)      # nabierak
+    tube((206, 160, 100), 0.026, 0.3, parent=stick, y=0.1, rotation_x=90)
+    for i in range(3):
+        ball((222, 178, 116), (0.085, 0.03, 0.085), parent=stick, y=0.21 + i * 0.032)
+    return root
+
+
+HIVE_STRAW = {"1": (240, 190, 70), "2": (238, 146, 58)}     # ul A jest żółty, ul B pomarańczowy
+
+
+def make_hive(parent, kind, **kw):
+    """Ul (0.3.0.0): słomiana kopułka z wałków na drewnianej podstawce, z wejściem i zaciekami miodu; dno na y = 0,
+    wysokość common.HIVE_HEIGHT. kind – znak kratki ('1' = A, '2' = B)."""
+    root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+    box, ball, _, _ = parts(root)
+    straw = HIVE_STRAW[kind]
+    dark = tuple(int(c * 0.8) for c in straw)
+    box((120, 78, 40), (0.94, 0.1, 0.94), y=0.05)
+    for x in (-0.36, 0.36):
+        for z in (-0.36, 0.36):
+            box((92, 58, 30), (0.14, 0.12, 0.14), x=x, y=0.02, z=z)
+
+    def radius(y):                                       # kopułka: prawie prosta na dole, zaokrąglona u góry
+        k = max(0.0, (y - 0.45) / 1.1)
+        return 0.46 * math.sqrt(max(0.0, 1.0 - k * k))
+
+    rolls = 9
+    for i in range(rolls):                               # wałki słomy, na zmianę jaśniejsze i ciemniejsze
+        low, high = 0.1 + 1.45 * i / rolls, 0.1 + 1.45 * (i + 1) / rolls
+        r0, r1 = radius(low), radius(high)
+        profile = [(low, r0 * 0.93), (low + 0.3 * (high - low), max(r0, r1) * 1.0), (low + 0.7 * (high - low), (r0 + r1) / 2 * 1.02),
+                   (high, r1 * 0.93)]
+        Entity(parent=root, model=turned_mesh(profile), color=color.rgb32(*(straw if i % 2 else dark)), shader=KOLOR_SHADER)
+    ball(straw, (0.16, 0.1, 0.16), y=1.55)
+    for ang in range(4):                                 # wejście z każdej strony – widać, skąd latają pszczoły
+        x, z = math.cos(ang * math.pi / 2), math.sin(ang * math.pi / 2)
+        ball((58, 34, 16), (0.2, 0.17, 0.2), x=x * 0.395, y=0.33, z=z * 0.395)
+        ball((255, 176, 20), (0.13, 0.05, 0.13), x=x * 0.43, y=0.235, z=z * 0.43)
+        ball((255, 190, 40), (0.06, 0.16, 0.06), x=x * 0.452, y=0.17, z=z * 0.452)
+    return root
+
+
+def make_bomb(parent, **kw):
+    """Bomba (0.3.0.0): okrągła, granatowa, z uśmiechem, lontem i czerwoną lampką (root.lamp – gra nią mruga). Środek na y = 0.17."""
+    root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
+
+    def body(h):
+        _, ball, tube, _ = parts(h)
+        ball((46, 52, 84), 0.34, y=0.17)
+        ball((120, 128, 170), (0.08, 0.06, 0.05), x=-0.08, y=0.27, z=0.1)
+        tube((235, 150, 40), 0.35, 0.05, y=0.17, rotation_x=90)
+        tube((90, 94, 110), 0.12, 0.06, y=0.345, rotation_x=90)
+        tube((214, 190, 140), 0.03, 0.12, y=0.42, x=0.02, rotation_x=90, rotation_z=20)
+    shared_model("bomba", body, root, KOLOR_SHADER)
+    root.lamp = Entity(parent=root, model="sphere", color=color.rgb32(255, 50, 40), scale=0.09, x=0.045, y=0.5, shader=KOLOR_SHADER)
+    return root
+
+
+PICKUP_MODELS = {HEALTH_CHAR: make_honey_barrel, SHOTGUN_CHAR: make_shotgun, RIFLE_CHAR: make_rifle, SMG_CHAR: make_smg, BAZOOKA_CHAR: make_bazooka,
                  SNIPER_CHAR: make_sniper}
 

@@ -36,8 +36,8 @@ TICK_RATE = 30             # ile razy na sekundę serwer liczy świat i wysyła 
 CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
-PROTOCOL_VERSION = 21         # 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.2.1.7"
+PROTOCOL_VERSION = 24         # 0.3.0.1: bez trybu wyniszczenia; 23 = 0.3.0.0: tryby rundowe ("r", "b" w stanie, "u" w "input"), ule na mapach (format 6); 22 = 0.2.2.0–0.2.3.0, 0.2.2.0: beczułki (kratka '+', format mapy 5); 21 = 0.1.3.2–0.2.1.7, 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
+GAME_VERSION = "0.3.0.8"
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -77,13 +77,15 @@ SNIPER_RANGE = 100.0       # kulka sniperki leci przez całą mapę
 SNIPER_HIP_SPREAD = 0.035  # strzał bez lunety: losowe odchylenie (radiany, ~2°); z lunetą – dokładnie w krzyż
 SHOTGUN_RELOAD = 1.0       # sekundy przeładowania; strzelba nie strzela seriami (każdy strzał = nowe kliknięcie)
 SHOTGUN_PELLETS = 10       # tyle kulek śrutu leci w jednym strzale
-SHOTGUN_PELLET_DAMAGE = 10 # z bliska każda kulka zabiera 10 HP: wszystkie 10 = cały miś (100 HP)
+SHOTGUN_PELLET_DAMAGE = 12 # z bliska każda kulka zabiera 12 HP (0.3.0.4; było 10): 9 celnych z 10 = cały miś (100 HP)
 SHOTGUN_FULL_RANGE = 3.0   # do tej odległości (kratki) kulka ma pełną siłę
 SHOTGUN_FALLOFF_END = 12.0 # stąd kulka zabiera już tylko SHOTGUN_MIN_DAMAGE
 SHOTGUN_MIN_DAMAGE = 1
 SHOTGUN_RANGE = 18.0       # dalej kulki śrutu nie dolatują
 SHOTGUN_SPREAD = 0.0975    # rozrzut (radiany, promień stożka ~5,6°; 0.0.6.2: +30%, było 0.075): kulki rozchodzą się z odległością
-ITEM_RESPAWN = 30.0        # po tylu sekundach podniesiona broń znowu leży na swojej kratce (0.0.6.9: było 15)
+HEALTH_CHAR = "+"          # kratka mapy: podłoga, na której stoi beczułka z miodkiem (0.2.2.3; w 0.2.2.0–0.2.2.2 apteczka)
+HEALTH_PICKUP = 60         # tyle HP dodaje beczułka (najwyżej do MAX_HP); miś z pełnym zdrowiem jej nie zabiera
+ITEM_RESPAWN = 30.0        # po tylu sekundach podniesiona broń albo beczułka znowu leży na swojej kratce (0.0.6.9: było 15)
 # Amunicja (0.0.6.9): psikacz strzela bez końca; inne bronie mają zapas pocisków (kulek). Podniesienie broni z kratki
 # daje AMMO_PICKUP, a gdy miś już ją ma – dokłada tyle samo (najwyżej do AMMO_MAX). Pusta broń znika z łapy.
 DROP_LIFE = 30.0           # tyle sekund leży na ziemi broń po zabitym misiu (z jego pociskami)
@@ -142,7 +144,9 @@ RELOAD_TIMES = {w: st.cooldown for w, st in WEAPON_STATS.items() if st.fire == "
 MODE_CTF = "ctf"           # przechwytywanie flagi: misie brunatne kontra polarne
 MODE_DM = "dm"             # każdy na każdego
 MODE_TDM = "tdm"           # walka drużynowa (0.1.3.0): brunatne kontra polarne bez flag, liczą się fragi całej drużyny
-TEAMPLAY_MODES = (MODE_CTF, MODE_TDM)   # tryby, w których misie grają w drużynach
+MODE_BOMB = "bomb"         # podkładanie bomby (0.3.0.0): krótkie rundy bez odradzania; jedna drużyna podkłada bombę przy ulu, druga broni uli
+TEAMPLAY_MODES = (MODE_CTF, MODE_TDM, MODE_BOMB)   # tryby, w których misie grają w drużynach
+ROUND_MODES = (MODE_BOMB,)              # mecz z krótkich rund: zabity miś wraca dopiero w następnej rundzie
 TEAM_BROWN, TEAM_POLAR = 0, 1
 TEAM_NAMES = ["Brunatne", "Polarne"]
 TEAM_FUR = [(139, 90, 43), (236, 236, 230)]   # kolor futra drużyny
@@ -151,11 +155,24 @@ FLAG_RETURN_TIME = 20.0    # po tylu sekundach porzucona flaga sama wraca do baz
 CAPTURE_LIMIT = 3          # tyle przechwyceń wygrywa rundę
 FRAG_LIMIT = 15            # „każdy na każdego”: tyle fragów wygrywa rundę (0.0.4.4)
 TEAM_FRAG_LIMIT = 30       # walka drużynowa: tyle fragów całej drużyny wygrywa rundę (0.1.3.0)
+# --- Podkładanie bomby (0.3.0.0): krótkie rundy ---
+ROUNDS_LIMIT = 5           # tyle wygranych rund daje drużynie wygrany mecz
+BOTS_ALONE = 20            # tyle sekund po odpadnięciu ostatniego człowieka odpadają też wszystkie boty (0.3.0.5)
+ROUND_COUNTDOWN = 5.0      # przed rundą misie stoją na starcie: odliczanie
+ROUND_TIME = 120.0         # tyle jest czasu na podłożenie bomby
+ROUND_PAUSE = 5.0          # po rundzie: napis, kto wygrał, potem następna
+BOMB_REACH = 1.7           # z takiej odległości od środka ula podkłada się bombę (sąsiednie kratki) i od bomby – rozbraja
+BOMB_PLANT_TIME = 3.0      # tyle sekund trzeba trzymać E, żeby podłożyć bombę
+BOMB_DEFUSE_TIME = 6.0     # ...i tyle, żeby ją rozbroić
+BOMB_FUSE = 30.0           # tyle sekund od podłożenia do wybuchu (domyślnie; ustawia się na serwerze)
+WORK_MOVE = 0.35           # kto odejdzie dalej w czasie podkładania albo rozbrajania, zaczyna od nowa
+
 ROUND_END_PAUSE = 8.0      # przerwa po wygranej rundzie, gdy nie ma głosowania (same boty)
 VOTE_DELAY = 3.0           # po wygranej: tyle sekund sam napis o zwycięzcy, potem głosowanie
 VOTE_TIME = 10.0           # najdłuższy czas głosowania na tryb gry i (osobno, potem) na mapę (0.1.2.2; było 5)
 VOTE_MAPS = 5              # tyle losowych innych map w głosowaniu (pod opcją 1 „Nie zmieniaj”; 0.1.2.2)
-MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_TDM: "Walka drużynowa", MODE_DM: "Każdy na każdego"}
+MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_TDM: "Walka drużynowa", MODE_DM: "Każdy na każdego",
+              MODE_BOMB: "Podkładanie bomby"}
 
 # --- Mapa ---------------------------------------------------------------
 # Mapa to siatka kratek na jednym albo dwóch piętrach (parter i piętro 1).
@@ -165,6 +182,8 @@ MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_TDM: "Walka drużynowa", M
 # brunatnych / polarnych, 'B' / 'P' baza z flagą brunatnych / polarnych.
 # 'G' = podłoga, na której leży strzelba do podniesienia (od 0.0.6.0, format mapy 3);
 # 'K' – szturmak (0.0.6.4), 'U' – polewaczka, 'Z' – bazia (0.0.6.7), 'N' – sniperka (0.0.6.10).
+# '+' = podłoga, na której leży beczułka (od 0.2.2.0, format mapy 5).
+# '1' / '2' = ul A / ul B (od 0.3.0.0, format mapy 6): stoi na podłodze i zajmuje całą kratkę; przy ulach podkłada się bombę.
 # Na piętrze 1 jest jeszcze '-' = pusto (nie ma tu stropu: widać parter, można spaść,
 # tędy wchodzą schody z parteru).
 # Poziom podłogi 0–6 (cyfra): każdy poziom to LEVEL_HEIGHT w górę. Kratki
@@ -174,8 +193,11 @@ MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_TDM: "Walka drużynowa", M
 WALL_CHARS = "#WM"
 EMPTY_CHAR = "-"           # tylko na piętrze: brak stropu (dziura, otwór na schody)
 ITEM_WEAPONS = {st.char: w for w, st in WEAPON_STATS.items() if st.char}   # która broń leży na kratce o danym znaku
-ITEM_CHARS = "".join(ITEM_WEAPONS)   # kratki z bronią do podniesienia (później też apteczki)
-TILE_CHARS = "#WM.Sbp" + "BP" + ITEM_CHARS
+ITEM_CHARS = "".join(ITEM_WEAPONS) + HEALTH_CHAR   # kratki z bronią i z beczułką do podniesienia
+HIVES = {"1": "A", "2": "B"}   # znaki uli i ich nazwy w grze
+HIVE_CHARS = "".join(HIVES)
+HIVE_HEIGHT = 1.6          # ul jest przeszkodą: nie da się przez niego przejść, wskoczyć na niego ani strzelać przez niego
+TILE_CHARS = "#WM.Sbp" + "BP" + ITEM_CHARS + HIVE_CHARS
 FLOOR_CHARS = "tcd"         # rodzaje podłogi: t = trawa, c = beton, d = deski
 UPPER_FLOOR_CHARS = "cd"    # na piętrze nie ma trawy (domyślnie deski)
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
@@ -188,10 +210,12 @@ STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 
 SLAB = 0.2                 # grubość stropu (podłogi piętra)
 MAX_STORIES = 3            # parter, piętro 1 i piętro 2
 MAP_FORMAT = "miski-ll-mapa"
-MAP_VERSION = 4            # 4 = "modes" to dokładnie te tryby, które zaznaczył autor (0.1.3.2; także żadnego);
+MAP_VERSION = 6            # 6 = na mapie mogą stać ule ('1', '2') i jest tryb "bomb" (0.3.0.0);
+                           # 5 = na mapie mogą leżeć beczułki ('+', 0.2.2.0);
+                           # 4 = "modes" to dokładnie te tryby, które zaznaczył autor (0.1.3.2; także żadnego);
                            # 3 = mapa z bronią na podłodze ('G'); 2 = lista pięter ("stories") i tryby gry ("modes");
                            # 1 = sam parter. Zapisujemy zawsze najnowszą wersję.
-MAP_MODES = (MODE_DM, MODE_TDM, MODE_CTF)   # tryby, które mapa może mieć zaznaczone, każdy osobno
+MAP_MODES = (MODE_DM, MODE_TDM, MODE_CTF, MODE_BOMB)   # tryby, które mapa może mieć zaznaczone, każdy osobno (nieznane są pomijane)
 HEADROOM = BEAR_HEIGHT + 0.05     # tyle miejsca nad podłogą potrzebuje miś, żeby tam stanąć
 # Na mapie z piętrem ściana (parteru albo piętra 1), nad którą nie ma wyższego piętra, kończy się murkiem
 # PARAPET nad podłogą następnego piętra: z góry widać parter i można strzelać w dół, a na murek nie da się wejść ani wskoczyć.
@@ -282,6 +306,7 @@ class GameMap:
         self._nav = None                        # graf drogi dla botów (liczony przy pierwszym szukaniu drogi)
         self._fields = OrderedDict()            # zapamiętane mapy odległości do celów (najnowsze na końcu)
         self._roam_places = None                # podłogi, po których boty wędrują (roam_places)
+        self._hive_places = None                # miejsca przy ulach, do których da się dojść (hive_places)
         self._route_points = None               # miejsca okrężnych dróg botów (route_points)
         self._route_fields = {}                 # mapy odległości do tych miejsc (na stałe, poza FIELD_CACHE)
         # punkty odrodzenia: wszystkie (tryb każdy na każdego) i drużynowe (CTF, walka drużynowa); bazy z flagami.
@@ -294,7 +319,8 @@ class GameMap:
             found = self.cells(ch)
             if found:
                 self.flag_bases[team] = found[0]
-        # przedmioty do podniesienia (na razie tylko strzelby): [(x, y, z, znak)] w stałej kolejności –
+        self.hives = [(x, y, z, ch) for ch in HIVE_CHARS for x, y, z in self.cells(ch)]   # ul A, ul B: (x, y, podłoga, znak)
+        # przedmioty do podniesienia (bronie i beczułki): [(x, y, z, znak)] w stałej kolejności –
         # serwer wysyła w stanie gry, które z nich leżą (lista 0/1 w tej samej kolejności)
         self.items = [(x, y, z, ch) for ch in ITEM_CHARS for x, y, z in self.cells(ch)]
         if modes is None:                       # stara mapa (wersja 1): tryby wg tego, co na niej jest
@@ -331,6 +357,8 @@ class GameMap:
                             hi = parapet = self.stories[k + 1].base + PARAPET   # murek: nie da się na niego wejść
                     else:
                         hi = st.surface(ix, iy)
+                        if ch in HIVE_CHARS:
+                            hi = parapet = hi + HIVE_HEIGHT           # ul: jak murek – na wierzchu nikt nie stanie
                     raw.append((lo, hi))
                 raw.sort()
                 merged = []
@@ -369,7 +397,7 @@ class GameMap:
         return self.columns[iy][ix]
 
     def parapet(self, ix, iy):
-        """Wysokość murka (ściana parteru bez piętra nad sobą) albo None."""
+        """Wysokość murka (ściana parteru bez piętra nad sobą) albo ula; None = nie ma ani jednego, ani drugiego."""
         if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
             return None
         return self.parapets[iy][ix]
@@ -378,6 +406,27 @@ class GameMap:
         if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
             return ()
         return self.surfaces[iy][ix]
+
+    def hive_spots(self, hive):
+        """Podłogi, z których sięga się do ula hive (element hives): [(x, y, z)] – tam boty podkładają bombę."""
+        x, y, z, _ = hive
+        spots = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                s = self.surface_in_cell(int(x) + dx, int(y) + dy, z)
+                if s is not None and abs(s - z) <= STEP_UP and (dx or dy):
+                    spots.append((x + dx, y + dy, s))
+        return spots
+
+    def hive_places(self):
+        """hive_spots każdego ula, ale tylko te, do których da się dojść ze startów misiów. Liczone raz na mapę."""
+        if self._hive_places is None:
+            start = self.node_at(*self.spawn_points[0])
+            nodes = self.nav_graph()[1]
+            reached = {nodes[i] for i, _ in self.walk_from(start)} if start is not None and self.hives else set()
+            self._hive_places = [[(x, y, z) for x, y, z in self.hive_spots(h) if (int(x), int(y), z) in reached] or [h[:3]]
+                                 for h in self.hives]
+        return self._hive_places
 
     def cells(self, chars):
         """Środki kratek o danych znakach na wszystkich piętrach: [(x, y, z)], z = wysokość podłogi."""
@@ -450,11 +499,12 @@ class GameMap:
 
     def _cell_blocked(self, ix, iy, z):
         wall_top = self.parapet(ix, iy)
-        for lo, hi in self.column(ix, iy):
+        col = self.column(ix, iy)
+        for i, (lo, hi) in enumerate(col):
             if hi > z + STEP_UP and lo < z + BEAR_HEIGHT:
                 return True
-            if hi == wall_top and lo < z + BEAR_HEIGHT:
-                return True                     # na murek nie da się wejść, wskoczyć ani spaść z góry
+            if hi == wall_top and lo < z + BEAR_HEIGHT and (i + 1 == len(col) or z < col[i + 1][0]):
+                return True       # na murek ani ul nie da się wejść, wskoczyć ani spaść z góry (po stropie nad ulem – można chodzić)
         return False
 
     # --- ruch -----------------------------------------------------------
@@ -562,6 +612,21 @@ class GameMap:
         """Numer węzła grafu drogi pod misiem albo None (np. miś przyciśnięty do rogu ściany)."""
         ix, iy = int(x), int(y)
         return self.nav_graph()[0].get((ix, iy, self.surface_in_cell(ix, iy, z)))
+
+    def walk_from(self, start, limit=None):
+        """Miejsca, do których da się dojść z węzła start, od najbliższych: kolejne (numer węzła, liczba kroków).
+        limit – najwyżej tyle kroków. Boty szukają tak najbliższej broni i beczułki (0.2.2.0)."""
+        succ = self.nav_graph()[3]
+        seen, queue = {start}, deque([(start, 0)])
+        while queue:
+            cur, steps = queue.popleft()
+            yield cur, steps
+            if limit is not None and steps >= limit:
+                continue
+            for j in succ[cur]:
+                if j not in seen:
+                    seen.add(j)
+                    queue.append((j, steps + 1))
 
     def find_path(self, sx, sy, tx, ty, sz=None, tz=None, taste=None):
         """Najkrótsza droga po kratkach mapy z uwzględnieniem schodów i pięter: w górę można wejść
@@ -753,6 +818,8 @@ class GameMap:
         Wersja 3 (od 0.0.6.0): jak 2, ale na kratkach może leżeć broń ('G' – strzelba).
         Wersja 4 (od 0.1.3.2): "modes" to dokładnie tryby zaznaczone przez autora. W starszych mapach „każdy na
         każdego” był zawsze, a mapa z flagami nadawała się też do walki drużynowej – patrz old_map_modes.
+        Wersja 5 (od 0.2.2.0): jak 4, ale na kratkach mogą też leżeć beczułki ('+').
+        Wersja 6 (od 0.3.0.0): jak 5, ale mogą też stać ule ('1' = A, '2' = B).
         Mapy z wersji nowszej niż ta gra są odrzucane z czytelnym komunikatem, zamiast wczytać je po cichu źle."""
         if not isinstance(data, dict):
             raise ValueError("to nie jest plik mapy")

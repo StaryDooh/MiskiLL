@@ -1,7 +1,8 @@
 """Okno serwera Miśki LL (CustomTkinter).
 
 Serwer startuje od razu z ostatnimi ustawieniami (pierwsze uruchomienie: Leśna Polana, 6 botów,
-poziom 30). W oknie można zmienić mapę, tryb gry, limit flag albo fragów, liczbę botów i ich poziom,
+poziom 30). W oknie najpierw wybiera się tryb gry, a potem mapę – na liście są tylko mapy, na których da się
+w ten tryb grać (0.3.0.0). Można też zmienić limit flag, fragów albo rund, liczbę botów i ich poziom,
 a przycisk [Restart] uruchamia serwer z nowymi ustawieniami po 5 sekundach. Gracze
 dostają ostrzeżenie w grze, a po restarcie same łączą się ponownie i wczytują nową mapę.
 
@@ -32,16 +33,19 @@ from tkinter import TclError, messagebox
 import customtkinter as ctk
 
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import GAME_VERSION, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, TEAM_NAMES, TEST_BUILD
+from common import GAME_VERSION, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, ROUND_MODES, TEAM_NAMES, TEST_BUILD
 import mapa
 import server
+from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX
 
 WINDOW_TITLE = "Miśki LL – serwer"   # początek tytułu okna (po nim szuka go druga kopia)
 RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowymi ustawieniami
 AUTO_RESTARTS, AUTO_RESTART_WINDOW = 3, 300   # 0.1.0.0: tyle samoczynnych restartów po awarii w tylu sekundach
 HONEY, HONEY_HOVER = "#e0a020", "#c08410"
-MODES = {"Flagi (CTF)": MODE_CTF, "Drużynowa": MODE_TDM, "Każdy na każdego": MODE_DM}
+MODES = {"Flagi (CTF)" if mode == MODE_CTF else name: mode for mode, name in MODE_NAMES.items()}   # lista „Tryb gry”
+NO_MAPS = "(brak map do tego trybu)"
 TEAM_LABELS = {"Autobalans": server.TEAMS_AUTO, "Wybierają gracze": server.TEAMS_CHOICE}   # 0.1.1.0
+SKILL_LOW, SKILL_HIGH = BY_NAME["wyrownywanie"].low, BY_NAME["wyrownywanie"].high   # 0.2.3.0: co ile meczów
 
 
 class ServerWindow(ctk.CTk):
@@ -61,14 +65,17 @@ class ServerWindow(ctk.CTk):
         self.pending = None                    # (cfg, mapa, zapis) czekające na restart (patrz on_restart)
         self.banned = server.BanList()         # zablokowane nicki (wspólne dla kolejnych restartów)
         self.banned_ips = server.IpBanList()   # zablokowane adresy IP (też wspólne dla restartów)
+        self.stats = server.open_stats(args.config)   # wyniki graczy (też wspólne)
         self.row_players = {}                  # numer wiersza listy graczy -> (nick, adres IP) człowieka
         self.hover_line = None
         self.ban_window = None
         self.ip_window = None
 
         self.title(f"{WINDOW_TITLE} {GAME_VERSION}" + (" – WERSJA TESTOWA" if TEST_BUILD else ""))
-        self.geometry("1000x680")
-        self.minsize(860, 620)
+        # 0.3.0.7: na środku i u góry ekranu; położenie jest w pikselach ekranu, a rozmiar rośnie ze skalowaniem Windows
+        left = max(0, round((self.winfo_screenwidth() - 1000 * self._get_window_scaling()) / 2))
+        self.geometry(f"1000x730+{left}+0")
+        self.minsize(860, 700)
         icon = os.path.join(base_dir(), "miski.ico")
         if sys.platform == "win32" and os.path.isfile(icon):
             try:
@@ -96,19 +103,21 @@ class ServerWindow(ctk.CTk):
                       hover_color="gray25", command=self.open_config).grid(row=0, column=0, columnspan=2, sticky="e",
                                                                           padx=14, pady=(14, 10))
 
-        ctk.CTkLabel(box, text="Mapa").grid(row=1, column=0, sticky="w", padx=14)
-        self.map_menu = ctk.CTkOptionMenu(box, values=["…"], dynamic_resizing=False, width=250)
-        self.map_menu.grid(row=2, column=0, sticky="ew", padx=(14, 4))
-        ctk.CTkButton(box, text="↻", width=34, command=self.load_map_list).grid(row=2, column=1, padx=(0, 14))
-        self.load_map_list()
+        # 0.3.0.0: najpierw tryb, potem mapa – lista map pokazuje tylko te, które pasują do trybu
+        ctk.CTkLabel(box, text="Tryb gry").grid(row=1, column=0, sticky="w", padx=14)
+        self.mode_menu = ctk.CTkOptionMenu(box, values=list(MODES), dynamic_resizing=False, command=lambda _v: self.mode_changed())
+        self.mode_menu.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14)
 
-        ctk.CTkLabel(box, text="Tryb gry").grid(row=3, column=0, sticky="w", padx=14, pady=(12, 0))
-        self.mode_btn = ctk.CTkSegmentedButton(box, values=list(MODES), command=lambda _v: self.mode_changed())
-        self.mode_btn.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14)
+        self.map_title = ctk.CTkLabel(box, text="Mapa")
+        self.map_title.grid(row=3, column=0, sticky="w", padx=14, pady=(12, 0))
+        self.map_menu = ctk.CTkOptionMenu(box, values=["…"], dynamic_resizing=False, width=250, command=self.map_chosen)
+        self.map_menu.grid(row=4, column=0, sticky="ew", padx=(14, 4))
+        ctk.CTkButton(box, text="↻", width=34, command=self.load_map_list).grid(row=4, column=1, padx=(0, 14))
 
         self.limit_label = ctk.CTkLabel(box, text="")
         self.limit_label.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
-        # jeden suwak: w trybie flag – ile przechwyceń, w pozostałych – ile fragów (misia albo całej drużyny) wygrywa rundę
+        # jeden suwak: w trybie flag – ile przechwyceń, w dwóch następnych – ile fragów (misia albo całej drużyny),
+        # w podkładaniu bomby – ile wygranych rund
         self.limit = ctk.CTkSlider(box, from_=1, to=10, number_of_steps=9, command=lambda _v: self.update_labels())
         self.limit.grid(row=6, column=0, columnspan=2, sticky="ew", padx=14)
 
@@ -123,26 +132,49 @@ class ServerWindow(ctk.CTk):
                                    command=lambda _v: self.update_labels())
         self.level.grid(row=10, column=0, columnspan=2, sticky="ew", padx=14)
 
+        # 0.3.0.8, tylko w podkładaniu bomby: czas do wybuchu, a obok niego, jak długo boty grają bez ludzi (0.3.0.5)
+        self.bomb_box = ctk.CTkFrame(box, fg_color="transparent")
+        self.bomb_box.grid(row=11, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 0))
+        self.bomb_box.grid_columnconfigure((0, 1), weight=1, uniform="pol")
+        self.fuse_label, self.fuse = self.half_slider(0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
+        self.alone_label, self.alone = self.half_slider(1, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
+
         # 0.0.6.37: przedrostek „Bot-” przed imionami botów (włączony – „Bot-Gumiś”, wyłączony – „Gumiś”)
         self.prefix = ctk.CTkCheckBox(box, text="Przedrostek „Bot-” przed imionami botów")
-        self.prefix.grid(row=11, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 0))
+        self.prefix.grid(row=13, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 0))
 
-        # 0.1.1.0: kto dobiera drużyny (flagi i walka drużynowa)
-        ctk.CTkLabel(box, text="Przydział do drużyn:").grid(row=12, column=0, sticky="w", padx=14, pady=(10, 0))
-        self.teams_btn = ctk.CTkSegmentedButton(box, values=list(TEAM_LABELS))
-        self.teams_btn.grid(row=13, column=0, columnspan=2, sticky="ew", padx=14)
+        # 0.1.1.0: kto dobiera drużyny (każdy tryb poza „każdy na każdego”)
+        ctk.CTkLabel(box, text="Przydział do drużyn:").grid(row=14, column=0, sticky="w", padx=14, pady=(10, 0))
+        self.teams_btn = ctk.CTkSegmentedButton(box, values=list(TEAM_LABELS), command=lambda _v: self.update_labels())
+        self.teams_btn.grid(row=15, column=0, columnspan=2, sticky="ew", padx=14)
+
+        # 0.2.3.0: wyrównywanie drużyn według skuteczności – początek suwaka to „wyłączone”, dalej co 5–20 meczów
+        self.skill_label = ctk.CTkLabel(box, text="")
+        self.skill_label.grid(row=16, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+        self.skill = ctk.CTkSlider(box, from_=SKILL_LOW - 1, to=SKILL_HIGH, number_of_steps=SKILL_HIGH - SKILL_LOW + 1,
+                                   command=lambda _v: self.update_labels())
+        self.skill.grid(row=17, column=0, columnspan=2, sticky="ew", padx=14)
 
         ctk.CTkLabel(box, text="Ludzie zajmują miejsca botów. Zmiany zaczną\ndziałać po kliknięciu [Restart].",
-                     justify="left", text_color="gray70").grid(row=14, column=0, columnspan=2, sticky="w",
+                     justify="left", text_color="gray70").grid(row=18, column=0, columnspan=2, sticky="w",
                                                                padx=14, pady=(10, 4))
         self.restart_btn = ctk.CTkButton(box, text="Restart", height=40, fg_color=HONEY, hover_color=HONEY_HOVER,
                                          text_color="#2a1a05", text_color_disabled="#6b4a10",
                                          font=ctk.CTkFont(size=16, weight="bold"),
                                          command=self.on_restart)
-        self.restart_btn.grid(row=15, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
+        self.restart_btn.grid(row=19, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
         self.note = ctk.CTkLabel(box, text="", wraplength=290, justify="left")
-        self.note.grid(row=16, column=0, columnspan=2, sticky="w", padx=14)
+        self.note.grid(row=20, column=0, columnspan=2, sticky="w", padx=14)
         self.show_cfg(self.cfg)
+
+    def half_slider(self, column, low, high):
+        """Napis z suwakiem w połowie szerokości panelu (ustawienia bomby)."""
+        label = ctk.CTkLabel(self.bomb_box, text="")
+        label.grid(row=0, column=column, sticky="w")
+        slider = ctk.CTkSlider(self.bomb_box, from_=low, to=high, number_of_steps=high - low, width=100,
+                               command=lambda _v: self.update_labels())
+        slider.grid(row=1, column=column, sticky="ew", padx=(0, 6) if column == 0 else (6, 0))
+        return label, slider
 
     def build_status(self):
         box = ctk.CTkFrame(self)
@@ -183,64 +215,102 @@ class ServerWindow(ctk.CTk):
             tb.configure(state="disabled")
 
     def load_map_list(self):
-        choices = server.map_choices()
-        self.map_files = {}
-        labels = []
-        for path, name in choices:
-            file_name = mapa.map_key(path)
-            label = f"{len(labels) + 1}. {name}"
-            self.map_files[label] = file_name
-            labels.append(label)
+        """Czyta foldery map od nowa: jakie są mapy i w które tryby da się na nich grać."""
+        self.maps = [(mapa.map_key(path), name, mapa.modes_of(path)) for path, name in server.map_choices()]
         current = mapa.canonical_key(self.cfg.get("mapa") or "")
-        if current and current not in self.map_files.values():    # mapa spoza folderów map (pełna ścieżka)
-            label = f"{len(labels) + 1}. {os.path.basename(current)}"
-            self.map_files[label] = current
-            labels.append(label)
-        self.map_menu.configure(values=labels)
-        self.map_menu.set(next((lb for lb, fn in self.map_files.items() if fn == current), labels[0]))
+        if current and current not in [key for key, _, _ in self.maps]:    # mapa spoza folderów map (pełna ścieżka)
+            path = mapa.find_map(current)
+            self.maps.append((current, os.path.basename(current), mapa.modes_of(path) if path else []))
+        self.show_maps()
+
+    def show_maps(self):
+        """Lista „Mapa”: tylko mapy do wybranego trybu. Zostaje mapa, którą ostatnio wybrano, a gdy do trybu nie
+        pasuje – pierwsza z listy (po powrocie do poprzedniego trybu wraca tamta)."""
+        mode = MODES[self.mode_menu.get()]
+        self.map_files = {}
+        for key, name, modes in self.maps:
+            if mode in modes:
+                self.map_files[f"{len(self.map_files) + 1}. {name}"] = key
+        labels = list(self.map_files) or [NO_MAPS]
+        self.map_menu.configure(values=labels, state="normal" if self.map_files else "disabled")
+        self.map_menu.set(next((lb for lb, key in self.map_files.items() if key == self.wanted_map), labels[0]))
+        self.map_title.configure(text=f"Mapa  (do tego trybu: {len(self.map_files)} z {len(self.maps)})")
+
+    def map_chosen(self, label):
+        self.wanted_map = self.map_files.get(label, self.wanted_map)
 
     def show_cfg(self, cfg):
-        self.mode_btn.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
+        every = cfg.get("wyrownywanie", 0)
+        teams = server.TEAMS_AUTO if every else cfg.get("druzyny", server.TEAMS_AUTO)     # wyrównywanie = zawsze autobalans
+        self.teams_btn.set(next(k for k, v in TEAM_LABELS.items() if v == teams))
+        self.skill.set(every or SKILL_LOW - 1)
+        self.wanted_map = mapa.canonical_key(cfg["mapa"] or "")
+        self.mode_menu.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
         self.limits = {MODE_CTF: cfg["limit"], MODE_DM: cfg.get("fragi", server.FRAG_LIMIT),
-                       MODE_TDM: cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT)}
+                       MODE_TDM: cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT),
+                       **dict.fromkeys(ROUND_MODES, cfg["rundy"])}
+        self.load_map_list()
         self.limit_mode = None
         self.mode_changed()
         self.bots.set(cfg["boty"])
         self.level.set(cfg["poziom"])
+        self.fuse.set(cfg["wybuch"])
+        self.alone.set(cfg["boty_same"])
         (self.prefix.select if cfg.get("przedrostek", True) else self.prefix.deselect)()
-        self.teams_btn.set(next(k for k, v in TEAM_LABELS.items() if v == cfg.get("druzyny", server.TEAMS_AUTO)))
         self.update_labels()
 
     def mode_changed(self):
-        """Inny tryb: suwak limitu przełącza się między flagami (1–10), fragami misia (1–50) i fragami drużyny (1–100)."""
-        mode = MODES[self.mode_btn.get()]
-        if self.limit_mode is not None:
-            self.limits[self.limit_mode] = int(self.limit.get())
+        """Inny tryb: inna lista map, a suwak limitu przełącza się między flagami (1–10), fragami misia (1–50),
+        fragami drużyny (1–100) i wygranymi rundami (1–20, wspólne dla obu trybów rundowych)."""
+        mode = MODES[self.mode_menu.get()]
+        self.keep_limit()
+        self.show_maps()
         self.limit_mode = mode
         # suwak flag kończy się na 10, ale w serwer.cfg można wpisać do 20 – wtedy sięga do tej wartości
-        top = {MODE_CTF: max(10, self.limits[MODE_CTF]), MODE_DM: server.FRAG_LIMIT_MAX,
-               MODE_TDM: server.TEAM_FRAG_LIMIT_MAX}[mode]
+        top = {MODE_CTF: max(10, self.limits[MODE_CTF]), MODE_DM: FRAG_LIMIT_MAX,
+               MODE_TDM: TEAM_FRAG_LIMIT_MAX, **dict.fromkeys(ROUND_MODES, ROUNDS_LIMIT_MAX)}[mode]
         self.limit.configure(from_=1, to=top, number_of_steps=top - 1)
         self.limit.set(self.limits[mode])
+        (self.bomb_box.grid if mode in ROUND_MODES else self.bomb_box.grid_remove)()
         self.update_labels()
+
+    def keep_limit(self):
+        """Zapamiętuje suwak limitu dla trybu, który był wybrany."""
+        if self.limit_mode is not None:
+            same = ROUND_MODES if self.limit_mode in ROUND_MODES else (self.limit_mode,)
+            self.limits.update(dict.fromkeys(same, int(self.limit.get())))
 
     def update_labels(self):
         what = {MODE_CTF: "Wygrana po przechwyceniu flag", MODE_DM: "Wygrana po fragach",
-                MODE_TDM: "Wygrana po fragach całej drużyny"}[MODES[self.mode_btn.get()]]
+                MODE_TDM: "Wygrana po fragach całej drużyny",
+                **dict.fromkeys(ROUND_MODES, "Wygrana po wygranych rundach")}[MODES[self.mode_menu.get()]]
         value = int(self.limit.get())
         self.limit_label.configure(text=f"{what}: {value}")
         bots = int(self.bots.get())
         self.bots_label.configure(text=f"Miejsca dla botów: {bots}")
         level = int(self.level.get())
         self.level_label.configure(text=f"Poziom botów: {level}  (trafiają {level} na 100 strzałów)")
+        self.alone_label.configure(text=f"Boty bez ludzi: {round(self.alone.get())} s")
+        self.fuse_label.configure(text=f"Wybuch bomby: {round(self.fuse.get())} s")
+        auto = TEAM_LABELS[self.teams_btn.get()] == server.TEAMS_AUTO
+        every = self.skill_every()
+        self.skill.configure(state="normal" if auto else "disabled")
+        self.skill_label.configure(text="Według skuteczności: " + (f"co {server.count_word(every, 'mecz', 'mecze', 'meczów')}" if every else
+                                                                   "wyłączone" if auto else "tylko z autobalansem"))
+
+    def skill_every(self):
+        """Co ile meczów wyrównywać drużyny; 0 = wyłączone (też wtedy, gdy drużyny wybierają gracze)."""
+        value = round(self.skill.get())
+        return value if value >= SKILL_LOW and TEAM_LABELS[self.teams_btn.get()] == server.TEAMS_AUTO else 0
 
     def chosen_cfg(self):
-        self.limits[self.limit_mode] = int(self.limit.get())
+        self.keep_limit()
         return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
-                "tryb": MODES[self.mode_btn.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
-                "fragi_druzyn": self.limits[MODE_TDM],
+                "tryb": MODES[self.mode_menu.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
+                "fragi_druzyn": self.limits[MODE_TDM], "rundy": self.limits[MODE_BOMB],
+                "wybuch": round(self.fuse.get()), "boty_same": round(self.alone.get()),
                 "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
-                "druzyny": TEAM_LABELS[self.teams_btn.get()]}
+                "druzyny": TEAM_LABELS[self.teams_btn.get()], "wyrownywanie": self.skill_every()}
 
     def say(self, text, error=False):
         self.note.configure(text=text, text_color="#ff7b6b" if error else ("gray10", "gray90"))
@@ -270,11 +340,11 @@ class ServerWindow(ctk.CTk):
         game_map, error = server.read_map(self.cfg["mapa"], self.cfg["tryb"])
         if game_map is None:                       # zapisana mapa zniknęła albo nie pasuje: pierwsza grywalna z listy
             self.write_log(error)
-            for first, mode in ((f, m) for f in self.map_files.values() for m in (MODE_CTF, MODE_TDM, MODE_DM)):
+            wanted = [self.cfg["tryb"]] + [mode for mode in MODE_NAMES if mode != self.cfg["tryb"]]      # tryb w miarę możliwości zostaje
+            for first, mode in ((key, m) for m in wanted for key, _, modes in self.maps if m in modes):
                 game_map, error = server.read_map(first, mode)
                 if game_map is not None:
                     self.cfg.update(mapa=first, tryb=mode)
-                    self.load_map_list()
                     self.show_cfg(self.cfg)
                     break
         if game_map is None:
@@ -289,9 +359,11 @@ class ServerWindow(ctk.CTk):
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
                                      idle_timeout=cfg["bezczynnosc"],
                                      frag_limit=cfg.get("fragi", server.FRAG_LIMIT),
-                                     team_frag_limit=cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT),
+                                     team_frag_limit=cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT), rounds_limit=cfg["rundy"],
+                                     bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"],
                                      bot_prefix=cfg.get("przedrostek", True),
-                                     team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE)
+                                     team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE,
+                                     skill_every=cfg["wyrownywanie"], stats=self.stats)
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -336,8 +408,13 @@ class ServerWindow(ctk.CTk):
             return
         # Ustawienia mogły się zmienić w dwóch miejscach: w oknie i w pliku serwer.cfg (ręcznie). Bierzemy
         # jedne i drugie; gdy to samo zmieniono i tu, i tam – wygrywa okno, bo tu właśnie kliknięto.
+        if not self.map_files:
+            self.say(f"Nie ma mapy do trybu „{self.mode_menu.get()}”. Zaznacz ten tryb na mapie w edytorze map albo wybierz inny tryb.", error=True)
+            return
         chosen = self.chosen_cfg()
         changed = {k: v for k, v in chosen.items() if v != self.baseline[k]}
+        if "wyrownywanie" in changed:               # w pliku mogło być „druzyny wybor”, a okno pokazywało autobalans
+            changed["druzyny"] = chosen["druzyny"]
         fresh = self.read_config_file()
         edited = {k: v for k, v in fresh.items() if v != self.file_cfg[k]}
         cfg = {**self.cfg, **edited, **changed}
@@ -355,9 +432,8 @@ class ServerWindow(ctk.CTk):
             return
         if edited:                                  # pokaż w oknie to, co wpisano w pliku
             self.cfg, running = cfg, self.cfg
-            self.load_map_list()
-            self.cfg = running
             self.show_cfg(cfg)
+            self.cfg = running
         self.pending = (cfg, game_map, (changed, fresh, self.chosen_cfg()))
         self.countdown = RESTART_DELAY if self.game is not None else 1
         self.restart_btn.configure(state="disabled")
@@ -420,14 +496,15 @@ class ServerWindow(ctk.CTk):
                 players = sorted(game.players.values(), key=lambda p: (p.team, -p.score, p.name))
                 table = [(p.name, p.team, p.score, p.deaths, p.captures, p.is_bot, p.alive,
                           "" if p.is_bot else str(p.addr[0]), p.choosing) for p in players]
-                teamplay, score = game.teamplay, list(game.team_score)
+                teamplay, score, mode = game.teamplay, list(game.team_score), game.mode
             if teamplay:
                 rows.append(f"Wynik:  {TEAM_NAMES[0]} {score[0]} : {score[1]} {TEAM_NAMES[1]}")
                 rows.append("")
-            rows.append(f"{'Miś':<18}{'drużyna':<11}{'fragi':>6}{'śmierci':>9}{'flagi':>7}   {'kto':<17}")
+            rows.append(f"{'Miś':<18}{'drużyna':<11}{'fragi':>6}{'śmierci':>9}{'bomby' if mode == MODE_BOMB else 'flagi':>7}   {'kto':<17}")
             for name, team, frags, deaths, caps, bot, alive, ip, choosing in table:
                 who = "bot" if bot else ip
-                state = "" if alive else "  (wybiera drużynę)" if choosing else "  (czeka na odrodzenie)"
+                state = "" if alive else "  (wybiera drużynę)" if choosing else \
+                    "  (odpadł do końca rundy)" if mode in ROUND_MODES else "  (czeka na odrodzenie)"
                 tname = TEAM_NAMES[team] if teamplay and not choosing else "–"
                 rows.append(f"{name[:16]:<18}{tname:<11}{frags:>6}{deaths:>9}{caps:>7}   {who:<17}{state}")
                 if not bot:

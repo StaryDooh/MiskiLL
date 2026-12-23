@@ -19,11 +19,17 @@
 ;  folderów konkretnego użytkownika, więc ostrzeżenie UsedUserAreasWarning
 ;  znów jest włączone – gdyby ktoś je kiedyś dodał, Inno Setup przypomni.
 ;
-;  ZAPORA (od 0.0.4.12): zadanie „firewall” dodaje regułę dla sieci prywatnej. Gdy jest
-;  zaznaczone, po kliknięciu „Dalej” na stronie zadań pokazuje się okno z pytaniem, czy
-;  zezwolić na grę także w sieciach PUBLICZNYCH (Windows często tak oznacza nowe Wi-Fi
-;  i wtedy gra nie widzi serwera). „Tak” = reguła profile=private,public, „Nie” (domyślnie,
-;  także przy instalacji cichej) = tylko private. Patrz [Code] i {code:FirewallProfiles}.
+;  ZAPORA (od 0.3.0.3): dwa pola wyboru na stronie zadań (tylko instalacja dla wszystkich):
+;    „firewall”       – Zezwalaj na grę w sieciach prywatnych (domyślnie zaznaczone),
+;    „firewallpublic” – Zezwalaj na grę w sieciach publicznych (domyślnie odznaczone).
+;  Nazwa „firewall” zostaje (mkAktualizator podaje /TASKS="desktopicon,firewall").
+;  Reguła „Miski LL” jest zawsze usuwana i dodawana od nowa wg zaznaczonych pól
+;  (profile=private / public / private,public; oba odznaczone = brak reguły).
+;  AKTUALIZACJA: instalator sprawdza (PowerShell Get-NetFirewallRule), czy obecna reguła
+;  obejmuje sieci publiczne (ktoś odpowiedział „Tak” w oknie z wersji 0.0.4.12–0.3.0.2).
+;  Jeśli tak: przy zwykłej instalacji pole „publiczne” jest już zaznaczone, a przy cichej
+;  (np. mkAktualizator) zgoda na sieci publiczne zostaje, choć /TASKS jej nie wymienia.
+;  Okna z pytaniem już nie ma – instalacja cicha niczego nie pyta.
 ; =====================================================================
 
 #ifndef AppVersion
@@ -83,7 +89,8 @@ Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "firewall"; Description: "Zezwól na grę w sieci domowej (reguła Zapory Windows dla sieci prywatnej)"; GroupDescription: "Sieć:"; Check: IsAdminInstallMode
+Name: "firewall"; Description: "Zezwalaj na grę w sieciach prywatnych (domowych)"; GroupDescription: "Zapora Windows:"; Check: IsAdminInstallMode
+Name: "firewallpublic"; Description: "Zezwalaj na grę w sieciach publicznych (gdy Windows uzna Wi-Fi za publiczne)"; GroupDescription: "Zapora Windows:"; Flags: unchecked; Check: IsAdminInstallMode
 
 [InstallDelete]
 ; przy aktualizacji usuń stare biblioteki, żeby nie mieszały się z nowymi
@@ -113,10 +120,11 @@ Name: "{group}\Odinstaluj {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-; reguły zapory (najpierw usuwamy stare, żeby się nie dublowały przy aktualizacji)
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; Tasks: firewall
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#ServerExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Tasks: firewall
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Tasks: firewall
+; reguły zapory: najpierw usuwamy stare (żeby się nie dublowały i żeby odznaczone pole naprawdę
+; zabierało zgodę), potem dodajemy wg zaznaczonych pól – patrz FirewallProfiles w [Code]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#ServerExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Check: FirewallWanted
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Check: FirewallWanted
 Filename: "{app}\Instrukcja.txt"; Description: "Pokaż instrukcję"; Flags: postinstall shellexec skipifsilent nowait unchecked
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
@@ -125,34 +133,67 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 
 [Code]
 var
-  AllowPublic: Boolean;   // odpowiedź z okna „Zezwolić także w sieciach publicznych?”
+  HadPublic: Boolean;        // obecna reguła „Miski LL” obejmuje już sieci publiczne
+  PublicPreset: Boolean;     // pole „publiczne” zaznaczone za nas tylko raz (można je potem odznaczyć)
 
-// Profile dla reguł zapory w [Run]: zawsze sieć prywatna, po „Tak” także publiczna.
-function FirewallProfiles(Param: String): String;
+// Czy istniejąca reguła zapory obejmuje sieci publiczne? (PowerShell, bez okna; nazwy profili
+// są po angielsku niezależnie od języka Windows: „Private, Public”, „Any”…). Błąd = nie.
+function RuleAllowsPublic: Boolean;
+var
+  Tmp, Params: String;
+  ResultCode: Integer;
+  RuleText: AnsiString;
 begin
-  if AllowPublic then
-    Result := 'private,public'
-  else
-    Result := 'private';
+  Result := False;
+  Tmp := ExpandConstant('{tmp}\zapora.txt');
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    '$p = @(Get-NetFirewallRule -DisplayName ''{#FirewallRule}'' -ErrorAction SilentlyContinue | ' +
+    'ForEach-Object { $_.Profile.ToString() }) -join '';''; ' +
+    'Set-Content -LiteralPath ''' + Tmp + ''' -Value $p -Encoding Ascii"';
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '', SW_HIDE,
+          ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) and LoadStringFromFile(Tmp, RuleText) then
+    Result := (Pos('Public', RuleText) > 0) or (Pos('Any', RuleText) > 0);
 end;
 
-// Po stronie zadań: gdy zaznaczono regułę zapory, pytamy jeszcze o sieci publiczne.
-// Przy instalacji cichej (np. mkAktualizator) pytania NIE ma - zostaje tylko sieć prywatna.
-// (NextButtonClick jest wołane także przy /SILENT i /VERYSILENT, a zwykły MsgBox nie jest
-// wyciszany przez /SUPPRESSMSGBOXES - bez tego warunku instalator czekałby na odpowiedź.)
-function NextButtonClick(CurPageID: Integer): Boolean;
+procedure InitializeWizard;
 begin
-  Result := True;
-  if CurPageID = wpSelectTasks then
+  HadPublic := False;
+  PublicPreset := False;
+  if IsAdminInstallMode then
+    HadPublic := RuleAllowsPublic;
+end;
+
+// Zwykła instalacja: ktoś wcześniej zgodził się na sieci publiczne – pole jest już zaznaczone.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpSelectTasks) and HadPublic and not PublicPreset then
   begin
-    AllowPublic := False;
-    if WizardIsTaskSelected('firewall') and not WizardSilent then
-      AllowPublic := MsgBox('Zezwolić na grę w sieci także wtedy, gdy Windows uzna sieć za PUBLICZNĄ?' + #13#10#13#10 +
-        'Windows często oznacza nowe Wi-Fi jako sieć publiczną – wtedy gra nie znajdzie serwera ' +
-        'na innym komputerze, chociaż wszystkie są w tym samym domu.' + #13#10#13#10 +
-        'Tak – gra działa w sieci prywatnej i publicznej.' + #13#10 +
-        'Nie – gra działa tylko w sieci prywatnej (bezpieczniej, gdy laptop bywa w kawiarni, hotelu czy szkole; ' +
-        'sieć domową trzeba wtedy w Windows ustawić jako prywatną).',
-        mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    PublicPreset := True;
+    WizardSelectTasks('firewallpublic');
   end;
+end;
+
+function AllowPublic: Boolean;
+begin
+  // instalacja cicha: /TASKS mkAktualizatora nie zna pola „publiczne”, więc wcześniejszej zgody nie zabieramy
+  Result := WizardIsTaskSelected('firewallpublic') or (WizardSilent and HadPublic);
+end;
+
+// Profile dla reguł zapory w [Run] wg zaznaczonych pól; '' = nie dodawać reguły.
+function FirewallProfiles(Param: String): String;
+begin
+  Result := '';
+  if WizardIsTaskSelected('firewall') then
+    Result := 'private';
+  if AllowPublic then
+  begin
+    if Result <> '' then
+      Result := Result + ',';
+    Result := Result + 'public';
+  end;
+end;
+
+function FirewallWanted: Boolean;
+begin
+  Result := IsAdminInstallMode and (FirewallProfiles('') <> '');
 end;

@@ -271,7 +271,20 @@ def sniper():
     return [math.tanh(2.2 * x / peak) for x in mixed]
 
 
-NEW_SOUNDS = (("strzelba.wav", shotgun), ("przeladowanie.wav", reload_pump), ("podniesienie.wav", pickup),
+def bomb_tick():
+    # tykanie bomby: krótkie, czyste „pik” (też odliczanie przed rundą)
+    return mix((sweep(0.09, 1500, 1320, 30), 1.0), (noise(0.006, 500, smooth=0.2, seed=91), 0.25))
+
+
+def bomb_defused():
+    # bomba rozbrojona: trzy wesołe, coraz wyższe tony
+    out = []
+    for i, f in enumerate((660, 880, 1320)):
+        out.append(([0.0] * int(RATE * 0.11 * i) + sweep(0.32, f, f, 9), 0.8))
+    return mix(*out)
+
+
+NEW_SOUNDS = (("pik.wav", bomb_tick), ("rozbrojona.wav", bomb_defused), ("strzelba.wav", shotgun), ("przeladowanie.wav", reload_pump), ("podniesienie.wav", pickup),
               ("karabin.wav", rifle), ("polewaczka.wav", smg), ("bazia.wav", bazooka), ("wybuch.wav", explosion),
               ("sniperka.wav", sniper))
 
