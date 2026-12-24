@@ -106,6 +106,10 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    w grze, a potem same łączą się ponownie i wczytują nową mapę). Okno pokazuje też graczy z wynikami,
    dziennik i adres komputera. Ustawienia są w pliku `serwer.cfg` (niżej: „Plik ustawień
    serwera”).
+   Ustawienia się przewijają, a [Restart] jest zawsze widoczny pod nimi.
+   **Mapy do losowania:** na końcu ustawień zaznacza się mapy, z których losuje głosowanie po rundzie (albo opcja
+   `--mapy-losowane "domki_64_64.json, moje/plik.json"`, w `serwer.cfg`: `mapy_losowane`). Gdy zaznaczone są wszystkie, losowane będą
+   też mapy dodane później. Okno ostrzega, gdy żadna zaznaczona mapa nie ma któregoś trybu.
    **Blokowanie nicków:** kliknięcie nicka gracza na liście w oknie serwera (i potwierdzenie) blokuje
    ten nick na stałe – gracz od razu wylatuje z gry, a przy próbie wejścia widzi
    „Widzę Cię!!! Zmień nazwę użytkownika!” i menu z polem na nową nazwę. Wielkość liter i spacje
@@ -157,6 +161,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --fragi-druzyn 40   # walka drużynowa do 40 fragów drużyny (domyślnie 30)
    python server.py --mode bomb    # podkładanie bomby przy ulach
    python server.py --rundy 7      # podkładanie bomby: mecz do 7 wygranych rund (domyślnie 5)
+   python server.py --mapy-losowane "domki_64_64.json, moje/plik.json"   # głosowanie losuje tylko z tych map
    python server.py --wybuch 45    # podkładanie bomby: tyle sekund od podłożenia do wybuchu (domyślnie 30)
    python server.py --boty-same 15 # podkładanie bomby: tyle sekund boty grają po odpadnięciu wszystkich ludzi (domyślnie 20)
    python server.py --fragi 20     # każdy na każdego do 20 fragów (domyślnie 15)
@@ -206,6 +211,7 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
 |---|---|---|---|
 | `port` | 1–65535 | 27960 | port UDP serwera |
 | `mapa` | plik z folderu `mapy`, `moje/…`, `pobrane/…` albo pełna ścieżka | `lesna_polana_32_21.json` | mapa na start |
+| `mapy_losowane` | nazwy plików map po przecinku | puste | mapy, z których losuje głosowanie po rundzie (puste = wszystkie) |
 | `tryb` | `ctf`, `tdm`, `dm`, `bomb` | `ctf` | flagi, walka drużynowa, każdy na każdego albo podkładanie bomby |
 | `limit` | 1–20 | 3 | flagi: ile przechwyceń wygrywa rundę |
 | `fragi` | 1–50 | 15 | każdy na każdego: ile fragów wygrywa rundę |
@@ -461,11 +467,11 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - **Flagi** i **walka drużynowa**: rundę wygrywa drużyna, która pierwsza zdobędzie limit punktów (wyżej).
 - **Podkładanie bomby**: głosowanie jest po całym meczu, a nie po każdej krótkiej rundzie.
 - Po wygranej rundzie przez 3 s widać napis o zwycięzcy, potem gracze głosują klawiszami:
-  1. **na tryb gry** – tylko tryby, w które da się grać na choć jednej mapie serwera; gdy jest jeden taki tryb,
+  1. **na tryb gry** – tylko tryby, w które da się grać na choć jednej mapie wybranej do losowania (na początku: wszystkie mapy serwera); gdy jest jeden taki tryb,
      tego głosowania nie ma;
   2. **na następną mapę** (klawisze 1–6) – opcja 1 to **„Nie zmieniaj”** (obecna mapa), pod nią 5 map losowanych
-     od nowa w każdej rundzie spośród pozostałych map serwera, które mają wybrany tryb (`VOTE_MAPS`). Gdy obecna mapa
-     nie ma wybranego trybu, „Nie zmieniaj” nie ma, a losowanych map jest 6. Gdy pasujących map jest mniej,
+     od nowa w każdej rundzie spośród pozostałych map do losowania, które mają wybrany tryb (`VOTE_MAPS`). Gdy obecna mapa
+     nie ma wybranego trybu albo nie jest wybrana do losowania, „Nie zmieniaj” nie ma, a losowanych map jest 6. Gdy pasujących map jest mniej,
      widać wszystkie; gdy nie ma z czego wybierać, głosowania na mapę nie ma.
 - Każde głosowanie trwa najwyżej 10 s (`VOTE_TIME`) albo kończy się od razu, gdy zagłosują wszyscy gracze. Głos można
   zmienić do końca głosowania. Boty nie głosują. Wygrywa najwięcej głosów; remis – losowo spośród map (trybów)
@@ -623,6 +629,7 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 24). Gra i serwer mu
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie, schowek map pobranych z serwerów; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, ruch misiów (chód, bieg, skok), strzelanie, HUD, feed zabójstw.
+- `ekran_startowy.py` – ekran z logo autora (`tekstury/logo.png`) w czasie szukania serwera i wczytywania gry.
 - `modele.py` – modele broni i misiów z prostych brył (stałe wylotów luf bez Ursiny, modele po `modele.init()`).
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
 - `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.

@@ -90,6 +90,8 @@ SETTINGS = [
     Setting("mapa", FIRST_MAP, ["Mapa na start: nazwa pliku z folderu „mapy” obok serwera.",
                                 "Mapa z folderu Dokumenty/MiskiLL/mapy: moje/plik.json, pobrana z innego serwera: pobrane/plik.json",
                                 "Można też podać pełną ścieżkę do pliku."]),
+    Setting("mapy_losowane", "", ["Mapy, z których losuje głosowanie po rundzie: nazwy plików (jak wyżej) po przecinku; puste = wszystkie.",
+                                  "Np. domki_64_64.json, moje/plik.json. W głosowaniu na tryb są tylko tryby, które ma choć jedna z tych map."]),
     Setting("tryb", MODE_CTF, ["Tryb gry: ctf = flagi (dwie drużyny), tdm = walka drużynowa (dwie drużyny, bez flag),",
                                "dm = każdy na każdego, bomb = podkładanie bomby przy ulach (krótkie rundy bez odradzania)"], choices=(MODE_CTF, MODE_TDM, MODE_DM, MODE_BOMB)),
     Setting("limit", CAPTURE_LIMIT, ["Tryb flag: ile przechwyceń wygrywa rundę (1–20)"], 1, 20),

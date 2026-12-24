@@ -233,11 +233,13 @@ class ServerFinder:
         """Najpierw serwery zgodne z wersją gry, potem po nazwie komputera i porcie (lista w menu nie skacze)."""
         return sorted(self.servers.values(), key=lambda s: (not s["ok"], s["host"] or s["ip"], s["port"], s["key"]))
 
-    def wait(self, seconds):
-        """Zbiera beacony przez podaną liczbę sekund (przed otwarciem okna gry)."""
+    def wait(self, seconds, tick=None):
+        """Zbiera beacony przez podaną liczbę sekund (przy starcie gry); tick() – wołane co ok. 0,05 s."""
         end = clock() + seconds
         while clock() < end:
             self.poll()
+            if tick is not None:
+                tick()
             time.sleep(0.05)
         return self.list()
 

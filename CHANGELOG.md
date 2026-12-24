@@ -10,6 +10,46 @@ Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prot
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.3.0.11] - 2026-12-24
+
+### Zmieniono
+- Ekran startowy ma czarne tło, napis „StaryDooh” jest biały, a adres strony czerwony jak logo.
+
+### Techniczne
+- Zmieniła się tylko gra (klient). Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.10] - 2026-12-24
+
+### Dodano
+- **Ekran startowy z logo autora** i napisem „StaryDooh, https://starydooh.github.io”. Widać go od otwarcia okna do wejścia
+  do gry, co najmniej 3 sekundy.
+
+### Zmieniono
+- Okno gry otwiera się od razu, a serwera w sieci gra szuka już pod ekranem startowym (wcześniej przez 2–3 sekundy
+  nie było nic widać).
+
+### Techniczne
+- Nowe pliki `ekran_startowy.py` i `tekstury/logo.png`. Zmieniła się tylko gra (klient). Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.9] - 2026-12-24
+
+### Dodano
+- **Wybieranie map do losowania.** Na końcu ustawień w oknie serwera jest lista map z polami do zaznaczania, w `serwer.cfg`
+  ustawienie `mapy_losowane` (puste = wszystkie), a w wierszu poleceń opcja `--mapy-losowane`. Głosowanie po rundzie losuje
+  tylko z wybranych map, a w głosowaniu na tryb są tylko tryby, które ma choć jedna z nich.
+- Okno serwera ostrzega, gdy żadna wybrana mapa nie ma któregoś trybu, i nie uruchamia serwera bez żadnej wybranej mapy.
+- Gdy mapa, na której serwer zaczyna, nie jest wybrana do losowania, w głosowaniu po pierwszej rundzie nie ma „Nie zmieniaj”.
+
+### Zmieniono
+- **Ustawienia w oknie serwera się przewijają** (paskiem albo kółkiem myszy). Nagłówek i [Restart] są zawsze widoczne.
+- Suwaki bomby znowu są jeden pod drugim, z pełnymi podpisami.
+- Okno serwera można zmniejszyć do 480 punktów wysokości (było 700), a na niskim ekranie samo otwiera się niższe.
+- Gdy po głosowaniu na tryb pasuje tylko jedna mapa, gracze widzą napis „Następna mapa: …”.
+
+### Techniczne
+- Zmienił się tylko serwer. Protokół (24) i format mapy (6) bez zmian.
+- `sprawdz_serwer.py` sprawdza też mapy do losowania i przewijanie okna.
+
 ## [0.3.0.8] - 2026-12-23
 
 ### Dodano

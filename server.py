@@ -9,6 +9,7 @@ Uruchom:  python server.py                 (okno serwera; start od razu z ostatn
           python server.py --mode tdm      (walka drużynowa, bez flag)
           python server.py --mode bomb     (podkładanie bomby przy ulach)
           python server.py --rundy 7       (podkładanie bomby: ile wygranych rund daje wygrany mecz)
+          python server.py --mapy-losowane "domki_64_64.json, moje/plik.json"   (głosowanie losuje tylko z tych map)
           python server.py --wybuch 45     (podkładanie bomby: tyle sekund od podłożenia do wybuchu, 15–180)
           python server.py --boty-same 15  (podkładanie bomby: tyle sekund boty grają, gdy odpadną wszyscy ludzie, 5–120)
           python server.py --limit 5       (ile przechwyceń wygrywa rundę)
@@ -583,8 +584,9 @@ class Vote:
 _vote_cache = {}   # ścieżka mapy -> ((czas zmiany, rozmiar), (skrót, mapa, tryby) albo None)
 
 
-def vote_candidates():
-    """[(skrót, mapa, tryby)] wszystkich map z folderów map, na których da się grać (bez powtórzeń).
+def vote_candidates(keys=None):
+    """[(skrót, mapa, tryby)] map z folderów map, na których da się grać (bez powtórzeń): wszystkich albo tylko tych
+    o podanych kluczach (0.3.0.9, ustawienie mapy_losowane – patrz chosen_maps).
     Wczytane mapy są pamiętane, dopóki plik się nie zmieni – kolejne głosowania nie czytają dysku od nowa."""
     out, seen = [], set()
     for folder in mapa.maps_dirs() + [mapa.downloads_dir()]:
@@ -594,6 +596,8 @@ def vote_candidates():
             if not fn.lower().endswith(".json"):
                 continue
             path = os.path.join(folder, fn)
+            if keys is not None and mapa.map_key(path) not in keys:
+                continue
             try:
                 st = os.stat(path)
             except OSError:
@@ -646,7 +650,7 @@ class GameServer:
                  log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None, frag_limit=FRAG_LIMIT,
                  map_source=vote_candidates, bot_prefix=True, team_choice=False,
                  team_frag_limit=TEAM_FRAG_LIMIT, skill_every=0, stats=None, rounds_limit=ROUNDS_LIMIT, bots_alone=BOTS_ALONE,
-                 bomb_fuse=BOMB_FUSE):
+                 bomb_fuse=BOMB_FUSE, vote_maps=None):
         self.port = port
         self.bot_prefix = bool(bot_prefix)   # 0.0.6.37: czy boty mają przedrostek „Bot-” („Bot-Gumiś” albo „Gumiś”)
         # 0.1.1.0, tryby drużynowe: True – drużynę wybiera gracz (w granicach równych drużyn), False – autobalans bez pytania
@@ -661,6 +665,7 @@ class GameServer:
         self.bomb_fuse = bomb_fuse         # podkładanie bomby: tyle sekund od podłożenia do wybuchu
         self.bots_alone = bots_alone       # podkładanie bomby: tyle sekund boty grają po odpadnięciu wszystkich ludzi
         self.map_source = map_source       # skąd brać mapy do głosowania (testy podają własne)
+        self.vote_maps = vote_maps         # 0.3.0.9: klucze map, z których losuje głosowanie (None = wszystkie)
         self.idle_timeout = max(0, idle_timeout)   # sekundy bez ruchu do wyrzucenia z gry; 0 = nie wyrzucamy
         self.map = game_map        # GameMap, na której gra ten serwer (każdy serwer ma własną)
         self.map_package = MapPackage(game_map)   # skrót mapy i kawałki do pobrania przez klientów
@@ -1149,12 +1154,13 @@ class GameServer:
     def load_maps(self):
         """Zaczyna wczytywać w tle mapy do głosowania (przy starcie serwera i po każdej rundzie)."""
         if self.map_job is None:
-            self.map_job = Background(self.map_source)
+            self.map_job = Background(self.map_source, *([] if self.vote_maps is None else [self.vote_maps]))
 
     def maps_ready(self):
         """Odbiera wynik load_maps; False = jeszcze się wczytują."""
         if self.map_job is not None and self.map_job.done:
-            self.maps = self.map_job.result or self.maps
+            if self.map_job.result is not None:      # None = błąd: zostaje poprzednia lista
+                self.maps = self.map_job.result
             self.map_job = None
         return self.map_job is None
 
@@ -1212,7 +1218,11 @@ class GameServer:
         self.finish_vote(vote.mode)
 
     def map_pool(self):
-        """[(skrót, mapa, tryby)]: obecna mapa (pierwsza, gdy da się na niej grać) i wszystkie inne mapy serwera."""
+        """[(skrót, mapa, tryby)]: obecna mapa (pierwsza, gdy da się na niej grać) i wszystkie inne mapy serwera.
+        Gdy właściciel wybrał mapy do losowania (0.3.0.9) – tylko one; obecna też tylko wtedy, gdy jest wśród nich.
+        Gdyby wszystkie wybrane pliki zniknęły, gra zostaje na obecnej mapie."""
+        if self.vote_maps is not None and self.maps:
+            return list(self.maps)
         here = self.map_package.sha
         modes = mapa.playable_modes(self.map)
         current = [(here, self.map, modes)] if modes else []
@@ -1244,6 +1254,8 @@ class GameServer:
         options = stay + random.sample(others, min(VOTE_MAPS + (0 if stay else 1), len(others)))
         if len(options) <= 1:                        # nie ma z czego wybierać
             self.next_map = options[0] if options else (here, self.map, [mode])
+            if self.next_map[0] != here:
+                self.add_event(f"Następna mapa: {self.next_map[1].name}")
             self.finish_vote(mode)
             return
         labels = [m.name[:40] for _, m, _ in options]
@@ -2311,6 +2323,33 @@ def map_choices(mode=None):
     return maps
 
 
+def chosen_maps(text):
+    """Ustawienie mapy_losowane -> (zbiór kluczy map albo None = wszystkie, ostrzeżenia do dziennika).
+    Nazwy, których nie ma, są pomijane; gdy nie zostanie żadna, losujemy ze wszystkich map."""
+    parts = text.split(",")
+    if not text.strip(" ,"):
+        return None, []
+    playable = [mapa.map_key(path) for path, _ in mapa.list_maps() if mapa.modes_of(path)]
+    known = {**{key.casefold(): key for key in playable}, **{key: key for key in playable}}   # Windows nie rozróżnia wielkości liter
+    keys, unknown, i = set(), [], 0
+    while i < len(parts):
+        # nazwa pliku też może mieć w sobie przecinek – najpierw próbujemy kilku kawałków razem
+        end = next((j for j in range(len(parts), i + 1, -1) if ",".join(parts[i:j]).strip() in known), i + 1)
+        name = ",".join(parts[i:end]).strip()
+        i = end
+        if not name:
+            continue
+        key = known.get(name) or known.get((mapa.canonical_key(name) or "").casefold())
+        if key:
+            keys.add(key)
+        else:
+            unknown.append(name)
+    warnings = [f"mapy_losowane: nie ma mapy „{name}” albo nie da się na niej grać – pomijam" for name in unknown]
+    if not keys:
+        warnings.append("mapy_losowane: nie została żadna mapa – głosowanie losuje ze wszystkich map")
+    return keys or None, warnings
+
+
 def map_label(file_name):
     key = mapa.canonical_key(file_name)
     for path, name in map_choices():
@@ -2401,7 +2440,7 @@ def initial_config(args):
     in_file = args.config.load()
     warnings = list(args.config.warnings)
     cfg = dict(in_file)
-    for name, value in (("port", args.port), ("mapa", args.mapa), ("tryb", args.mode), ("limit", args.limit),
+    for name, value in (("port", args.port), ("mapa", args.mapa), ("mapy_losowane", args.mapy_losowane), ("tryb", args.mode), ("limit", args.limit),
                         ("fragi", args.fragi), ("fragi_druzyn", args.fragi_druzyn), ("rundy", args.rundy),
                         ("boty_same", args.boty_same), ("wybuch", args.wybuch),
                         ("druzyny", args.druzyny), ("boty", args.boty),
@@ -2443,6 +2482,8 @@ def configure(args, cfg):
         print("Ustawienia serwera:")
         print(f"  tryb:   {MODE_NAMES[cfg['tryb']].lower()}")
         print(f"  mapa:   {map_label(cfg['mapa'])}")
+        if cfg["mapy_losowane"]:
+            print(f"  mapy do losowania po rundzie: {cfg['mapy_losowane']}")
         print(f"  boty:   {cfg['boty']}")
         print(f"  poziom botów: {cfg['poziom']} (celność w procentach)")
         print(f"  przedrostek „Bot-” przed imionami botów: {'tak' if cfg['przedrostek'] else 'nie'}")
@@ -2549,6 +2590,8 @@ def main():
     ap.add_argument("--wyrownywanie", type=int, default=None, metavar="N",
                     help="co N meczów (5-20) podziel graczy na drużyny o podobnej skuteczności (0 = nie)")
     ap.add_argument("--mapa", default=None, help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka)")
+    ap.add_argument("--mapy-losowane", default=None, metavar="MAPY",
+                    help="mapy, z których losuje głosowanie po rundzie, po przecinku (\"\" = wszystkie)")
     ap.add_argument("--bezczynnosc", type=int, default=None, metavar="S",
                     help=f"po ilu sekundach bez ruchu gracz wylatuje z gry (domyślnie {IDLE_TIMEOUT}, 0 = nigdy)")
     ap.add_argument("--konsola", action="store_true",
@@ -2601,6 +2644,9 @@ def main():
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
+    vote_maps, problems = chosen_maps(cfg["mapy_losowane"])
+    for text in problems:
+        print("UWAGA – " + text)
     # 0.2.1.2: każde zatrzymanie (Ctrl+C, SIGTERM, zamknięcie okna konsoli) kończy pętlę serwera zwyczajnie,
     # a gracze dostają „restart” – ich gry od razu wiedzą, co się stało, i łączą się same, gdy serwer wróci
     stop, closed = threading.Event(), threading.Event()
@@ -2610,7 +2656,7 @@ def main():
                           idle_timeout=cfg["bezczynnosc"], frag_limit=cfg["fragi"], bot_prefix=cfg["przedrostek"],
                           team_choice=cfg["druzyny"] == TEAMS_CHOICE, team_frag_limit=cfg["fragi_druzyn"],
                           skill_every=cfg["wyrownywanie"], stats=open_stats(args.config), rounds_limit=cfg["rundy"],
-                          bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"])
+                          bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"], vote_maps=vote_maps)
         lock = threading.Lock()
         catch_stop_signals(stop, closed)
         if interactive():

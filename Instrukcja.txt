@@ -58,6 +58,10 @@ Serwer to "gospodarz" gry. Wystarczy JEDEN na cały dom.
       100 = bot trafia zawsze.
       Im niższy poziom, tym wolniej bot biega i robi uniki -
       na poziomie 1 wolno człapie i łatwo go trafić.
+   Ustawienia można przewijać kółkiem myszy. Na samym dole jest lista
+   "Mapy do losowania po rundzie": odznacz mapy, których nie chcesz
+   w głosowaniu. Gdy żadna zaznaczona mapa nie ma jakiegoś trybu gry,
+   tego trybu też nie będzie w głosowaniu (okno o tym ostrzeże).
    Potem kliknij [Restart]. Gracze zobaczą w grze napis, a po
    5 sekundach serwer ruszy z nowymi ustawieniami. Gra u graczy
    sama połączy się ponownie i wczyta nową mapę.
@@ -107,7 +111,8 @@ Jeśli Windows zapyta o zgodę w zaporze - kliknij "Zezwól"
 KROK 2. WŁĄCZ GRĘ (na każdym komputerze)
 ---------------------------------------------------------------------
 1. Menu Start -> Miśki LL -> "Miśki LL" (albo ikona na pulpicie).
-2. Gra przez ok. 3 sekundy SAMA SZUKA serwera w sieci.
+2. Najpierw widać logo autora. Gra przez ok. 3 sekundy
+   SAMA SZUKA serwera w sieci.
    Nic nie musisz wpisywać.
    Jest kilka serwerów? Naciśnij Esc - na dole menu jest lista
    "Serwery w sieci". Kliknij serwer, na którym chcesz grać.

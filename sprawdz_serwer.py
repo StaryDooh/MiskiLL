@@ -16,6 +16,7 @@
 14. Wyniki graczy w statystyki.json i wyrównywanie drużyn według skuteczności (0.2.3.0).
 15. Podkładanie bomby (0.3.0.0): odliczanie, brak odradzania, wynik rundy i meczu, zamiana
     ról, podkładanie, rozbrajanie i wybuch, dołączanie w trakcie rundy; stan rundy, który czyta gra; mapy według trybu.
+16. Mapy do losowania (0.3.0.9): czytanie ustawienia mapy_losowane, głosowanie na tryb i mapę tylko z wybranych map.
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
 Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
@@ -441,6 +442,57 @@ def test_map_change():
     check(sha != entry[0] and not game.round_over, "blad wczytywania map: gra toczy sie dalej")
     game, sha, _ = change_map(slow_source, voters=False)
     check(sha != entry[0] and not game.round_over, "nikt nie glosuje: ta sama mapa, nowa runda")
+
+
+def test_vote_maps():
+    """0.3.0.9: głosowanie na tryb i mapę tylko z map wybranych w ustawieniu mapy_losowane."""
+    small, big = "miodowy_most_32_21.json", "domki_64_64.json"      # mała mapa nie ma bomby
+    comma = os.path.join(mapa.user_maps_dir(), "a, b.json")
+    os.makedirs(os.path.dirname(comma), exist_ok=True)
+    shutil.copy(mapa.find_map(small), comma)
+    try:
+        read = server.chosen_maps
+        check(read("") == (None, []) and read(" , ") == (None, []), "mapy_losowane: puste = wszystkie mapy")
+        check(read(f"{small},domki_64_64 , moje/a, b.json") == ({small, big, "moje/a, b.json"}, []),
+              "...nazwy z .json i bez, przecinek w nazwie pliku")
+        keys, warnings = read(f"{small}, nie_ma.json")
+        check(keys == {small} and len(warnings) == 1, "...nieznana mapa: ostrzezenie, reszta dziala")
+        keys, warnings = read("nie_ma.json")
+        check(keys is None and len(warnings) == 2, "...same nieznane: ostrzezenie i wszystkie mapy")
+    finally:
+        os.remove(comma)
+
+    def vote(keys, current, mode=None):
+        """(tryby w głosowaniu, nazwy map w głosowaniu albo następna mapa bez głosowania, czy jest „Nie zmieniaj”)"""
+        game = new_server()
+        game.vote_maps, game.map = keys, mapa.load_file(mapa.find_map(current))
+        game.map_package = server.MapPackage(game.map)
+        game.load_maps()
+        while not game.maps_ready():
+            time.sleep(0.01)
+        game.start_mode_vote(server.clock())
+        modes = game.vote.values if game.vote is not None and game.vote.kind == "mode" else []
+        game.vote = None
+        game.start_map_vote(server.clock(), mode or modes[0])
+        if game.vote is not None:
+            names, stay = {m.name for _, m, _ in game.vote.values}, game.vote.labels[0].startswith("Nie zmieniaj")
+        else:
+            names, stay = {game.prepare_job[1].name if game.prepare_job else game.map.name}, False
+        close(game)
+        return modes, names, stay
+
+    name = {key: mapa.load_file(mapa.find_map(key)).name for key in (small, big, "wielki_las_64_64.json", "lesna_polana_32_21.json")}
+    modes, names, stay = vote({small, "lesna_polana_32_21.json"}, small)
+    check(MODE_BOMB not in modes and modes and names == {name[small], name["lesna_polana_32_21.json"]} and stay,
+          "glosowanie: tylko wybrane mapy i tylko ich tryby")
+    modes, names, stay = vote({small, big}, "wielki_las_64_64.json", MODE_DM)
+    check(MODE_BOMB in modes and names == {name[small], name[big]} and not stay, "...obecna mapa spoza wybranych nie zostaje")
+    modes, names, stay = vote({small, big}, small, MODE_BOMB)
+    check(names == {name[big]}, "...jedna wybrana mapa z trybem: bez glosowania na mape")
+    modes, names, stay = vote({"zniknela.json"}, big, MODE_DM)
+    check(names == {name[big]}, "...wybrane pliki zniknely: gra zostaje na obecnej mapie")
+    modes, names, stay = vote(None, big, MODE_DM)
+    check(set(modes) == set(MAP_MODES) and len(names) == server.VOTE_MAPS + 1 and stay, "...bez wyboru: losuje ze wszystkich map")
 
 
 def test_state_size():
@@ -935,6 +987,29 @@ def use(window):
         errors.append("wyrownywanie wlaczone, choc druzyny wybieraja gracze")
     window.teams_btn.set("Autobalans")
     window.update_labels()
+    # 0.3.0.9: mapy do losowania
+    if window.chosen_cfg()["mapy_losowane"] != "" or window.vote_warning.cget("text"):
+        errors.append("na poczatku nie sa wybrane wszystkie mapy")
+    window.check_all_maps(False)
+    window.on_restart()
+    if window.countdown or "przynajmniej" not in window.note.cget("text"):
+        errors.append("restart bez zadnej mapy do losowania")
+    window.vote_checks[0][2].toggle()              # jak kliknięcie
+    window.load_map_list()                         # odświeżenie listy nie gubi wyboru
+    if window.chosen_cfg()["mapy_losowane"] != window.vote_checks[0][0]:
+        errors.append("zly wybor map do losowania")
+    small = next(c for k, m, c in window.vote_checks if "bomb" not in m)
+    window.check_all_maps(False)
+    small.toggle()
+    if "podkładania bomby" not in window.vote_warning.cget("text"):
+        errors.append("brak ostrzezenia o trybie bez mapy")
+    wanted = window.chosen_cfg()["mapy_losowane"]
+    wait(0.3)
+    if window.form._parent_canvas.yview() == (0.0, 1.0):
+        errors.append("ustawienia sie nie przewijaja")
+    button = window.restart_btn
+    if button.winfo_rooty() + button.winfo_height() > window.winfo_rooty() + window.winfo_height():
+        errors.append("[Restart] nie miesci sie w oknie")
     first = window.game
     window.on_restart()
     wait(12, lambda: window.game is not None and window.game is not first)
@@ -943,6 +1018,8 @@ def use(window):
         errors.append("serwer nie wstal po [Restart]: " + window.note.cget("text"))
     elif window.game.skill_every != 7 or ServerConfig().read()["wyrownywanie"] != 7:
         errors.append("wyrownywanie co 7 meczow nie zadzialalo po [Restart]")
+    elif window.game.vote_maps != {wanted} or ServerConfig().read()["mapy_losowane"] != wanted:
+        errors.append("mapy do losowania nie zadzialaly po [Restart]")
     elif window.game.mode != "bomb":
         errors.append("po [Restart] nie dziala wybrany tryb")
     window.on_close()
@@ -984,6 +1061,7 @@ def main():
         test_finder()
         test_limits()
         test_map_change()
+        test_vote_maps()
         test_state_size()
         test_items()
         test_skill()

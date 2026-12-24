@@ -338,7 +338,7 @@ def clean_state(msg):
 
 
 # ---------------------------------------------------------------------------
-# Wyszukanie serwera w sieci lokalnej (przed otwarciem okna)
+# Wyszukanie serwera w sieci lokalnej (przy starcie gry)
 # ---------------------------------------------------------------------------
 def resolve_server(host, port):
     """Adres serwera jako (IP, port) albo None, gdy nazwy komputera nie da się znaleźć.
@@ -358,6 +358,23 @@ def resolve_server(host, port):
     return None
 
 
+def find_server(finder, preferred, tick):
+    """Szuka serwera w LAN (ok. 1,6–3 s): (adres, port, auto_pick). tick() jest wołane w czasie czekania."""
+    print("Szukam serwerów Miśki LL w sieci lokalnej...")
+    servers = finder.wait(1.6, tick)           # serwer rozgłasza się co sekundę
+    if not any(s["ok"] for s in servers):
+        servers = finder.wait(1.4, tick)
+    for s in servers:
+        print(f"  znaleziono: {server_label(s)}  ({s['ip']}:{s['port']})")
+    chosen = choose_server(servers, preferred)
+    if chosen:
+        print(f"Łączę z serwerem: {chosen['ip']}:{chosen['port']}")
+        return chosen["ip"], chosen["port"], False
+    # Nic zgodnego: próbujemy ten komputer, a gra dalej słucha i sama przejdzie na serwer, który się pojawi.
+    print("Nie znaleziono serwera w mojej wersji, próbuję 127.0.0.1 i szukam dalej")
+    return "127.0.0.1", GAME_PORT, True
+
+
 def main():
     ap = argparse.ArgumentParser(description="Klient Miśki LL")
     ap.add_argument("--host", default="auto", help="adres serwera albo 'auto' (szukaj w LAN)")
@@ -374,34 +391,15 @@ def main():
     # spis skrótów map w tle: wejście na serwer nie czeka na przeglądanie folderów map (od 0.0.4.11)
     threading.Thread(target=scan_maps, daemon=True).start()
     cfg = settings.load()
-    host, port = args.host, args.port
-    auto_pick = False
     # Serwerów w LAN słuchamy zawsze – menu Esc pokazuje ich listę (także gdy adres podano ręcznie).
     finder = ServerFinder()
-    if host == "auto":
-        print("Szukam serwerów Miśki LL w sieci lokalnej...")
-        servers = finder.wait(1.6)             # serwer rozgłasza się co sekundę
-        if not any(s["ok"] for s in servers):
-            servers = finder.wait(1.4)
-        for s in servers:
-            print(f"  znaleziono: {server_label(s)}  ({s['ip']}:{s['port']})")
-        chosen = choose_server(servers, cfg["last_server"])
-        if chosen:
-            host, port = chosen["ip"], chosen["port"]
-            print(f"Łączę z serwerem: {host}:{port}")
-        else:
-            # Nic zgodnego: próbujemy ten komputer, a gra dalej słucha i sama przejdzie na serwer, który się pojawi.
-            host, auto_pick = "127.0.0.1", True
-            print("Nie znaleziono serwera w mojej wersji, próbuję 127.0.0.1 i szukam dalej")
-
-    # Ursinę importujemy dopiero tutaj, żeby wyszukiwanie serwera działało bez okna.
     first_run = not settings.exists()
     if args.okno:
         cfg["fullscreen"] = False
     elif args.fullscreen:
         cfg["fullscreen"] = True
     name = settings.clean_name(args.name) if args.name is not None else cfg["name"]
-    run_game(host, port, cfg, name, first_run, args.screenshot, finder, auto_pick)
+    run_game(args.host, args.port, cfg, name, first_run, args.screenshot, finder)
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +522,8 @@ RESOLUTIONS = [(3840, 2160), (2560, 1440), (2560, 1080), (1920, 1200), (1920, 10
                (1600, 900), (1440, 900), (1366, 768), (1280, 800), (1280, 720), (1024, 768)]
 
 
-def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, auto_pick=False):
+def run_game(host, port, cfg, name, first_run, screenshot_path, finder):
+    """Okno i cała gra. host "auto" = szukaj serwera w LAN (już pod ekranem startowym z logo)."""
     dpi_scale = enable_dpi_awareness()      # przed Ursiną: ona pyta system o rozmiar monitora
     configure_frozen_panda()
     from panda3d.core import WindowProperties
@@ -536,6 +535,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
 
     from ursina.shaders import basic_lighting_shader, unlit_shader
 
+    from ekran_startowy import SplashScreen
     from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, destroy_tree, install_fast_update, shared_model   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
@@ -551,6 +551,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder=None, aut
     # dotyczy tylko obrazu 3D (patrz render_scale niżej), napisy i menu są zawsze ostre.
     app = Ursina(title=f"Miśki LL {GAME_VERSION}", development_mode=False, icon=icon,
                  fullscreen=fullscreen, borderless=fullscreen)
+    splash = SplashScreen(app, here)        # 0.3.0.10: logo autora, dopóki gra szuka serwera i się wczytuje
+    auto_pick = False
+    if host == "auto":
+        host, port, auto_pick = find_server(finder, cfg["last_server"], splash.draw)
     window.color = color.rgb32(120, 170, 220)
     install_fast_update(app)                # 0.0.6.25: Ursina nie przegląda co klatkę wszystkich ~3000 encji
     print(f"EKRAN: skala myszy dpi_scale={dpi_scale}", flush=True)
@@ -3017,10 +3021,15 @@ void main() { col = texture(scene, uv); }
 
     game = Game()
     game.name = name
-    if first_run or not name:
-        invoke(game.open_menu, delay=0.3)       # pierwsze uruchomienie: menu z polem na nazwę
-    else:
-        invoke(look.capture, True, delay=0.3)
+
+    def start_playing():
+        if game.menu_open():                    # np. serwer odrzucił nazwę misia – menu już czeka
+            return
+        if first_run or not name:
+            game.open_menu()                    # pierwsze uruchomienie: menu z polem na nazwę
+        else:
+            look.capture(True)
+    splash.finish_when(lambda: game.world is not None, start_playing)
 
     if screenshot_path:
         # Tryb testowy: stań 3 kratki przed bazą wroga (CTF) albo innym misiem i patrz tam.

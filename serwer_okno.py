@@ -16,6 +16,9 @@ listę graczy i dziennik. Blokada (lock) wstrzymuje serwer na ułamek sekundy, g
 czyta jego stan albo blokuje nick. Nowa mapa jest sprawdzana bez blokady – serwer gra na
 własnym obiekcie mapy (GameMap), więc sprawdzanie innej mapy mu nie przeszkadza.
 
+Ustawienia się przewijają (0.3.0.9), a [Restart] jest zawsze widoczny. Na ich końcu jest lista map, z których losuje
+głosowanie (mapy_losowane); zaznaczone wszystkie = także te, które ktoś doda później.
+
 Po każdej rundzie gracze głosują na mapę i tryb (0.0.4.4) – górny napis pokazuje, na czym serwer
 gra teraz. Ustawienia po lewej to dalej to, z czym serwer wystartuje po [Restart].
 
@@ -38,6 +41,8 @@ import mapa
 import server
 from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX
 
+# „Żadna mapa wybrana do losowania nie ma trybu …” (0.3.0.9)
+MODE_OF = {MODE_CTF: "flag", MODE_TDM: "walki drużynowej", MODE_DM: "„każdy na każdego”", MODE_BOMB: "podkładania bomby"}
 WINDOW_TITLE = "Miśki LL – serwer"   # początek tytułu okna (po nim szuka go druga kopia)
 RESTART_DELAY = 5            # sekundy od kliknięcia [Restart] do startu z nowymi ustawieniami
 AUTO_RESTARTS, AUTO_RESTART_WINDOW = 3, 300   # 0.1.0.0: tyle samoczynnych restartów po awarii w tylu sekundach
@@ -74,8 +79,10 @@ class ServerWindow(ctk.CTk):
         self.title(f"{WINDOW_TITLE} {GAME_VERSION}" + (" – WERSJA TESTOWA" if TEST_BUILD else ""))
         # 0.3.0.7: na środku i u góry ekranu; położenie jest w pikselach ekranu, a rozmiar rośnie ze skalowaniem Windows
         left = max(0, round((self.winfo_screenwidth() - 1000 * self._get_window_scaling()) / 2))
-        self.geometry(f"1000x730+{left}+0")
-        self.minsize(860, 700)
+        # 0.3.0.9: na niskim ekranie okno jest niższe (zostaje miejsce na pasek tytułu i pasek zadań), a ustawienia się przewijają
+        height = max(480, min(730, round(self.winfo_screenheight() / self._get_window_scaling()) - 90))
+        self.geometry(f"1000x{height}+{left}+0")
+        self.minsize(860, 480)
         icon = os.path.join(base_dir(), "miski.ico")
         if sys.platform == "win32" and os.path.isfile(icon):
             try:
@@ -92,89 +99,122 @@ class ServerWindow(ctk.CTk):
 
     # --- wygląd ------------------------------------------------------------
     def build_settings(self):
-        box = ctk.CTkFrame(self, width=330)
+        box = ctk.CTkFrame(self, width=350)
         box.grid(row=0, column=0, sticky="nsw", padx=(12, 6), pady=12)
         box.grid_propagate(False)
         box.grid_columnconfigure(0, weight=1)
+        box.grid_rowconfigure(1, weight=1)
         ctk.CTkLabel(box, text="Ustawienia serwera", font=ctk.CTkFont(size=18, weight="bold")).grid(
-            row=0, column=0, sticky="w", padx=14, pady=(14, 10))
+            row=0, column=0, sticky="w", padx=14, pady=(14, 6))
         # 0.1.2.0: plik ustawień do ręcznej edycji (leży w ukrytym folderze, więc trudno go znaleźć samemu)
         ctk.CTkButton(box, text=os.path.basename(self.args.config.path)[:14], width=90, fg_color="gray35",
                       hover_color="gray25", command=self.open_config).grid(row=0, column=0, columnspan=2, sticky="e",
-                                                                          padx=14, pady=(14, 10))
+                                                                          padx=14, pady=(14, 6))
+
+        # 0.3.0.9: ustawienia się przewijają, więc nowe można dokładać bez ścieśniania; nagłówek i [Restart] są zawsze widoczne
+        self.form = form = ctk.CTkScrollableFrame(box, fg_color="transparent")
+        form.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        form.grid_columnconfigure(0, weight=1)
+        canvas = form._parent_canvas
+        if sys.platform == "win32":                # CustomTkinter przewija 20 pikseli na ząbek kółka – za wolno
+            canvas.configure(yscrollincrement=3)
+        elif sys.platform.startswith("linux"):     # a na Linuksie kółka nie obsługuje wcale
+            canvas.configure(yscrollincrement=30)
+            for button, step in (("<Button-4>", -2), ("<Button-5>", 2)):
+                self.bind_all(button, lambda event, step=step: self.scroll_form(event, step), add=True)
 
         # 0.3.0.0: najpierw tryb, potem mapa – lista map pokazuje tylko te, które pasują do trybu
-        ctk.CTkLabel(box, text="Tryb gry").grid(row=1, column=0, sticky="w", padx=14)
-        self.mode_menu = ctk.CTkOptionMenu(box, values=list(MODES), dynamic_resizing=False, command=lambda _v: self.mode_changed())
-        self.mode_menu.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14)
+        ctk.CTkLabel(form, text="Tryb gry").grid(row=1, column=0, sticky="w", padx=8)
+        self.mode_menu = ctk.CTkOptionMenu(form, values=list(MODES), dynamic_resizing=False, command=lambda _v: self.mode_changed())
+        self.mode_menu.grid(row=2, column=0, columnspan=2, sticky="ew", padx=8)
 
-        self.map_title = ctk.CTkLabel(box, text="Mapa")
-        self.map_title.grid(row=3, column=0, sticky="w", padx=14, pady=(12, 0))
-        self.map_menu = ctk.CTkOptionMenu(box, values=["…"], dynamic_resizing=False, width=250, command=self.map_chosen)
-        self.map_menu.grid(row=4, column=0, sticky="ew", padx=(14, 4))
-        ctk.CTkButton(box, text="↻", width=34, command=self.load_map_list).grid(row=4, column=1, padx=(0, 14))
+        self.map_title = ctk.CTkLabel(form, text="Mapa")
+        self.map_title.grid(row=3, column=0, sticky="w", padx=8, pady=(12, 0))
+        self.map_menu = ctk.CTkOptionMenu(form, values=["…"], dynamic_resizing=False, width=250, command=self.map_chosen)
+        self.map_menu.grid(row=4, column=0, sticky="ew", padx=(8, 4))
+        ctk.CTkButton(form, text="↻", width=34, command=self.load_map_list).grid(row=4, column=1, padx=(0, 8))
 
-        self.limit_label = ctk.CTkLabel(box, text="")
-        self.limit_label.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
+        self.limit_label = ctk.CTkLabel(form, text="")
+        self.limit_label.grid(row=5, column=0, columnspan=2, sticky="w", padx=8, pady=(12, 0))
         # jeden suwak: w trybie flag – ile przechwyceń, w dwóch następnych – ile fragów (misia albo całej drużyny),
         # w podkładaniu bomby – ile wygranych rund
-        self.limit = ctk.CTkSlider(box, from_=1, to=10, number_of_steps=9, command=lambda _v: self.update_labels())
-        self.limit.grid(row=6, column=0, columnspan=2, sticky="ew", padx=14)
+        self.limit = ctk.CTkSlider(form, from_=1, to=10, number_of_steps=9, command=lambda _v: self.update_labels())
+        self.limit.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8)
 
-        self.bots_label = ctk.CTkLabel(box, text="")
-        self.bots_label.grid(row=7, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
-        self.bots = ctk.CTkSlider(box, from_=0, to=16, number_of_steps=16, command=lambda _v: self.update_labels())
-        self.bots.grid(row=8, column=0, columnspan=2, sticky="ew", padx=14)
+        self.bots_label = ctk.CTkLabel(form, text="")
+        self.bots_label.grid(row=7, column=0, columnspan=2, sticky="w", padx=8, pady=(12, 0))
+        self.bots = ctk.CTkSlider(form, from_=0, to=16, number_of_steps=16, command=lambda _v: self.update_labels())
+        self.bots.grid(row=8, column=0, columnspan=2, sticky="ew", padx=8)
 
-        self.level_label = ctk.CTkLabel(box, text="")
-        self.level_label.grid(row=9, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
-        self.level = ctk.CTkSlider(box, from_=LEVEL_MIN, to=LEVEL_MAX, number_of_steps=LEVEL_MAX - LEVEL_MIN,
+        self.level_label = ctk.CTkLabel(form, text="")
+        self.level_label.grid(row=9, column=0, columnspan=2, sticky="w", padx=8, pady=(12, 0))
+        self.level = ctk.CTkSlider(form, from_=LEVEL_MIN, to=LEVEL_MAX, number_of_steps=LEVEL_MAX - LEVEL_MIN,
                                    command=lambda _v: self.update_labels())
-        self.level.grid(row=10, column=0, columnspan=2, sticky="ew", padx=14)
+        self.level.grid(row=10, column=0, columnspan=2, sticky="ew", padx=8)
 
-        # 0.3.0.8, tylko w podkładaniu bomby: czas do wybuchu, a obok niego, jak długo boty grają bez ludzi (0.3.0.5)
-        self.bomb_box = ctk.CTkFrame(box, fg_color="transparent")
-        self.bomb_box.grid(row=11, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 0))
-        self.bomb_box.grid_columnconfigure((0, 1), weight=1, uniform="pol")
-        self.fuse_label, self.fuse = self.half_slider(0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
-        self.alone_label, self.alone = self.half_slider(1, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
+        # tylko w podkładaniu bomby: czas do wybuchu (0.3.0.8) i jak długo boty grają bez ludzi (0.3.0.5)
+        self.bomb_box = ctk.CTkFrame(form, fg_color="transparent")
+        self.bomb_box.grid(row=11, column=0, columnspan=2, sticky="ew", padx=8)
+        self.bomb_box.grid_columnconfigure(0, weight=1)
+        self.fuse_label, self.fuse = self.bomb_slider(0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
+        self.alone_label, self.alone = self.bomb_slider(2, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
 
         # 0.0.6.37: przedrostek „Bot-” przed imionami botów (włączony – „Bot-Gumiś”, wyłączony – „Gumiś”)
-        self.prefix = ctk.CTkCheckBox(box, text="Przedrostek „Bot-” przed imionami botów")
-        self.prefix.grid(row=13, column=0, columnspan=2, sticky="w", padx=14, pady=(14, 0))
+        self.prefix = ctk.CTkCheckBox(form, text="Przedrostek „Bot-” przed imionami botów")
+        self.prefix.grid(row=13, column=0, columnspan=2, sticky="w", padx=8, pady=(14, 0))
 
         # 0.1.1.0: kto dobiera drużyny (każdy tryb poza „każdy na każdego”)
-        ctk.CTkLabel(box, text="Przydział do drużyn:").grid(row=14, column=0, sticky="w", padx=14, pady=(10, 0))
-        self.teams_btn = ctk.CTkSegmentedButton(box, values=list(TEAM_LABELS), command=lambda _v: self.update_labels())
-        self.teams_btn.grid(row=15, column=0, columnspan=2, sticky="ew", padx=14)
+        ctk.CTkLabel(form, text="Przydział do drużyn:").grid(row=14, column=0, sticky="w", padx=8, pady=(12, 0))
+        self.teams_btn = ctk.CTkSegmentedButton(form, values=list(TEAM_LABELS), command=lambda _v: self.update_labels())
+        self.teams_btn.grid(row=15, column=0, columnspan=2, sticky="ew", padx=8)
 
         # 0.2.3.0: wyrównywanie drużyn według skuteczności – początek suwaka to „wyłączone”, dalej co 5–20 meczów
-        self.skill_label = ctk.CTkLabel(box, text="")
-        self.skill_label.grid(row=16, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
-        self.skill = ctk.CTkSlider(box, from_=SKILL_LOW - 1, to=SKILL_HIGH, number_of_steps=SKILL_HIGH - SKILL_LOW + 1,
+        self.skill_label = ctk.CTkLabel(form, text="")
+        self.skill_label.grid(row=16, column=0, columnspan=2, sticky="w", padx=8, pady=(12, 0))
+        self.skill = ctk.CTkSlider(form, from_=SKILL_LOW - 1, to=SKILL_HIGH, number_of_steps=SKILL_HIGH - SKILL_LOW + 1,
                                    command=lambda _v: self.update_labels())
-        self.skill.grid(row=17, column=0, columnspan=2, sticky="ew", padx=14)
+        self.skill.grid(row=17, column=0, columnspan=2, sticky="ew", padx=8)
 
+        # 0.3.0.9: z których map losuje głosowanie po rundzie (na końcu, bo lista bywa długa)
+        self.vote_title = ctk.CTkLabel(form, text="")
+        self.vote_title.grid(row=18, column=0, columnspan=2, sticky="w", padx=8, pady=(16, 0))
+        buttons = ctk.CTkFrame(form, fg_color="transparent")
+        buttons.grid(row=20, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 6))
+        for text, on in (("Zaznacz wszystkie", True), ("Odznacz wszystkie", False)):
+            ctk.CTkButton(buttons, text=text, width=135, height=26, fg_color="gray35", hover_color="gray25",
+                          command=lambda on=on: self.check_all_maps(on)).pack(side="left", padx=(0, 8))
+        self.vote_box = ctk.CTkFrame(form, fg_color="transparent")
+        self.vote_box.grid(row=21, column=0, columnspan=2, sticky="ew", padx=8, pady=(0, 10))
+
+        # ostrzeżenie o mapach do losowania stoi pod przewijaną listą, żeby było widać je od razu po odznaczeniu mapy
+        self.vote_warning = ctk.CTkLabel(box, text="", justify="left", anchor="w", wraplength=310)
+        self.vote_warning.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(8, 0))
         ctk.CTkLabel(box, text="Ludzie zajmują miejsca botów. Zmiany zaczną\ndziałać po kliknięciu [Restart].",
-                     justify="left", text_color="gray70").grid(row=18, column=0, columnspan=2, sticky="w",
+                     justify="left", text_color="gray70").grid(row=3, column=0, columnspan=2, sticky="w",
                                                                padx=14, pady=(10, 4))
         self.restart_btn = ctk.CTkButton(box, text="Restart", height=40, fg_color=HONEY, hover_color=HONEY_HOVER,
                                          text_color="#2a1a05", text_color_disabled="#6b4a10",
                                          font=ctk.CTkFont(size=16, weight="bold"),
                                          command=self.on_restart)
-        self.restart_btn.grid(row=19, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
+        self.restart_btn.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 6))
         self.note = ctk.CTkLabel(box, text="", wraplength=290, justify="left")
-        self.note.grid(row=20, column=0, columnspan=2, sticky="w", padx=14)
+        self.note.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 8))
         self.show_cfg(self.cfg)
 
-    def half_slider(self, column, low, high):
-        """Napis z suwakiem w połowie szerokości panelu (ustawienia bomby)."""
+    def bomb_slider(self, row, low, high):
+        """Napis i suwak w ustawieniach bomby."""
         label = ctk.CTkLabel(self.bomb_box, text="")
-        label.grid(row=0, column=column, sticky="w")
-        slider = ctk.CTkSlider(self.bomb_box, from_=low, to=high, number_of_steps=high - low, width=100,
+        label.grid(row=row, column=0, sticky="w", pady=(12, 0))
+        slider = ctk.CTkSlider(self.bomb_box, from_=low, to=high, number_of_steps=high - low,
                                command=lambda _v: self.update_labels())
-        slider.grid(row=1, column=column, sticky="ew", padx=(0, 6) if column == 0 else (6, 0))
+        slider.grid(row=row + 1, column=0, sticky="ew")
         return label, slider
+
+    def scroll_form(self, event, step):
+        """Kółko myszy nad ustawieniami (Linux)."""
+        canvas = self.form._parent_canvas
+        if str(event.widget).startswith(str(canvas)) and canvas.yview() != (0.0, 1.0):
+            canvas.yview_scroll(step, "units")
 
     def build_status(self):
         box = ctk.CTkFrame(self)
@@ -217,6 +257,7 @@ class ServerWindow(ctk.CTk):
     def load_map_list(self):
         """Czyta foldery map od nowa: jakie są mapy i w które tryby da się na nich grać."""
         self.maps = [(mapa.map_key(path), name, mapa.modes_of(path)) for path, name in server.map_choices()]
+        self.show_vote_maps([entry for entry in self.maps if entry[0] and entry[2]])
         current = mapa.canonical_key(self.cfg.get("mapa") or "")
         if current and current not in [key for key, _, _ in self.maps]:    # mapa spoza folderów map (pełna ścieżka)
             path = mapa.find_map(current)
@@ -235,9 +276,59 @@ class ServerWindow(ctk.CTk):
         self.map_menu.configure(values=labels, state="normal" if self.map_files else "disabled")
         self.map_menu.set(next((lb for lb, key in self.map_files.items() if key == self.wanted_map), labels[0]))
         self.map_title.configure(text=f"Mapa  (do tego trybu: {len(self.map_files)} z {len(self.maps)})")
+        self.update_vote_labels()
 
     def map_chosen(self, label):
         self.wanted_map = self.map_files.get(label, self.wanted_map)
+        self.update_vote_labels()
+
+    # --- mapy do losowania (0.3.0.9) -----------------------------------------
+    def show_vote_maps(self, maps):
+        """Lista map z polami do zaznaczania; pod nazwą – trybów, których na mapie nie ma."""
+        for child in self.vote_box.winfo_children():
+            child.destroy()
+        self.vote_checks = []                       # [(klucz mapy, tryby, pole)]
+        for key, name, modes in maps:
+            check = ctk.CTkCheckBox(self.vote_box, text=name, command=self.vote_map_clicked)
+            if self.vote_keys is None or key in self.vote_keys:
+                check.select()
+            lacks = [MODE_OF[mode] for mode in MODES.values() if mode not in modes]
+            check.pack(anchor="w", pady=(4, 0 if lacks else 4))
+            if lacks:
+                ctk.CTkLabel(self.vote_box, text="bez " + ", ".join(lacks), text_color="gray60", height=18, justify="left",
+                             wraplength=255, font=ctk.CTkFont(size=11)).pack(anchor="w", padx=(32, 0), pady=(0, 4))
+            self.vote_checks.append((key, modes, check))
+
+    def checked_maps(self):
+        """[(klucz, tryby)] zaznaczonych map."""
+        return [(key, modes) for key, modes, check in self.vote_checks if check.get()]
+
+    def vote_map_clicked(self):
+        checked = {key for key, _ in self.checked_maps()}
+        # zaznaczone wszystkie = None: mapy dodane później też będą losowane
+        self.vote_keys = None if len(checked) == len(self.vote_checks) else checked
+        self.update_vote_labels()
+
+    def check_all_maps(self, on):
+        for _, _, check in self.vote_checks:
+            (check.select if on else check.deselect)()
+        self.vote_map_clicked()
+
+    def update_vote_labels(self):
+        """Ile map jest zaznaczonych i ostrzeżenie o trybach, których przez ten wybór nie będzie w głosowaniu."""
+        checked = self.checked_maps()
+        self.vote_title.configure(text=f"Mapy do losowania po rundzie: {len(checked)} z {len(self.vote_checks)}")
+        lost = [MODE_OF[mode] for mode in MODES.values()
+                if any(mode in modes for _, modes, _ in self.vote_checks) and not any(mode in modes for _, modes in checked)]
+        text, color = "", "#ffcc55"
+        if not checked and self.vote_checks:
+            text, color = "Zaznacz przynajmniej jedną mapę do losowania.", "#ff7b6b"
+        elif lost:
+            text = f"Żadna mapa wybrana do losowania nie ma trybu {' ani '.join(lost)}, więc nie będzie go w głosowaniu."
+        elif checked and self.map_files.get(self.map_menu.get()) not in [key for key, _ in checked]:
+            text, color = "Mapa na start nie jest zaznaczona do losowania, więc po pierwszej rundzie gra przejdzie na inną.", "gray70"
+        self.vote_warning.configure(text=text, text_color=color)
+        (self.vote_warning.grid if text else self.vote_warning.grid_remove)()
 
     def show_cfg(self, cfg):
         every = cfg.get("wyrownywanie", 0)
@@ -245,6 +336,7 @@ class ServerWindow(ctk.CTk):
         self.teams_btn.set(next(k for k, v in TEAM_LABELS.items() if v == teams))
         self.skill.set(every or SKILL_LOW - 1)
         self.wanted_map = mapa.canonical_key(cfg["mapa"] or "")
+        self.vote_keys = server.chosen_maps(cfg["mapy_losowane"])[0]      # None = wszystkie
         self.mode_menu.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
         self.limits = {MODE_CTF: cfg["limit"], MODE_DM: cfg.get("fragi", server.FRAG_LIMIT),
                        MODE_TDM: cfg.get("fragi_druzyn", server.TEAM_FRAG_LIMIT),
@@ -290,8 +382,8 @@ class ServerWindow(ctk.CTk):
         self.bots_label.configure(text=f"Miejsca dla botów: {bots}")
         level = int(self.level.get())
         self.level_label.configure(text=f"Poziom botów: {level}  (trafiają {level} na 100 strzałów)")
-        self.alone_label.configure(text=f"Boty bez ludzi: {round(self.alone.get())} s")
-        self.fuse_label.configure(text=f"Wybuch bomby: {round(self.fuse.get())} s")
+        self.alone_label.configure(text=f"Bez ludzi w rundzie boty odpadają po: {round(self.alone.get())} s")
+        self.fuse_label.configure(text=f"Wybuch bomby po podłożeniu: {round(self.fuse.get())} s")
         auto = TEAM_LABELS[self.teams_btn.get()] == server.TEAMS_AUTO
         every = self.skill_every()
         self.skill.configure(state="normal" if auto else "disabled")
@@ -306,6 +398,7 @@ class ServerWindow(ctk.CTk):
     def chosen_cfg(self):
         self.keep_limit()
         return {"mapa": self.map_files.get(self.map_menu.get(), self.cfg["mapa"]),
+                "mapy_losowane": "" if self.vote_keys is None else ", ".join(key for key, _ in self.checked_maps()),
                 "tryb": MODES[self.mode_menu.get()], "limit": self.limits[MODE_CTF], "fragi": self.limits[MODE_DM],
                 "fragi_druzyn": self.limits[MODE_TDM], "rundy": self.limits[MODE_BOMB],
                 "wybuch": round(self.fuse.get()), "boty_same": round(self.alone.get()),
@@ -354,6 +447,9 @@ class ServerWindow(ctk.CTk):
         self.launch(self.cfg, game_map)
 
     def launch(self, cfg, game_map):
+        vote_maps, problems = server.chosen_maps(cfg["mapy_losowane"])
+        for text in problems:
+            self.write_log("UWAGA – " + text)
         try:
             game = server.GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
@@ -363,7 +459,7 @@ class ServerWindow(ctk.CTk):
                                      bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"],
                                      bot_prefix=cfg.get("przedrostek", True),
                                      team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE,
-                                     skill_every=cfg["wyrownywanie"], stats=self.stats)
+                                     skill_every=cfg["wyrownywanie"], stats=self.stats, vote_maps=vote_maps)
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -410,6 +506,9 @@ class ServerWindow(ctk.CTk):
         # jedne i drugie; gdy to samo zmieniono i tu, i tam – wygrywa okno, bo tu właśnie kliknięto.
         if not self.map_files:
             self.say(f"Nie ma mapy do trybu „{self.mode_menu.get()}”. Zaznacz ten tryb na mapie w edytorze map albo wybierz inny tryb.", error=True)
+            return
+        if self.vote_checks and not self.checked_maps():
+            self.say("Zaznacz przynajmniej jedną mapę do losowania (na dole ustawień).", error=True)
             return
         chosen = self.chosen_cfg()
         changed = {k: v for k, v in chosen.items() if v != self.baseline[k]}
