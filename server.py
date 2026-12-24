@@ -41,7 +41,6 @@ import ipaddress
 import re
 import threading
 import unicodedata
-import json
 import math
 import os
 import random
@@ -51,6 +50,7 @@ import socket
 import sys
 import time
 import traceback
+from typing import NamedTuple
 
 from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
@@ -62,8 +62,8 @@ from common import (
     WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_BAZOOKA,
     BAZOOKA_SPEED, BAZOOKA_RADIUS, BAZOOKA_DAMAGE,
     BAZOOKA_FRAGMENTS, BAZOOKA_FRAG_DAMAGE, BAZOOKA_FRAG_RANGE, BAZOOKA_RANGE,
-    WEAPON_SNIPER, MapPackage, clock, decode, encode, encode_packed, enlarge_buffers, quiet_udp_errors, shot_to_list, map_bytes, map_hash, pellet_damage, pellet_offsets,
-    ray_circle_distance, WEAPON_STATS,
+    WEAPON_SNIPER, MapPackage, clock, decode, encode, encode_packed, enlarge_buffers, quiet_udp_errors, shot_to_list, pellet_damage, pellet_offsets,
+    ray_circle_distance, read_json, write_json, WEAPON_STATS,
 )
 import dziennik
 import mapa
@@ -71,7 +71,7 @@ import settings
 from serwer_cfg import BY_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
 from statystyki import FILE_NAME as STATS_FILE, PlayerStats, split_teams
 from tryby import RULES, count_word
-from siec import beacon_message, broadcast_addresses, computer_name, local_ip, new_server_id
+from siec import beacon_message, broadcast_addresses, computer_name, local_addresses, local_ip, new_server_id
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
 IP_BAN_MESSAGE = "Ten komputer ma zakaz gry na tym serwerze!"   # widzi gracz z zablokowanym adresem IP
@@ -152,20 +152,35 @@ def strip_bot_prefix(name):
             return ""
 
 
+def read_ban_list(path):
+    """Lista z pliku blokad: (lista, ostrzeżenie albo ""). Zepsuty plik jest odkładany jako .zepsute (0.3.0.13) – wcześniej
+    serwer czytał go jako pusty, a następna blokada nadpisywała go bez śladu."""
+    if not os.path.exists(path):
+        return [], ""
+    try:
+        data = read_json(path)
+        if not isinstance(data, list):
+            raise ValueError("to nie jest lista")
+        return data, ""
+    except (OSError, ValueError) as exc:
+        text = f"Nie da się przeczytać listy blokad {path} ({exc}) – zaczynam z pustą."
+        try:
+            os.replace(path, path + ".zepsute")
+            text += f" Uszkodzony plik zostaje jako {os.path.basename(path)}.zepsute."
+        except OSError:
+            pass
+        print("UWAGA – " + text, flush=True)
+        return [], text
+
+
 class BanList:
     """Zablokowane nicki, zapisane trwale w zablokowane.json (obok serwer.cfg).
     Porównanie nie zwraca uwagi na wielkość liter ani spacje."""
 
     def __init__(self, path=None):
         self.path = path or os.path.join(settings.settings_dir(), "zablokowane.json")
-        self.names = []                 # nicki tak, jak zostały zablokowane (do pokazania w oknie)
-        try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, list):
-                self.names = [str(n) for n in data if name_key(n)]
-        except (OSError, ValueError):
-            pass
+        data, self.warning = read_ban_list(self.path)
+        self.names = [str(n) for n in data if name_key(n)]     # tak, jak zostały zablokowane (do pokazania w oknie)
 
     def __contains__(self, name):
         key = name_key(name)
@@ -183,11 +198,7 @@ class BanList:
 
     def save(self):
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.names, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, self.path)
+            write_json(self.path, self.names, indent=2)
         except OSError as exc:
             print("Nie udało się zapisać listy zablokowanych nicków:", exc)
 
@@ -210,22 +221,9 @@ def ip_label(net):
     return str(net.network_address) if net.num_addresses == 1 else str(net)
 
 
-def own_ips():
-    """Adresy tego komputera (żeby admin nie zablokował samego siebie)."""
-    ips = {"127.0.0.1", "::1"}
-    ip = local_ip()
-    if ip:
-        ips.add(ip)
-    try:
-        ips.update(socket.gethostbyname_ex(socket.gethostname())[2])
-    except OSError:
-        pass
-    return ips
-
-
 def blocks_own_ip(net):
-    """Czy blokada obejmuje ten komputer (wtedy gra na tym komputerze też by nie weszła)."""
-    for ip in own_ips():
+    """Czy blokada obejmuje ten komputer (wtedy gra na tym komputerze też by nie weszła, a admin zablokowałby sam siebie)."""
+    for ip in local_addresses() | {"::1"}:
         try:
             if ipaddress.ip_address(ip) in net:
                 return True
@@ -244,12 +242,8 @@ class IpBanList:
         self.entries = []               # [{"ip": "192.168.1.23", "nick": "Zły Miś", "data": "2026-12-17"}]
         self.nets = []                  # te same adresy jako ip_network (w tej samej kolejności)
         self.cache = {}                 # adres -> czy zablokowany (serwer pyta przy każdym pakiecie)
-        try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            data = []
-        for item in data if isinstance(data, list) else []:
+        data, self.warning = read_ban_list(self.path)
+        for item in data:
             if isinstance(item, str):
                 item = {"ip": item}
             if not isinstance(item, dict):
@@ -302,11 +296,7 @@ class IpBanList:
 
     def save(self):
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.entries, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, self.path)
+            write_json(self.path, self.entries, indent=2)
         except OSError as exc:
             print("Nie udało się zapisać listy zablokowanych adresów IP:", exc)
 
@@ -581,42 +571,21 @@ class Vote:
                 "t": round(max(0.0, self.until - now), 1), "n": len(voters)}
 
 
-_vote_cache = {}   # ścieżka mapy -> ((czas zmiany, rozmiar), (skrót, mapa, tryby) albo None)
+class MapFile(NamedTuple):
+    """Mapa z folderu, którą można wylosować w głosowaniu. Plik wczytuje się dopiero, gdy ta mapa wygra (0.3.0.14)."""
+    path: str
+    name: str
+    sha: str
 
 
 def vote_candidates(keys=None):
-    """[(skrót, mapa, tryby)] map z folderów map, na których da się grać (bez powtórzeń): wszystkich albo tylko tych
-    o podanych kluczach (0.3.0.9, ustawienie mapy_losowane – patrz chosen_maps).
-    Wczytane mapy są pamiętane, dopóki plik się nie zmieni – kolejne głosowania nie czytają dysku od nowa."""
-    out, seen = [], set()
-    for folder in mapa.maps_dirs() + [mapa.downloads_dir()]:
-        if not os.path.isdir(folder):
-            continue
-        for fn in sorted(os.listdir(folder)):
-            if not fn.lower().endswith(".json"):
-                continue
-            path = os.path.join(folder, fn)
-            if keys is not None and mapa.map_key(path) not in keys:
-                continue
-            try:
-                st = os.stat(path)
-            except OSError:
-                continue
-            stamp = (st.st_mtime, st.st_size)
-            cached = _vote_cache.get(path)
-            if cached is None or cached[0] != stamp:
-                try:
-                    game_map = mapa.load_file(path)
-                    modes = mapa.playable_modes(game_map)
-                    entry = (map_hash(map_bytes(game_map)), game_map, modes) if modes else None
-                except (OSError, ValueError):
-                    entry = None
-                cached = _vote_cache[path] = (stamp, entry)
-            entry = cached[1]
-            if entry is not None and entry[0] not in seen:
-                seen.add(entry[0])
-                out.append(entry)
-    return out
+    """[(skrót, MapFile, tryby)] map z folderów map, na których da się grać (bez powtórzeń): wszystkich albo tylko tych
+    o podanych kluczach (0.3.0.9, ustawienie mapy_losowane – patrz chosen_maps). Wszystko ze spisu map w mapa.py."""
+    out = {}
+    for path, name, sha, modes in mapa.map_entries():
+        if modes and (keys is None or mapa.map_key(path) in keys):
+            out.setdefault(sha, (sha, MapFile(path, name, sha), modes))
+    return list(out.values())
 
 
 class Background:
@@ -643,6 +612,15 @@ def prepare_map(game_map):
     game_map.roam_places()
     game_map.hive_places()
     return package
+
+
+def load_next_map(choice, mode):
+    """Mapa, która wygrała głosowanie (MapFile): (GameMap, wynik prepare_map). Plik zmieniony po głosowaniu = ValueError."""
+    game_map = mapa.load_file(choice.path)
+    package = prepare_map(game_map)
+    if package.sha != choice.sha or mode not in mapa.playable_modes(game_map):
+        raise ValueError(f"plik {choice.path} zmienił się w czasie głosowania")
+    return game_map, package
 
 
 class GameServer:
@@ -676,7 +654,8 @@ class GameServer:
         self.packet_errors, self.packet_error_logged = 0, -NET_ERROR_LOG_EVERY   # 0.2.1.0: pakiety, których obsługa rzuciła wyjątek
         self.rates, self.rates_since = {}, 0.0   # 0.2.1.1: ile pakietów w tej sekundzie przyszło z każdego adresu
         self.flood_logged = -NET_ERROR_LOG_EVERY
-        self.crashes = []          # 0.1.0.0: chwile ostatnich wyjątków w pętli serwera
+        self.crashes = dziennik.ErrorSeries(CRASH_WINDOW)      # 0.1.0.0: ostatnie wyjątki w pętli serwera
+        self.bear_errors = dziennik.ErrorSeries()              # 0.3.0.12: wyjątki w obsłudze jednego misia
         self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
         self.bot_slots = max(0, bot_slots)
         self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
@@ -1052,6 +1031,14 @@ class GameServer:
             p.name = name
         self.log(f"{p.name}: nowe połączenie {addr[0]}:{addr[1]} (było :{old[1]}) – przejmuje swojego misia")
         self.add_event(f"{p.name} wraca do gry")
+        self.map_ready(p)                     # 0.3.0.12: stara gra mogła paść, zanim wczytała nową mapę
+
+    def map_ready(self, p):
+        """Gra gracza ma już mapę serwera: miś, który czekał na nią po głosowaniu, wchodzi do gry."""
+        if p.waiting_map:
+            p.waiting_map = False
+            if not p.choosing:
+                self.rules.enter(p)
 
     def restore_names(self):
         """Gracz z dopisanym numerem („Kasia 2”) odzyskuje swój nick, gdy ten się zwolni."""
@@ -1148,11 +1135,11 @@ class GameServer:
         self.round_ended = now
         self.phase, self.phase_until = "end", now + VOTE_DELAY
         self.record_match()
-        self.load_maps()                             # mogły dojść nowe pliki; niezmienione są zapamiętane
+        self.load_maps()                             # mogły dojść nowe pliki
         self.add_event(text)
 
     def load_maps(self):
-        """Zaczyna wczytywać w tle mapy do głosowania (przy starcie serwera i po każdej rundzie)."""
+        """Zaczyna zbierać w tle spis map do głosowania (przy starcie serwera i po każdej rundzie)."""
         if self.map_job is None:
             self.map_job = Background(self.map_source, *([] if self.vote_maps is None else [self.vote_maps]))
 
@@ -1181,14 +1168,14 @@ class GameServer:
                 self.restart_round()                 # same boty: bez głosowania, ta sama mapa i tryb
             return
         if self.phase == "load":
-            job, game_map, mode = self.prepare_job
+            job, choice, mode = self.prepare_job
             if job.done:
                 self.prepare_job = None
                 if job.result is None:               # nie powinno się zdarzyć – gramy dalej na tej samej mapie
-                    self.log(f"Nie udało się przygotować mapy {game_map.name} – mapa zostaje")
+                    self.log(f"Nie udało się przygotować mapy {choice.name} – mapa zostaje")
                     mode = self.mode
                 else:
-                    self.switch_map(game_map, job.result)
+                    self.switch_map(*job.result)
                 self.start_next_round(mode)
             return
         vote = self.vote
@@ -1218,7 +1205,7 @@ class GameServer:
         self.finish_vote(vote.mode)
 
     def map_pool(self):
-        """[(skrót, mapa, tryby)]: obecna mapa (pierwsza, gdy da się na niej grać) i wszystkie inne mapy serwera.
+        """[(skrót, mapa, tryby)]: obecna mapa (GameMap, pierwsza, gdy da się na niej grać) i wszystkie inne mapy serwera (MapFile).
         Gdy właściciel wybrał mapy do losowania (0.3.0.9) – tylko one; obecna też tylko wtedy, gdy jest wśród nich.
         Gdyby wszystkie wybrane pliki zniknęły, gra zostaje na obecnej mapie."""
         if self.vote_maps is not None and self.maps:
@@ -1268,10 +1255,10 @@ class GameServer:
         self.log("Głosowanie na mapę: " + ", ".join(m.name for _, m, _ in options))
 
     def finish_vote(self, mode):
-        sha, game_map, _ = self.next_map
+        sha, choice, _ = self.next_map
         self.vote = self.next_map = None
-        if sha != self.map_package.sha:              # przygotowanie dużej mapy trwa – robi to osobny wątek
-            self.phase, self.prepare_job = "load", (Background(prepare_map, game_map), game_map, mode)
+        if sha != self.map_package.sha:              # wczytanie i przygotowanie dużej mapy trwa – robi to osobny wątek
+            self.phase, self.prepare_job = "load", (Background(load_next_map, choice, mode), choice, mode)
         else:
             self.start_next_round(mode)
 
@@ -1373,10 +1360,7 @@ class GameServer:
                     # po głosowaniu serwer ma nową mapę: gracz pobiera ją jak przy wejściu na serwer
                     self.send(encode(self.map_package.info()), addr)
                     return
-                if p.waiting_map:                    # gracz ma już nową mapę – wchodzi do gry
-                    p.waiting_map = False
-                    if not p.choosing:
-                        self.rules.enter(p)
+                self.map_ready(p)
             self.send(encode({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha}), addr)
         elif t == "mapget":
             if p is not None:
@@ -1902,20 +1886,11 @@ class GameServer:
         for addr, p in list(self.players.items()):
             if addr not in self.players:
                 continue                    # usunięty przed chwilą przez sync_bots
-            if not self.round_over and not p.away:
-                p.played += 1.0 / TICK_RATE
-            if p.is_bot:
-                p.last_seen = now
-                p.brain.think(self, now, 1.0 / TICK_RATE)
-            if now - p.last_seen > CLIENT_TIMEOUT:
-                self.remove(addr, f"{p.name} stracił połączenie")
-                self.sync_bots()
-            elif self.idle_too_long(p, now):
-                self.kick_idle(p)
-            elif p.choosing:
-                self.update_choosing(p, now)
-            elif not p.alive and now >= p.respawn_at and not p.waiting_map and self.rules.can_respawn(p):
-                self.respawn_or_move(p)
+            try:
+                self.update_bear(addr, p, now)
+            except Exception:               # noqa: BLE001 – 0.3.0.12: ten miś stoi, a reszta gra dalej
+                if self.bear_errors.add() <= self.bear_errors.LOGGED:
+                    self.log(f"Błąd w obsłudze misia {p.name} (szczegóły w serwer.log) – pozostali grają dalej")
         if self.teamplay and self.mode not in ROUND_MODES:
             self.balance_teams(now)
         if self.round_over:
@@ -1928,6 +1903,23 @@ class GameServer:
         self.history.append((self.tick, {p.id: (p.x, p.y, p.z, p.alive) for p in self.players.values()}))
         del self.history[:-REWIND_HISTORY]
         self.events = [(t, e) for t, e in self.events if now - t < 6]
+
+    def update_bear(self, addr, p, now):
+        """Jeden miś w jednym ticku: myślenie bota, utrata połączenia, bezczynność, wybór drużyny, odrodzenie."""
+        if not self.round_over and not p.away:
+            p.played += 1.0 / TICK_RATE
+        if p.is_bot:
+            p.last_seen = now
+            p.brain.think(self, now, 1.0 / TICK_RATE)
+        if now - p.last_seen > CLIENT_TIMEOUT:
+            self.remove(addr, f"{p.name} stracił połączenie")
+            self.sync_bots()
+        elif self.idle_too_long(p, now):
+            self.kick_idle(p)
+        elif p.choosing:
+            self.update_choosing(p, now)
+        elif not p.alive and now >= p.respawn_at and not p.waiting_map and self.rules.can_respawn(p):
+            self.respawn_or_move(p)
 
     def update_items(self, now):
         """Broń i beczułki na podłodze: miś, który przez nie przejdzie, podnosi je (z pełnym zapasem pocisków
@@ -2166,7 +2158,7 @@ class GameServer:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
                      f"uruchom ją z opcją --host {ip})")
         prepare_map(self.map)         # drogi botów i sprawdzenie mapy liczymy od razu, a nie w pierwszym ticku gry
-        self.load_maps()              # mapy do głosowania wczytują się w tle
+        self.load_maps()              # spis map do głosowania powstaje w tle
         self.sync_bots()
         self.next_tick = clock()
         self.next_beacon = 0.0
@@ -2271,14 +2263,10 @@ class GameServer:
         """Nieprzewidziany wyjątek w pętli serwera: pełny ślad do dziennika (serwer.log) i gra toczy się dalej.
         Gdy błędy powtarzają się (CRASH_LIMIT w CRASH_WINDOW s), runda zaczyna się od nowa – stan gry mógł się
         popsuć. Przedtem jeden wyjątek kończył wątek serwera na dobre, a gracze tracili połączenie."""
-        now = time.monotonic()
-        self.crashes = [t for t in self.crashes if now - t < CRASH_WINDOW] + [now]
-        trace = traceback.format_exc()
-        if len(self.crashes) <= 3:                  # przy serii błędów ślad i wpis tylko kilka razy
-            print(trace, file=sys.stderr, flush=True)
+        if self.crashes.add() <= self.crashes.LOGGED:   # przy serii błędów ślad i wpis tylko kilka razy
             self.log("Błąd w serwerze (szczegóły w serwer.log) – serwer działa dalej")
         if len(self.crashes) >= CRASH_LIMIT:
-            self.crashes = []
+            self.crashes.clear()
             self.log("Błędy się powtarzają – zaczynam rundę od nowa")
             try:
                 if lock is None:

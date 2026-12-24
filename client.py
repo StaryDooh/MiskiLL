@@ -12,7 +12,6 @@ Ustawienia zapisują się same (patrz settings.py).
 import argparse
 import atexit
 import functools
-import json
 import math
 import random
 import secrets
@@ -34,13 +33,13 @@ from common import (
     RIFLE_BURST, WEAPON_RIFLE, SHOTGUN_CHAR,
     HEALTH_CHAR, WEAPONS, WEAPON_SMG, WEAPON_BAZOOKA, SMG_BURST,
     BAZOOKA_SPEED, BAZOOKA_FRAGMENTS, BAZOOKA_RANGE, ITEM_WEAPONS, WEAPON_SNIPER, SNIPER_RELOAD,
-    RELOAD_TIMES, WEAPON_STATS, player_from_list, shot_from_list, PLAYER_SLOW,
+    RELOAD_TIMES, WEAPON_STATS, parse_json, player_from_list, shot_from_list, PLAYER_SLOW,
 )
 import modele
 from modele import (BAZOOKA_MUZZLE_Z, PISTOL_SCALE, RIFLE_BARREL_Y, RIFLE_MUZZLE_Z,
                     SHOTGUN_BARREL_Y, SHOTGUN_MUZZLE_Z, SMG_BARREL_Y, SMG_MUZZLE_Z, SNIPER_BARREL_Y, SNIPER_MUZZLE_Z)
 from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, scan_maps, share_download
-from siec import ServerFinder, choose_server, local_addresses, same_server, server_label, server_pref
+from siec import ServerFinder, choose_server, local_addresses, received, same_server, server_label, server_pref
 
 # Losowy identyfikator tego uruchomienia gry (wysyłany w "hello"). Gdy ta sama gra połączy się
 # z nowego portu, serwer od razu oddaje jej tego samego misia zamiast tworzyć drugiego.
@@ -168,6 +167,7 @@ PICKUP_MESSAGES = {
 # liczby, NaN itp. Zanim gra cokolwiek z tego użyje, przepisujemy stan do czystej postaci; gdy coś
 # się nie zgadza, cały pakiet jest pomijany (ValueError) – następny przyjdzie za 1/30 s.
 BAD_PACKET_ERRORS = (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError)
+FRAME_ERRORS, FRAME_ERRORS_WINDOW = 60, 10.0   # 0.3.0.12: dopiero tyle błędów w tylu sekundach zamyka grę
 MAX_COORD = 100000.0        # żadna mapa nie jest tak duża
 FLAG_STATES = ("base", "dropped", "carried")
 
@@ -1010,8 +1010,12 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder):
                 return f"{info['host']} ({host}:{port})"
         return f"{host}:{port}"
 
+    unsaved = {"sliders": False}               # 0.3.0.14: suwaki menu zmienione, a jeszcze niezapisane
+
     @atexit.register
     def _bye():
+        if unsaved["sliders"]:                 # gra zamknięta z otwartym menu (przycisk „Wyjdź” albo X okna)
+            settings.save(cfg)
         send({"t": "bye"})
 
     # --- Pełny ekran ----------------------------------------------------
@@ -1290,6 +1294,7 @@ void main() { col = texture(scene, uv); }
         def __init__(self):
             super().__init__()
             self.my_id = None
+            self.errors = dziennik.ErrorSeries(FRAME_ERRORS_WINDOW)     # błędy w klatkach (guard)
             self.name = ""
             self.map = builtin_map()   # GameMap; do czasu powitania serwera – mapa wbudowana
             self.x, self.y, self.z, self.vz = self.map.width / 2, self.map.height / 2, 0.0, 0.0
@@ -1390,13 +1395,7 @@ void main() { col = texture(scene, uv); }
         # --- odbiór stanu ---
         def poll_network(self):
             states = []                                # stany z tej klatki: pełne przetworzenie tylko ostatniego
-            while True:
-                try:
-                    data, addr = sock.recvfrom(65536)
-                except (BlockingIOError, ConnectionResetError):
-                    break
-                except OSError:
-                    break
+            for data, addr in received(sock, 65536):       # 0.3.0.13: z limitem – zalew pakietów nie zatrzyma obrazu
                 if not from_server(addr):
                     continue                           # pakiet nie od naszego serwera – pomijamy
                 msg = decode(data)
@@ -1548,7 +1547,7 @@ void main() { col = texture(scene, uv); }
                 print("Pobrana mapa nie zgadza się ze skrótem – pobieram jeszcze raz", flush=True)
                 return
             try:
-                m = GameMap.from_dict(json.loads(raw.decode("utf-8")))
+                m = GameMap.from_dict(parse_json(raw.decode("utf-8")))
             except BAD_PACKET_ERRORS as exc:
                 set_text(status_text, f"Serwer przysłał błędną mapę: {exc}")
                 self.download = None
@@ -2243,7 +2242,23 @@ void main() { col = texture(scene, uv); }
             set_text(map_bar_text, f"Trwa pobieranie nowej mapy... „{name}”  {int(progress * 100)}%")
 
         # --- pętla klatki ---
+        def guard(self, work, *args):
+            """0.3.0.12: pojedynczy błąd w klatce albo przy klawiszu trafia do gra.log, a gra toczy się dalej. Dopiero
+            seria (FRAME_ERRORS w FRAME_ERRORS_WINDOW s, czyli gra stoi na dobre) zamyka ją z komunikatem (show_crash)."""
+            try:
+                work(*args)
+            except Exception:                              # noqa: BLE001
+                if self.errors.add() >= FRAME_ERRORS:
+                    raise
+
         def update(self):
+            self.guard(self.frame)
+
+        def input(self, key):
+            self.guard(self.key_pressed, key)
+
+        def frame(self):
+            """Jedna klatka gry."""
             now = clock()
             dt = min(utime.dt, 0.1)
             self.poll_network()
@@ -2758,6 +2773,7 @@ void main() { col = texture(scene, uv); }
                 self.menu.commit_name()
                 self.menu.enabled = False
             settings.save(cfg)                     # od teraz to już nie jest pierwsze uruchomienie
+            unsaved["sliders"] = False
             for t in (feed_text, flag_text, team_score_text, info_text):
                 t.enabled = True
             look.capture(True)
@@ -2772,7 +2788,7 @@ void main() { col = texture(scene, uv); }
                 self.name = new_name
                 send({"t": "name", "name": new_name})
 
-        def input(self, key):
+        def key_pressed(self, key):
             if key == "right mouse down" and look.captured and not self.menu_open() and self.alive \
                     and self.weapon == WEAPON_SNIPER and self.owns(WEAPON_SNIPER):
                 self.scope_on = not self.scope_on          # luneta: kliknięcie włącza, następne wyłącza
@@ -2991,12 +3007,12 @@ void main() { col = texture(scene, uv); }
 
         def sens_changed(self):
             cfg["sensitivity"] = round(self.sens.value, 2)
-            settings.save(cfg)
+            unsaved["sliders"] = True              # zapis dopiero przy zamknięciu menu, a nie przy każdym ruchu suwaka
 
         def fov_changed(self):
             cfg["fov"] = int(self.fov.value)
             camera.fov = cfg["fov"]
-            settings.save(cfg)
+            unsaved["sliders"] = True
 
         def next_resolution(self):
             choices = resolution_choices()

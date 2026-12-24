@@ -12,14 +12,12 @@ jakie zostawił właściciel. Błędna wartość nie zatrzymuje serwera: dostaje
 najbliższą dozwoloną), a do dziennika trafia ostrzeżenie z numerem linii.
 """
 import difflib
-import json
 import os
 import re
-import shutil
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT
+from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, read_json, write_file
 
 FILE_NAME = "serwer.cfg"
 FRAG_LIMIT_MAX = 50                          # najwięcej fragów do wygranej, jakie da się ustawić
@@ -272,21 +270,14 @@ class ServerConfig:
         return self._write("\n".join(lines), encoding, eol)
 
     def _write(self, text, encoding="utf-8", eol=os.linesep):
-        """Zapis przez plik tymczasowy (przerwany zapis nie psuje ustawień); dowiązanie zostaje dowiązaniem."""
-        path = os.path.realpath(self.path)
-        tmp = path + ".tmp"
+        """Zapis w kodowaniu i z końcami linii, jakie miał plik."""
         text = text.replace("\n", eol)
         try:
             data = text.encode(encoding)
         except UnicodeEncodeError:
             data = text.encode("utf-8")
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(tmp, "wb") as f:
-                f.write(data)
-            if os.path.exists(path):
-                shutil.copymode(path, tmp)
-            os.replace(tmp, path)
+            write_file(self.path, data)
             return True
         except OSError as exc:
             print("Nie udało się zapisać ustawień serwera:", exc)
@@ -300,8 +291,7 @@ class ServerConfig:
     def _old_json(self):
         """Dobre wartości ze starego serwer.json albo None, gdy go nie ma (lub jest zepsuty)."""
         try:
-            with open(self._json_path(), encoding="utf-8") as f:
-                data = json.load(f)
+            data = read_json(self._json_path())
         except (OSError, ValueError):
             return None
         if not isinstance(data, dict):

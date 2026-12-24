@@ -17,6 +17,9 @@
 15. Podkładanie bomby (0.3.0.0): odliczanie, brak odradzania, wynik rundy i meczu, zamiana
     ról, podkładanie, rozbrajanie i wybuch, dołączanie w trakcie rundy; stan rundy, który czyta gra; mapy według trybu.
 16. Mapy do losowania (0.3.0.9): czytanie ustawienia mapy_losowane, głosowanie na tryb i mapę tylko z wybranych map.
+17. Powrót gracza po awarii w czasie zmiany mapy i błąd w myśleniu jednego bota (0.3.0.12).
+18. Uszkodzone pliki: ustawienia, mapy i listy blokad; zalew ogłoszeń w wyszukiwarce serwerów (0.3.0.13).
+19. Mapy do głosowania ze spisu, wspólny zapis plików i ślad po awarii poza Pythonem (0.3.0.14).
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
 Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
@@ -43,8 +46,9 @@ os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = TEMP      # przed import
 
 import mapa  # noqa: E402
 import server  # noqa: E402
-from common import MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode  # noqa: E402
-from siec import ServerFinder  # noqa: E402
+import settings  # noqa: E402
+from common import MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode, read_json, write_file, write_json  # noqa: E402
+from siec import BEACON_TYPE, ServerFinder  # noqa: E402
 from statystyki import PlayerStats, split_teams  # noqa: E402
 
 NESTED = zlib.compress(b"[" * 200000, 9)
@@ -237,6 +241,86 @@ def test_finder():
         check(False, f"ServerFinder.poll rzuca {type(exc).__name__}")
 
 
+def test_finder_flood():
+    """0.3.0.13: gniazdo, w którym ogłoszenia nigdy się nie kończą – poll ma i tak szybko wrócić, a lista nie rosnąć."""
+    class Endless(FakeSocket):
+        count = 0
+
+        def recvfrom(self, _size):
+            Endless.count += 1
+            if Endless.count > 200000:                # bez limitu w poll test kończy się błędem, a nie wisi
+                raise BlockingIOError
+            packet = encode({"t": BEACON_TYPE, "id": str(Endless.count), "port": 27960, "h": "x", "pv": PROTOCOL_VERSION})
+            return packet, (f"10.1.{Endless.count // 9 % 250}.1", 27961)
+
+    finder = ServerFinder()
+    finder.close()
+    good = encode({"t": BEACON_TYPE, "id": "dobry", "port": 27960, "h": "tata", "pv": PROTOCOL_VERSION})
+    finder.sock = FakeSocket([good])
+    finder.poll()
+    finder.sock = Endless([])
+    started, polls = time.perf_counter(), 20
+    for _ in range(polls):
+        finder.poll()
+    took = (time.perf_counter() - started) / polls * 1000
+    check(took < 30, f"zalew ogloszen: jeden odczyt trwa {took:.1f} ms")
+    check(len(finder.servers) == 64 and "dobry" in finder.servers, f"zalew ogloszen: serwerow na liscie {len(finder.servers)}, dobry zostaje")
+    finder.servers.clear()
+    finder.sock = FakeSocket([encode({"t": BEACON_TYPE, "id": str(i), "port": 27960}) for i in range(100)])
+    finder.poll()
+    check(len(finder.servers) == 8, f"z jednego adresu na liscie najwyzej 8 serwerow (jest {len(finder.servers)})")
+
+
+def test_damaged_files():
+    """0.3.0.13: uszkodzone ustawienia, mapy i listy blokad."""
+    nested = "[" * 100000
+    path = settings.settings_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bad = []
+    for text in ('{"fov": Infinity, "name": "Ola"}', '{"fov": 1e999}', '{"fov": 1' + "0" * 400 + "}",
+                 '{"sensitivity": 1' + "0" * 400 + "}", nested, '{"name": ' + nested, "{", ""):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        try:
+            if settings.load()["fov"] != settings.DEFAULTS["fov"]:
+                bad.append(text[:20])
+        except Exception as exc:                      # noqa: BLE001
+            bad.append(f"{text[:20]}: {type(exc).__name__}")
+    os.remove(path)
+    check(not bad, "zepsute ustawienia: gra bierze domyslne" + (f" {bad}" if bad else ""))
+
+    folder = tempfile.mkdtemp(dir=TEMP)
+    path = os.path.join(folder, "zla.json")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(nested)
+    shutil.copy(mapa.find_map("lesna_polana_32_21"), folder)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            names = [os.path.basename(p) for p, _, _ in mapa.scan_maps([folder])]
+        result = names == ["lesna_polana_32_21.json"] and server.read_map(path, MODE_DM)[0] is None
+    except Exception as exc:                          # noqa: BLE001
+        result = False
+        print("       " + type(exc).__name__)
+    check(result, "zepsuta mapa jest pomijana, a dobre zostaja")
+
+    for cls, first, second in ((server.BanList, "Lobuz", "Drugi"), (server.IpBanList, "10.0.0.7", "10.0.0.8")):
+        path = os.path.join(folder, cls.__name__ + ".json")
+        bans = cls(path)
+        bans.add(first)
+        with open(path, encoding="utf-8") as f:
+            saved = f.read()
+        ok = not bans.warning and not cls(path).warning and first in cls(path)
+        for damaged in (saved[:-4], nested, "{}"):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(damaged)
+            with contextlib.redirect_stdout(io.StringIO()):
+                bans = cls(path)
+            bans.add(second)
+            with open(path + ".zepsute", encoding="utf-8") as f:
+                ok = ok and f.read() == damaged and bool(bans.warning) and second in cls(path) and first not in cls(path)
+        check(ok, f"zepsuta lista blokad ({cls.__name__}) jest odkladana, a nie nadpisywana")
+
+
 def free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -418,8 +502,7 @@ def change_map(source, prepare=None, voters=True):
 
 
 def test_map_change():
-    new = mapa.load_file(mapa.find_map("domki_64_64"))
-    entry = (server.MapPackage(new).sha, new, list(new.modes))
+    entry = next(e for e in server.vote_candidates() if e[1].path == mapa.find_map("domki_64_64"))
 
     def slow_source():
         time.sleep(0.8)
@@ -438,10 +521,107 @@ def test_map_change():
     check(longest < 0.3, f"serwer nie staje, gdy mapy wczytuja sie w tle (najdluzszy krok {longest * 1000:.0f} ms)")
     game, sha, _ = change_map(lambda: [entry], broken)
     check(sha != entry[0] and not game.round_over, "blad przygotowania mapy: runda na starej mapie")
+    path = os.path.join(TEMP, "zmieniona.json")       # 0.3.0.14: plik zmieniony między głosowaniem a wczytaniem
+    shutil.copy(mapa.find_map("lesna_polana_32_21"), path)
+    game, sha, _ = change_map(lambda: [(entry[0], server.MapFile(path, "Zmieniona", entry[0]), entry[2])])
+    check(sha not in (entry[0], mapa.map_hash(mapa.map_bytes(mapa.load_file(path)))) and not game.round_over,
+          "plik mapy zmieniony po glosowaniu: runda na starej mapie")
     game, sha, _ = change_map(broken)
     check(sha != entry[0] and not game.round_over, "blad wczytywania map: gra toczy sie dalej")
     game, sha, _ = change_map(slow_source, voters=False)
     check(sha != entry[0] and not game.round_over, "nikt nie glosuje: ta sama mapa, nowa runda")
+
+
+def test_return_after_map_change():
+    """0.3.0.12: gra padła, zanim wczytała nową mapę; uruchomiona ponownie (inny port) przejmuje misia i ma nim grać."""
+    new = mapa.load_file(mapa.find_map("domki_64_64"))
+    for mode in (MODE_DM, MODE_BOMB):
+        for sid, silence in (("test", 0), ("inny", 2)):      # ta sama gra z innego portu i gra uruchomiona od nowa
+            game = new_server()
+            game.send = lambda data, addr: True
+            game.set_mode(mode)
+            game.handle(hello(game), PLAYER)
+            game.switch_map(new, server.MapPackage(new))
+            bear = game.players[PLAYER]
+            bear.last_seen -= silence
+            back = (PLAYER[0], PLAYER[1] + 1)
+            game.handle({**hello(game), "sid": sid}, back)
+            same = game.players.get(back) is bear and PLAYER not in game.players
+            check(same and not bear.waiting_map and bear.alive,
+                  f"powrot po awarii w czasie zmiany mapy ({mode}, {'ta sama gra' if sid == 'test' else 'nowa gra'}): mis wraca do gry")
+            close(game)
+
+
+def test_broken_bot():
+    """0.3.0.12: wyjątek w myśleniu jednego bota – ten bot stoi, a reszta gra i gracz dostaje stany."""
+    game = new_server()
+    game.start(console=False)
+    states = []
+    game.send = lambda data, addr: states.append(decode(data)) or True
+    game.handle(hello(game), PLAYER)
+    broken, *others = [p for p in game.players.values() if p.is_bot]
+
+    def think(*_):
+        raise RuntimeError("test")
+    broken.brain.think = think
+    game.team_score = [2, 1]
+    states.clear()
+    started, places = game.tick, {p: (p.x, p.y) for p in [broken, *others]}
+    errors_log = io.StringIO()
+    with contextlib.redirect_stderr(errors_log):
+        end = time.time() + 2
+        while time.time() < end:
+            game.players[PLAYER].last_seen = server.clock()
+            game.step()                               # wyjątek stąd = test się wywraca
+            time.sleep(0.005)
+    count = sum(1 for m in states if m and m.get("t") == "state")
+    moved = sum((p.x, p.y) != places[p] for p in others)
+    check(count > 40 and game.tick - started > 40, f"zepsuty bot: gracz dostaje stany gry ({count} w 2 s)")
+    check(moved == len(others) and (broken.x, broken.y) == places[broken], "zepsuty bot stoi, a pozostale boty graja")
+    check(game.team_score == [2, 1] and not game.crashes, "zepsuty bot: runda trwa dalej")
+    check(errors_log.getvalue().count("Traceback") == 3, "zepsuty bot: slad w dzienniku, ale bez zalewania go")
+    close(game)
+
+
+def test_map_index():
+    """0.3.0.14: spis map do głosowania nie wczytuje plików, które gra już zna."""
+    server.map_choices()
+    loaded, real = [], mapa.load_file
+    mapa.load_file = lambda path: loaded.append(path) or real(path)
+    try:
+        found = server.vote_candidates()
+        check(len(found) > 5 and not loaded, f"mapy do glosowania ze spisu: {len(found)}, wczytanych plikow {len(loaded)}")
+    finally:
+        mapa.load_file = real
+    good = all(sha == mapa.map_hash(mapa.map_bytes(gm)) and modes == mapa.playable_modes(gm) and entry.name == gm.name
+               for sha, entry, modes in found for gm in [mapa.load_file(entry.path)])
+    check(good, "...a skroty, nazwy i tryby zgadzaja sie z plikami")
+
+
+def test_write_file():
+    """0.3.0.14: wspólny bezpieczny zapis pliku; nieudany zostawia stary plik i nie śmieci."""
+    folder = tempfile.mkdtemp(dir=TEMP)
+    path = os.path.join(folder, "nowy", "plik.json")
+    write_json(path, {"miś": 1})
+    write_json(path, {"miś": 2})
+    try:
+        write_file(path, "\ud800")                    # tego nie da się zapisać w UTF-8
+        failed = False
+    except ValueError:
+        failed = True
+    check(failed and read_json(path) == {"miś": 2} and os.listdir(os.path.dirname(path)) == ["plik.json"],
+          "zapis pliku: podmiana w calosci, po bledzie zostaje stary")
+
+
+def test_crash_log():
+    """0.3.0.14: awaria poza Pythonem (tu: wymuszona) zostawia ślad w dzienniku, także po jego skróceniu."""
+    code = ("import faulthandler, dziennik; dziennik.setup('awaria', max_bytes=200); print('x' * 300); print('po skroceniu'); "
+            "faulthandler._sigsegv()")
+    subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=30, cwd=os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(settings.settings_dir(), "awaria.log")
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    check("po skroceniu" in text and "atal" in text and "File" in text, "awaria silnika zostawia slad w dzienniku")
 
 
 def test_vote_maps():
@@ -1010,6 +1190,26 @@ def use(window):
     button = window.restart_btn
     if button.winfo_rooty() + button.winfo_height() > window.winfo_rooty() + window.winfo_height():
         errors.append("[Restart] nie miesci sie w oknie")
+    # 0.3.0.12: jeden błąd w odświeżaniu nie zatrzymuje okna, a stały błąd nie wyłącza pilnowania serwera
+    seen = []
+    real_players, real_watch = window.show_players, window.watch_server
+    def broken():
+        raise RuntimeError("test")
+    window.show_players = broken
+    window.watch_server = lambda: (seen.append(1), real_watch())
+    wait(1.7)
+    if len(seen) < 2:
+        errors.append("okno nie odswieza sie po bledzie")
+    window.lines.put("po bledzie")
+    wait(0.7)
+    if "po bledzie" not in window.log.get("1.0", "end") or "okno działa dalej" not in window.log.get("1.0", "end"):
+        errors.append("dziennik w oknie nie dziala po bledzie")
+    stopped = window.game                          # wątek serwera pada, a lista graczy dalej jest zepsuta
+    stopped.step = lambda: sys.exit()
+    wait(6, lambda: window.game is not None and window.game is not stopped)
+    if window.game is stopped or window.game is None:
+        errors.append("okno nie uruchomilo ponownie serwera po bledzie")
+    window.show_players, window.watch_server = real_players, real_watch
     first = window.game
     window.on_restart()
     wait(12, lambda: window.game is not None and window.game is not first)
@@ -1059,8 +1259,15 @@ def main():
         test_random(count)
         test_loop()
         test_finder()
+        test_finder_flood()
+        test_damaged_files()
         test_limits()
         test_map_change()
+        test_return_after_map_change()
+        test_broken_bot()
+        test_map_index()
+        test_write_file()
+        test_crash_log()
         test_vote_maps()
         test_state_size()
         test_items()

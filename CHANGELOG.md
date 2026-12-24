@@ -3,12 +3,75 @@
 Wszystkie istotne zmiany w grze Miśki LL są opisane w tym pliku.
 
 Format opiera się na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/).
-Numery wersji mają postać `0.0.0.N` i rosną o jeden przy każdym wydaniu prototypu.
+Numery wersji mają cztery liczby, np. `0.3.0.14`: ostatnia rośnie przy każdym wydaniu, a wcześniejsze przy większych
+zmianach w grze.
 
 ## [Nieopublikowane]
 
 ### Planowane
 - Poprawa sterowania i wyglądu.
+
+## [0.3.0.15] - 2026-12-24
+
+### Zmieniono
+- Okno serwera może działać z biblioteką CustomTkinter 6 (`customtkinter>=5.2,<7`). Wersja 5.2 nadal wystarcza, więc nie trzeba
+  niczego instalować od nowa.
+- Gra, protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.14] - 2026-12-24
+
+### Dodano
+- **Ślad po awarii silnika 3D albo sterownika karty graficznej.** Gdy taka awaria nagle zamknie grę, w `gra.log` zostaje
+  miejsce programu, w którym to się stało. Wcześniej dziennik po prostu się urywał. Tak samo działa `serwer.log`.
+
+### Zmieniono
+- **Głosowanie nie wczytuje już wszystkich map.** Serwer bierze nazwy i tryby ze spisu map, a z dysku czyta tylko mapę, która
+  wygrała. Gdy jej plik w tym czasie zniknie albo się zmieni, gra zostaje na obecnej mapie.
+- **Suwaki czułości myszy i pola widzenia** zapisują ustawienia raz, przy zamknięciu menu albo gry, a nie przy każdym ruchu.
+
+### Techniczne
+- `common.write_file` i `write_json`: jeden bezpieczny zapis pliku dla ustawień, blokad, statystyk, `serwer.cfg` i map.
+- `server.own_ips` zastąpione przez `siec.local_addresses`, krótkie nazwy trybów są w `common.MODE_SHORT`, usunięte
+  nieużywane `GameMap.reachable`, opis formatu mapy w `mapa.py` mówi o wersji 6.
+- Okno serwera z CustomTkinter 6 na Linuksie nie przewija się podwójnie.
+- `sprawdz_serwer.py` sprawdza spis map, zapis plików i ślad po awarii.
+- Zmieniły się gra i serwer. Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.13] - 2026-12-24
+
+### Naprawiono
+- **Nietypowo uszkodzony plik nie blokuje już startu.** Dotyczy ustawień z nieskończonością w polu widzenia oraz ustawień
+  i map z tysiącami zagnieżdżonych nawiasów. Zepsuta mapa jest pomijana, a zamiast zepsutych ustawień gra bierze domyślne.
+- **Uszkodzona lista blokad nie znika.** Serwer odkłada ją jako `zablokowane.json.zepsute` albo `zablokowane_ip.json.zepsute`
+  i pisze o tym w dzienniku. Wcześniej następna blokada nadpisywała ją bez śladu.
+- **Zalew pakietów w sieci nie zatrzymuje obrazu w grze.** Gra odbiera najwyżej 256 pakietów i przez najwyżej 5 ms naraz,
+  a lista serwerów ma do 64 pozycji (do 8 z jednego adresu).
+
+### Zmieniono
+- Do budowania i uruchamiania ze źródeł potrzebny jest Python 3.12 (wymaga go Ursina 8.3). Sam serwer w konsoli działa także
+  na 3.11.
+
+### Techniczne
+- `common.parse_json` i `read_json`: zepsuty JSON to zawsze `ValueError`. `siec.received`: wspólny odbiór pakietów z limitem.
+- `sprawdz_serwer.py` sprawdza zepsute ustawienia, mapy i listy blokad oraz zalew ogłoszeń.
+- Zmieniły się gra i serwer. Protokół (24) i format mapy (6) bez zmian.
+
+## [0.3.0.12] - 2026-12-24
+
+### Naprawiono
+- **Miś nie zostaje już poza grą**, gdy gra padnie w czasie zmiany mapy, a gracz szybko wróci. Wcześniej przejmował swojego
+  dawnego misia, który w nieskończoność „czekał na mapę” i się nie odradzał.
+- **Pojedynczy błąd nie zamyka gry.** Trafia do `gra.log`, a gra toczy się dalej. Dopiero seria 60 błędów w 10 sekund zamyka
+  grę, z takim samym komunikatem jak dotąd.
+- **Błąd jednego bota nie zatrzymuje gry pozostałym.** Zepsuty bot stoi, a reszta gra dalej.
+- **Okno serwera odświeża się także po błędzie**, więc dalej działa samoczynne uruchamianie serwera po awarii.
+  Błąd trafia do `serwer.log`.
+
+### Techniczne
+- `dziennik.ErrorSeries`: wspólne zapisywanie błędów, po których program działa dalej (z serii tylko 3 pełne ślady na 10 s).
+- `sprawdz_serwer.py` sprawdza powrót po awarii w czasie zmiany mapy, zepsutego bota i błąd w oknie serwera.
+- Zmieniły się gra i serwer. Protokół (24) i format mapy (6) bez zmian, więc nowa gra współpracuje z serwerem
+  od 0.3.0.1 i odwrotnie.
 
 ## [0.3.0.11] - 2026-12-24
 

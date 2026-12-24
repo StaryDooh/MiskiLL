@@ -15,7 +15,7 @@ rem  budowania i na koniec kasuje.
 rem  Numer wersji: wersja.txt i GAME_VERSION w common.py musza byc takie same.
 rem
 rem  Opcja /bezexe: pomin krok 2 i uzyj gotowego dist\MiskiLL.
-rem  Wymaga: Python 3.11+ z Ursina oraz Inno Setup 7 (albo 6.3+)
+rem  Wymaga: Python 3.12+ z Ursina oraz Inno Setup 7 (albo 6.3+)
 rem          (https://jrsoftware.org/isdl.php).
 rem  Autor: Krzysztof Markowski
 rem ================================================================
@@ -77,28 +77,28 @@ if /i "%~1"=="/bezexe" (
 
 rem --- 1. Python: najpierw taki, ktory ma juz Ursine ----------------
 set "PY="
-for %%C in ("python" "py -3.14" "py -3.13" "py -3.12" "py -3.11" "py -3") do (
+for %%C in ("python" "py -3.14" "py -3.13" "py -3.12" "py -3") do (
     if not defined PY (
-        %%~C -c "import sys, ursina; sys.exit(sys.version_info < (3, 11))" >nul 2>nul && set "PY=%%~C"
+        %%~C -c "import sys, ursina; sys.exit(sys.version_info < (3, 12))" >nul 2>nul && set "PY=%%~C"
     )
 )
 if not defined PY (
-    for %%C in ("python" "py -3.14" "py -3.13" "py -3.12" "py -3.11" "py -3") do (
+    for %%C in ("python" "py -3.14" "py -3.13" "py -3.12" "py -3") do (
         if not defined PY (
-            %%~C -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>nul && set "PY=%%~C"
+            %%~C -c "import sys; sys.exit(sys.version_info < (3, 12))" >nul 2>nul && set "PY=%%~C"
         )
     )
 )
 if not defined PY (
-    echo [BLAD] Nie znaleziono Pythona 3.11 lub nowszego. Zainstaluj go z https://www.python.org/downloads/
+    echo [BLAD] Nie znaleziono Pythona 3.12 lub nowszego. Zainstaluj go z https://www.python.org/downloads/
     echo        i zaznacz opcje "Add python.exe to PATH".
     goto :fail
 )
 echo [1/4] Uzywam Pythona:
 %PY% -c "import sys; print('      ' + sys.executable, sys.version.split()[0])"
-%PY% -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3,11) else 1)"
+%PY% -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3,12) else 1)"
 if errorlevel 1 (
-    echo [BLAD] Potrzebny Python 3.11 lub nowszy.
+    echo [BLAD] Potrzebny Python 3.12 lub nowszy.
     goto :fail
 )
 

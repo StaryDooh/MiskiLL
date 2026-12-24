@@ -12,7 +12,7 @@ import os
 import random
 import time
 
-from common import MODE_CTF
+from common import MODE_CTF, read_json, write_file
 
 FILE_NAME = "statystyki.json"
 KEEP_MATCHES = 20            # tyle ostatnich meczów pamiętamy dla każdego nicku
@@ -49,8 +49,7 @@ class PlayerStats:
 
     def _load(self):
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
+            data = read_json(self.path)
             groups = [data[name] for name in ("gracze", "boty")]
             for target, group in zip((self.players, self.bots), groups):
                 for key, entry in group.items():
@@ -59,7 +58,7 @@ class PlayerStats:
                         target[key] = {"nick": str(entry["nick"]), "mecze": matches}
             since = data.get("od_wyrownania", 0)
             self.since = since if type(since) is int and since >= 0 else 0
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             self.players, self.bots, self.since = {}, {}, 0
             print(f"Nie da się przeczytać {self.path} ({exc}) – wyniki graczy liczę od nowa.", flush=True)
             try:
@@ -74,12 +73,8 @@ class PlayerStats:
         def lines(group):                                    # każdy nick w osobnej linii: krótko, a da się przeczytać
             return "{\n" + ",\n".join(json.dumps(key, ensure_ascii=False) + ": " + json.dumps(entry, ensure_ascii=False)
                                       for key, entry in group.items()) + "\n}"
-        tmp = self.path + ".tmp"
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(f'{{"od_wyrownania": {self.since},\n"gracze": {lines(self.players)},\n"boty": {lines(self.bots)}}}\n')
-            os.replace(tmp, self.path)
+            write_file(self.path, f'{{"od_wyrownania": {self.since},\n"gracze": {lines(self.players)},\n"boty": {lines(self.bots)}}}\n')
         except OSError as exc:
             print("Nie udało się zapisać wyników graczy:", exc)
 

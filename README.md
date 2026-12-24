@@ -58,14 +58,14 @@ Odinstalowanie: „Odinstaluj Miśki LL” w menu Start albo w Ustawieniach Wind
 
 ## Uruchamianie ze źródeł
 
-Potrzebny Python 3.11 lub nowszy (3.10 na Windows nierówno odmierza ticki serwera).
+Potrzebny Python 3.12 lub nowszy (tego wymaga Ursina 8.3). Sam serwer w konsoli (`server.py --konsola`) działa także na 3.11.
 
 ```
 pip install -r requirements.txt
 ```
 
 Wersje bibliotek mają górną granicę: Ursina 8.3 (szybsza pętla klatki `efekty.install_fast_update`
-zna tylko tę wersję), Panda3D 1.10, CustomTkinter 5. Nowszą wersję dopuszczać świadomie, po sprawdzeniu gry.
+zna tylko tę wersję), Panda3D 1.10, CustomTkinter 5.2 albo 6. Nowszą wersję dopuszczać świadomie, po sprawdzeniu gry.
 Narzędzia autora (PyInstaller, Pillow dla `tekstury.py`) są w `requirements-narzedzia.txt`;
 `python sprawdz_biblioteki.py` pokazuje, czy zainstalowane biblioteki pasują.
 
@@ -134,6 +134,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    **Konsola (`--konsola`):** komendy `lista`, `zablokuj <nr albo nick>` (nick z samych cyfr: `zablokuj "5"`; sam numer bez takiego gracza – komunikat), `odblokuj <nick>`, `zablokowane`, `pomoc`.
    Przycisk **Zablokowane nicki** pokazuje listę,
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.cfg`.
+   Uszkodzony plik z blokadami (także `zablokowane_ip.json`) serwer odkłada z dopiskiem `.zepsute` i pisze o tym w dzienniku.
    **Blokowanie adresów IP:** dla graczy, którzy notorycznie łamią zasady. Kliknięcie gracza
    na liście pyta: „Zablokuj nick”, „Zablokuj IP” albo „Nick i IP” (lista graczy pokazuje adres IP każdego
    człowieka). Zablokowany komputer nie wejdzie pod żadną nazwą i widzi „Ten komputer ma zakaz gry na tym

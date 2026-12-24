@@ -6,10 +6,12 @@ Gra w wersji .exe nie ma już okna konsoli (dzieciom wyglądało jak błąd) –
 Plik nie rośnie bez końca: gdy przekroczy MAX_BYTES, staje się <nazwa>.1.log (poprzedni .1.log jest kasowany),
 a dziennik zaczyna się od nowa – na dysku leży więc najwyżej ok. 2 × MAX_BYTES na program.
 """
+import faulthandler
 import os
 import sys
 import threading
 import time
+import traceback
 
 MAX_BYTES = 1024 * 1024        # 1 MB na plik (+ jeden starszy plik .1.log)
 
@@ -30,10 +32,15 @@ class _LogFile:
             self.size = self.file.tell()
         except OSError:
             self.file = None
+            return
+        # 0.3.0.14: awaria silnika 3D albo sterownika karty zabija program bez wyjątku Pythona – ten moduł zdąży zapisać,
+        # w którym miejscu programu to się stało („Fatal Python error”, na Windows „Windows fatal exception”)
+        faulthandler.enable(self.file)
 
     def _rotate(self):
         """Za duży plik: zostaje jako .1.log (starszy .1.log znika), piszemy do nowego."""
         old = os.path.splitext(self.path)[0] + ".1.log"
+        faulthandler.disable()         # pisze wprost do pliku, który zaraz zamkniemy; _open włączy go od nowa
         try:
             self.file.close()
         except OSError:
@@ -100,6 +107,30 @@ class _Stream:
     @property
     def encoding(self):
         return "utf-8"
+
+
+class ErrorSeries:
+    """Błędy, po których program działa dalej (0.3.0.12): pełny ślad trafia do dziennika, ale z serii błędów (np. ten
+    sam w każdej klatce) tylko pierwsze LOGGED w ciągu window sekund – inaczej zapełniłyby cały plik."""
+    LOGGED = 3
+
+    def __init__(self, window=10.0):
+        self.window = window
+        self.times = []
+
+    def __len__(self):
+        return len(self.times)
+
+    def add(self):
+        """Wołać w bloku except. Zwraca, ile błędów było w ostatnich window sekundach (razem z tym)."""
+        now = time.monotonic()
+        self.times = [t for t in self.times if now - t < self.window] + [now]
+        if len(self.times) <= self.LOGGED:
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
+        return len(self.times)
+
+    def clear(self):
+        self.times = []
 
 
 def log_path(name):

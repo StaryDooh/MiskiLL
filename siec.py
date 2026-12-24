@@ -14,12 +14,14 @@ import struct
 import sys
 import time
 
-from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, PROTOCOL_VERSION, clean_text, clock, decode
+from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode
 
 BEACON_TYPE = "miski-ll"
+READ_PACKETS = 256          # 0.3.0.13: najwięcej pakietów odebranych przez grę za jednym razem...
+READ_TIME = 0.005           # ...i najwięcej sekund na to (klatka przy 60 na sekundę trwa 17 ms)
+MAX_SERVERS = 64            # najdłuższa lista serwerów...
+MAX_SERVERS_IP = 8          # ...i najwięcej z jednego adresu, żeby jeden komputer jej nie zapchał
 SERVER_GONE = 4.0           # serwer bez beacona dłużej niż tyle sekund znika z listy
-MODE_LABELS = {"ctf": "flagi", "tdm": "walka drużynowa", "dm": "każdy na każdego",
-               "bomb": "podkładanie bomby"}
 
 
 # --- strona serwera: dokąd rozgłaszać ------------------------------------
@@ -186,13 +188,27 @@ def parse_beacon(msg, addr, now):
 def server_label(info):
     """Krótki opis serwera do menu, np. „POKOJ-TATA – Leśna Polana – flagi – 5 misiów”."""
     who = info["host"] or info["ip"]
-    mode = MODE_LABELS.get(info["mode"], info["mode"])
+    mode = MODE_SHORT.get(info["mode"], info["mode"])
     n = info["players"]
     bears = "miś" if n == 1 else ("misie" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "misiów")
     text = f"{who} – {info['map']} – {mode} – {n} {bears}"
     if not info["ok"]:
         text += f"  (wersja {info['version']} – inna niż Twoja gra)"
     return text
+
+
+def received(sock, size):
+    """Pakiety czekające w gnieździe (bez blokowania): kolejne (dane, adres), aż się skończą – ale najwyżej READ_PACKETS
+    sztuk i READ_TIME s, razem z ich obsługą. Reszta czeka w gnieździe na następny raz."""
+    started = time.perf_counter()
+    for _ in range(READ_PACKETS):
+        try:
+            packet = sock.recvfrom(size)
+        except OSError:                        # nic nie czeka albo błąd gniazda (Windows: „port nieosiągalny”)
+            return
+        yield packet
+        if time.perf_counter() - started > READ_TIME:
+            return
 
 
 class ServerFinder:
@@ -212,22 +228,22 @@ class ServerFinder:
 
     def poll(self, now=None):
         now = clock() if now is None else now
-        while self.sock is not None:
-            try:
-                data, addr = self.sock.recvfrom(2048)
-            except (BlockingIOError, ConnectionResetError):
-                break
-            except OSError:
-                break
+        for data, addr in received(self.sock, 2048) if self.sock is not None else ():
             info = parse_beacon(decode(data), addr, now)
             if info is None:
                 continue
             old = self.servers.get(info["key"])
             if old is not None and now - old["seen"] < SERVER_GONE:
                 info["ip"] = old["ip"]         # ten sam serwer przez inną kartę – zostajemy przy pierwszym adresie
+            elif old is None and self._full(info["ip"]):
+                continue                       # 0.3.0.13: serwery, które już są na liście, zostają
             self.servers[info["key"]] = info
         for key in [k for k, v in self.servers.items() if now - v["seen"] > SERVER_GONE]:
             del self.servers[key]
+
+    def _full(self, ip):
+        """Czy na liście nie ma już miejsca na nowy serwer z tego adresu."""
+        return len(self.servers) >= MAX_SERVERS or sum(s["ip"] == ip for s in self.servers.values()) >= MAX_SERVERS_IP
 
     def list(self):
         """Najpierw serwery zgodne z wersją gry, potem po nazwie komputera i porcie (lista w menu nie skacze)."""

@@ -3,5 +3,5 @@
 ursina>=8.3,<8.4
 # panda3d: efekty.merge_parts korzysta z funkcji Pandy 1.10 (Ursina 8.3 wymaga >=1.10.15).
 panda3d>=1.10.15,<1.11
-# customtkinter: okno serwera. 6.0 uruchamia się poprawnie, ale okienek (blokowanie nicków / IP) nie sprawdzono.
-customtkinter>=5.2,<6
+# customtkinter: okno serwera. Działa z wersją 5.2 i 6.0 (6.0 sprawdzona także na Windows, 0.3.0.15).
+customtkinter>=5.2,<7

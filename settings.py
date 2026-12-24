@@ -5,9 +5,10 @@ Plik: Windows  – %APPDATA%\\MiskiLL\\ustawienia.json
 Folder użytkownika, a nie folder gry, bo tam zapis działa zawsze (także gdy gra
 leży w "Program Files" albo na pendrivie) i każdy użytkownik ma swoje ustawienia.
 """
-import json
 import os
 import sys
+
+from common import read_json, write_json
 
 DEFAULTS = {
     "name": "",              # nazwa misia w grze ("" = serwer wylosuje)
@@ -82,14 +83,14 @@ def normalize(data):
     out["name"] = clean_name(out["name"])
     try:
         out["sensitivity"] = round(min(SENS_MAX, max(SENS_MIN, float(out["sensitivity"]))), 2)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         out["sensitivity"] = DEFAULTS["sensitivity"]
     out["sens_scale"] = 2
     out["invert_y"] = bool(out["invert_y"])
     out["fullscreen"] = bool(out["fullscreen"])
     try:
         out["fov"] = int(min(FOV_MAX, max(FOV_MIN, round(float(out["fov"])))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):      # OverflowError: nieskończoność (0.3.0.13)
         out["fov"] = DEFAULTS["fov"]
     if parse_resolution(out["resolution"]) is None:
         out["resolution"] = ""
@@ -103,23 +104,16 @@ def exists():
 
 def load():
     try:
-        with open(settings_path(), encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json(settings_path())
     except (OSError, ValueError):
         return dict(DEFAULTS)
     return normalize(data)
 
 
 def save(data):
-    """Zapisuje ustawienia (najpierw do pliku tymczasowego, żeby nie zepsuć starego)."""
-    data = normalize(data)
-    path = settings_path()
+    """Zapisuje ustawienia. Zwraca, czy się udało."""
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
+        write_json(settings_path(), normalize(data), indent=2)
         return True
     except OSError as exc:
         print("Nie udało się zapisać ustawień:", exc)

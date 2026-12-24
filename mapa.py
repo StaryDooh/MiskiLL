@@ -5,12 +5,12 @@ albo we własnym folderze gracza Dokumenty/MiskiLL/mapy. Mapy pobrane z cudzych 
 odkłada do Dokumenty/MiskiLL/mapy/pobrane – można potem postawić z nimi własny serwer (od 0.0.3.6).
 Tworzy się je w edytorze edytor_map.html (otwierany w przeglądarce, bez internetu).
 
-Format pliku (wersja 5, od 0.2.2.0):
+Format pliku (wersja 6, od 0.3.0.0):
 {
-  "format": "miski-ll-mapa", "version": 5,
+  "format": "miski-ll-mapa", "version": 6,
   "name": "Leśna Polana", "author": "Krzysztof Markowski",
   "width": 32, "height": 21,
-  "modes": ["dm", "tdm", "ctf"],   # do jakich trybów gry autor przeznaczył mapę (każdy osobno)
+  "modes": ["dm", "tdm", "ctf", "bomb"],   # do jakich trybów gry autor przeznaczył mapę (każdy osobno)
   "stories": [                     # piętra: najpierw parter, potem (opcjonalnie) piętro 1
     {"tiles":   ["#####...", ...],   # znak na kratkę, opis znaków w common.py
      "heights": ["00000...", ...],   # poziom podłogi 0–6 na kratkę
@@ -20,7 +20,8 @@ Format pliku (wersja 5, od 0.2.2.0):
     {...}                            # piętro 2 (opcjonalnie, od 0.0.3.1) – jak piętro 1, 3 m wyżej
   ]
 }
-Wersja 4 (do 0.2.1.7) wygląda tak samo, tylko nie ma w niej apteczek (znak '+').
+Wersja 5 (do 0.2.3.0) wygląda tak samo, tylko nie ma w niej uli do podkładania bomby (znaki '1' i '2').
+Wersja 4 (do 0.2.1.7) wygląda tak samo, tylko nie ma w niej beczułek (znak '+').
 Wersje 2 i 3 (do 0.1.3.1) wyglądają tak samo, ale nadają się zawsze do dm, a z ctf – także do tdm.
 Wersja 1 (do 0.0.2.7) miała "tiles"/"heights"/"floors" na wierzchu – to sam parter; gra dalej ją wczytuje.
 Mapę w wersji nowszej niż gra odrzucamy z komunikatem „ta mapa jest z nowszej wersji gry”.
@@ -35,7 +36,7 @@ import threading
 import unicodedata
 
 import settings
-from common import HIVES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, TEAMPLAY_MODES, GameMap, map_bytes, map_hash, mirror_rows
+from common import HIVES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, TEAMPLAY_MODES, GameMap, map_bytes, map_hash, mirror_rows, parse_json, read_json, write_file, write_json
 
 BUILTIN_NAME = "Leśna Polana"
 
@@ -183,14 +184,12 @@ def slug(text):
 
 
 def load_file(path):
-    with open(path, encoding="utf-8") as f:
-        return GameMap.from_dict(json.load(f))
+    """GameMap z pliku. Brak pliku = OSError, zepsuty plik albo zła mapa = ValueError."""
+    return GameMap.from_dict(read_json(path))
 
 
 def save_file(game_map, path):
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(game_map.to_dict(), f, ensure_ascii=False, indent=1)
+    write_json(path, game_map.to_dict(), indent=1)
 
 
 # --- Skróty map z folderów (od 0.0.4.11) ----------------------------------
@@ -217,8 +216,7 @@ def _load_index():
         return _index
     _index = {}
     try:
-        with open(_index_path(), encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json(_index_path())
         entries = data.get("mapy") if data.get("wersja") == INDEX_VERSION else None
         for path, e in (entries or {}).items():
             if isinstance(e, dict) and isinstance(e.get("t"), int) and isinstance(e.get("s"), int):
@@ -238,13 +236,8 @@ def _save_index():
     _index_dirty = False
     for path in [p for p in _index if not os.path.isfile(p)]:
         del _index[path]
-    target = _index_path()
     try:
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        tmp = f"{target}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"wersja": INDEX_VERSION, "mapy": _index}, f, ensure_ascii=False)
-        os.replace(tmp, target)
+        write_json(_index_path(), {"wersja": INDEX_VERSION, "mapy": _index})
     except OSError:
         pass                                       # bez spisu gra działa tak samo, tylko wolniej
 
@@ -307,16 +300,21 @@ def _map_files(folders):
                 yield os.path.join(folder, fn)
 
 
-def scan_maps(folders=None):
-    """[(ścieżka, nazwa, skrót)] dobrych map z folderów (domyślnie: gra, „Moje mapy”, pobrane)."""
+def map_entries(folders=None):
+    """[(ścieżka, nazwa, skrót, tryby)] dobrych map z folderów (domyślnie: gra, „Moje mapy”, pobrane) – ze spisu."""
     with _index_lock:
         found = []
         for path in _map_files(maps_dirs() + [downloads_dir()] if folders is None else folders):
             info = _info(path)
             if info is not None:
-                found.append((path, info[0], info[1]))
+                found.append((path, *info, _load_index()[os.path.abspath(path)]["m"]))
         _save_index()
         return found
+
+
+def scan_maps(folders=None):
+    """[(ścieżka, nazwa, skrót)] dobrych map z folderów (domyślnie jak w map_entries)."""
+    return [entry[:3] for entry in map_entries(folders)]
 
 
 def list_maps():
@@ -476,7 +474,7 @@ def cached_map(sha):
             data = f.read()
         if map_hash(data) == sha:
             os.utime(_cache_path(sha))       # świeżo używana – nie wypadnie przy sprzątaniu
-            return GameMap.from_dict(json.loads(data.decode("utf-8")))
+            return GameMap.from_dict(parse_json(data.decode("utf-8")))
     except (OSError, ValueError):
         pass
     if sha == builtin_sha():
@@ -499,11 +497,7 @@ def save_cached(sha, data):
     """Zapisuje pobraną mapę (bajty JSON sprawdzone skrótem) i sprząta najstarsze."""
     folder = cache_dir()
     try:
-        os.makedirs(folder, exist_ok=True)
-        tmp = _cache_path(sha) + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, _cache_path(sha))
+        write_file(_cache_path(sha), data)
         files = sorted((os.path.getmtime(os.path.join(folder, fn)), fn)
                        for fn in os.listdir(folder) if fn.endswith(".json"))
         for _mtime, fn in files[:-CACHE_KEEP]:
@@ -530,9 +524,7 @@ def share_download(game_map, sha=None):
             _save_index()
             return path                          # ta wersja już tam jest
         try:                                     # zepsuty albo starszy plik – nadpiszemy go
-            tmp = path + ".tmp"
-            save_file(game_map, tmp)
-            os.replace(tmp, path)
+            save_file(game_map, path)
         except OSError as exc:
             print(f"Nie udało się zapisać pobranej mapy w {downloads_dir()}: {exc}", flush=True)
             return None

@@ -37,6 +37,7 @@ import customtkinter as ctk
 
 from ai import LEVEL_MAX, LEVEL_MIN
 from common import GAME_VERSION, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, ROUND_MODES, TEAM_NAMES, TEST_BUILD
+import dziennik
 import mapa
 import server
 from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX
@@ -66,10 +67,12 @@ class ServerWindow(ctk.CTk):
         self.stop = None
         self.auto_restarts = []                 # 0.1.0.0: chwile samoczynnych restartów po awarii wątku serwera
         self.thread = None
+        self.errors = dziennik.ErrorSeries()    # 0.3.0.12: błędy przy odświeżaniu okna
         self.countdown = 0
         self.pending = None                    # (cfg, mapa, zapis) czekające na restart (patrz on_restart)
         self.banned = server.BanList()         # zablokowane nicki (wspólne dla kolejnych restartów)
         self.banned_ips = server.IpBanList()   # zablokowane adresy IP (też wspólne dla restartów)
+        self.start_warnings += [bans.warning for bans in (self.banned, self.banned_ips) if bans.warning]
         self.stats = server.open_stats(args.config)   # wyniki graczy (też wspólne)
         self.row_players = {}                  # numer wiersza listy graczy -> (nick, adres IP) człowieka
         self.hover_line = None
@@ -118,7 +121,7 @@ class ServerWindow(ctk.CTk):
         canvas = form._parent_canvas
         if sys.platform == "win32":                # CustomTkinter przewija 20 pikseli na ząbek kółka – za wolno
             canvas.configure(yscrollincrement=3)
-        elif sys.platform.startswith("linux"):     # a na Linuksie kółka nie obsługuje wcale
+        elif sys.platform.startswith("linux") and int(ctk.__version__.split(".")[0]) < 6:   # a na Linuksie do wersji 5 nie obsługuje kółka wcale
             canvas.configure(yscrollincrement=30)
             for button, step in (("<Button-4>", -2), ("<Button-5>", 2)):
                 self.bind_all(button, lambda event, step=step: self.scroll_form(event, step), add=True)
@@ -582,11 +585,28 @@ class ServerWindow(ctk.CTk):
         self.log.configure(state="disabled")
 
     def refresh(self):
+        """Co pół sekundy. 0.3.0.12: następne odświeżenie jest zamawiane zawsze, a błąd w jednej części okna nie
+        zatrzymuje pozostałych – zwłaszcza pilnowania, czy serwer działa (watch_server)."""
+        try:
+            for part in (self.show_log, self.show_players, self.update_ban_button, self.watch_server, self.show_status):
+                try:
+                    part()
+                except Exception:                   # noqa: BLE001
+                    if self.errors.add() <= self.errors.LOGGED:
+                        self.lines.put("Błąd w oknie serwera (szczegóły w pliku serwer.log) – okno działa dalej.")
+        finally:
+            self.after(500, self.refresh)
+
+    def show_log(self):
+        """Nowe wpisy dziennika z wątku serwera."""
         while True:
             try:
                 self.write_log(self.lines.get_nowait())
             except queue.Empty:
                 break
+
+    def show_players(self):
+        """Lista graczy i wynik drużyn."""
         rows = []
         row_players = {}
         if self.game is not None:
@@ -620,10 +640,6 @@ class ServerWindow(ctk.CTk):
             self.players.configure(state="disabled")
             self.row_players = row_players
             self.set_hover(self.hover_line, force=True)
-        self.update_ban_button()
-        self.watch_server()
-        self.show_status()
-        self.after(500, self.refresh)
 
     def watch_server(self):
         """0.1.0.0 (problem 27): wątek serwera zakończył się sam (nie przez [Restart] ani zamknięcie okna)?

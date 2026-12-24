@@ -1,6 +1,6 @@
 # Miśki LL – problemy do rozwiązania i plany
 
-Stan na **24.12.2026, wersja 0.3.0.11**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
+Stan na **24.12.2026, wersja 0.3.0.15**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
 są opisane w `CHANGELOG.md`.
 
 **Jak czytać:** każda sprawa ma numer i jest rozbita na kroki, które można robić po kolei. W obrębie części najważniejsze są
@@ -15,106 +15,25 @@ na górze. Numer w nawiasie, np. (dawny 14), to numer z poprzedniej wersji tej l
 
 | Nr | Sprawa | Priorytet |
 |----|--------|-----------|
-| S5 | Miś zostaje poza grą po awarii w czasie zmiany mapy | 🟠 |
-| S6 | Jeden błąd zamyka grę u gracza | 🟠 |
-| S7 | Błąd jednego bota zatrzymuje grę wszystkim | 🟠 |
-| S8 | Okno serwera przestaje się odświeżać po jednym błędzie | 🟠 |
-| S9 | Nietypowo uszkodzony plik nie pozwala uruchomić gry albo okna serwera | 🟢 |
-| S10 | Uszkodzona lista blokad znika | 🟢 |
-| S11 | Zalew ogłoszeń w sieci zatrzymuje obraz w grze | 🟢 |
-| W4 | Głosowanie wczytuje wszystkie mapy drugi raz | 🟢 |
-| W5 | Suwaki zapisują ustawienia przy każdym ruchu | 🟢 |
-| D3 | Do budowania potrzebny jest Python 3.12, a nie 3.11 | 🟢 |
-| D4 | CustomTkinter 6 | 🟢 |
-| D5 | Powtórzony kod | 🟢 |
-| D6 | Opisy i ślad po awarii silnika 3D | 🟢 |
 | V1–V6 | Plan: serwer na VPS w internecie | 🌐 |
 
 ---
 
 # Część 1. Stabilność
 
-Sprawy z kontroli kodu 0.3.0.11, sprawdzone w działaniu na Linuksie. W S6, S7 i S8 błąd był wywołany sztucznie: nie jest
-znana usterka, która dziś by go powodowała.
-
-### S5. Miś zostaje poza grą po awarii w czasie zmiany mapy 🟠
-Gra pada, gdy serwer przeszedł już na nową mapę, a gracz jeszcze jej nie wczytał. Po szybkim powrocie dostaje dawnego misia,
-który dalej „czeka na mapę” i nigdy się nie odradza.
-1. `server.take_over` ma kasować `waiting_map` i wprowadzać misia do gry tak jak zwykłe powitanie.
-2. Dopisać ten przypadek do `sprawdz_serwer.py`.
-
-### S6. Jeden błąd zamyka grę u gracza 🟠
-Złe pakiety są pomijane, ale błąd w pozostałej części klatki (`Game.update`) kończy cały program.
-1. Błąd w klatce zapisać w gra.log i grać dalej.
-2. Dopiero seria błędów zamyka grę, z komunikatem jak dziś.
-
-### S7. Błąd jednego bota zatrzymuje grę wszystkim 🟠
-Wyjątek w myśleniu bota przerywa cały tick. Przy stale zepsutym bocie gracz przez 6 s nie dostał żadnego stanu, a runda
-zaczęła się od nowa 5 razy.
-1. W `GameServer.update` zabezpieczyć każdego misia osobno: zepsuty bot stoi, reszta gra.
-
-### S8. Okno serwera przestaje się odświeżać po jednym błędzie 🟠
-`refresh` zamawia następne odświeżenie dopiero na końcu. Po błędzie nie działa już lista graczy, dziennik ani samoczynny
-restart serwera po awarii. Sam serwer gra dalej.
-1. Zamawiać następne odświeżenie zawsze, także po błędzie, a błąd zapisać w serwer.log.
-
-### S9. Nietypowo uszkodzony plik nie pozwala uruchomić gry albo okna serwera 🟢
-Zwykłe uszkodzenia (ucięty plik, złe wartości) są obsłużone. Zostały dwa rzadkie przypadki.
-1. `settings.normalize`: nieskończoność w polu widzenia (`OverflowError`).
-2. Tysiące zagnieżdżonych nawiasów w pliku ustawień albo mapy (`RecursionError`): `settings.load`, `mapa._info` i inne miejsca,
-   które wczytują mapy.
-
-### S10. Uszkodzona lista blokad znika 🟢
-Ucięty `zablokowane.json` jest czytany jako pusty, a następna blokada go nadpisuje. `zablokowane_ip.json` jest czytany podobnie (z kodu, bez próby).
-1. Odkładać uszkodzony plik jako `.zepsute`, tak jak `statystyki.json`.
-
-### S11. Zalew ogłoszeń w sieci zatrzymuje obraz w grze 🟢
-Gra czyta ogłoszenia serwerów i pakiety od serwera bez limitu. Przy sztucznym zalewie ogłoszeń jedna klatka trwała 5,6 s.
-1. Limit pakietów na klatkę w `ServerFinder.poll` i `poll_network`, jak na serwerze.
-2. Limit długości listy serwerów.
-
-Nowe sprawy dostaną numery od S12.
+Na razie nic do zrobienia. Nowe sprawy dostaną numery od S12.
 
 ---
 
 # Część 2. Wydajność
 
-### W4. Głosowanie wczytuje wszystkie mapy drugi raz 🟢
-Lista map korzysta ze spisu na dysku, a `server.vote_candidates` ma własną pamięć i przy każdym uruchomieniu serwera czyta oraz sprawdza wszystkie
-mapy jeszcze raz (ok. 0,2 s dla 11 map, w tle, bez zacięć gry).
-1. Skróty i tryby brać ze spisu w `mapa.py`, a wczytywać tylko wylosowane mapy.
-
-### W5. Suwaki zapisują ustawienia przy każdym ruchu 🟢
-60 zmian pola widzenia to 60 zapisów pliku. Tak samo działa czułość myszy.
-1. Zapisywać dopiero przy zamknięciu menu (ono i tak zapisuje ustawienia).
-
-Nowe sprawy dostaną numery od W6.
+Na razie nic do zrobienia. Nowe sprawy dostaną numery od W6.
 
 ---
 
 # Część 3. Drobiazgi
 
-### D3. Do budowania potrzebny jest Python 3.12, a nie 3.11 🟢
-Ursina 8.3 nie instaluje się na Pythonie 3.11, a `Buduj_Instalator.bat` i README go dopuszczają.
-1. Zmienić wymaganie na 3.12 w obu plikach. Sam serwer w konsoli działa także na 3.11.
-
-### D4. CustomTkinter 6 🟢
-Wersja 6.0.0 przeszła test okna serwera na Linuksie, razem z oknami blokad.
-1. Obejrzeć okno serwera na Windows, a potem dopuścić wersję 6 w `requirements.txt`.
-
-### D5. Powtórzony kod 🟢
-1. Bezpieczny zapis pliku (przez plik tymczasowy) jest napisany osobno w `server.py`, `mapa.py`, `settings.py`, `serwer_cfg.py`
-   i `statystyki.py`. Zrobić jedną funkcję.
-2. `server.own_ips` zastąpić przez `siec.local_addresses`.
-3. Nazwy trybów są w `siec.MODE_LABELS` i `common.MODE_NAMES`. Zostawić jedno miejsce.
-4. Usunąć nieużywane `GameMap.reachable`.
-
-### D6. Opisy i ślad po awarii silnika 3D 🟢
-1. Opis w `mapa.py`: format mapy to 6, a nie 5.
-2. Wstęp `CHANGELOG.md`: numeracja to już nie `0.0.0.N`.
-3. Włączyć `faulthandler`, żeby awaria silnika 3D albo sterownika karty zostawiała ślad w gra.log.
-
-Nowe sprawy dostaną numery od D7.
+Na razie nic do zrobienia. Nowe sprawy dostaną numery od D7.
 
 ---
 
@@ -226,7 +145,4 @@ Na razie nic do zrobienia. Nowe plany dostaną numery od P5.
 
 # Proponowana kolejność
 
-1. S5–S8: mogą popsuć zwykłą grę.
-2. S9–S11 i D3: małe poprawki.
-3. W4, W5, D4–D6: porządki.
-4. Serwer na VPS: etapy V1 do V6 po kolei.
+1. Serwer na VPS: etapy V1 do V6 po kolei.

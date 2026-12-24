@@ -9,7 +9,9 @@ ruch i kolizje identycznie.
 """
 import base64
 import hashlib
+import os
 import random
+import shutil
 import socket
 import sys
 import json
@@ -37,7 +39,7 @@ CLIENT_TIMEOUT = 5.0       # po tylu sekundach ciszy gracz jest usuwany
 GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać przejęty przez swoją uruchomioną ponownie grę
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
 PROTOCOL_VERSION = 24         # 0.3.0.1: bez trybu wyniszczenia; 23 = 0.3.0.0: tryby rundowe ("r", "b" w stanie, "u" w "input"), ule na mapach (format 6); 22 = 0.2.2.0–0.2.3.0, 0.2.2.0: beczułki (kratka '+', format mapy 5); 21 = 0.1.3.2–0.2.1.7, 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.3.0.11"
+GAME_VERSION = "0.3.0.15"
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -173,6 +175,7 @@ VOTE_TIME = 10.0           # najdłuższy czas głosowania na tryb gry i (osobno
 VOTE_MAPS = 5              # tyle losowych innych map w głosowaniu (pod opcją 1 „Nie zmieniaj”; 0.1.2.2)
 MODE_NAMES = {MODE_CTF: "Przechwytywanie flagi", MODE_TDM: "Walka drużynowa", MODE_DM: "Każdy na każdego",
               MODE_BOMB: "Podkładanie bomby"}
+MODE_SHORT = {**{mode: name.lower() for mode, name in MODE_NAMES.items()}, MODE_CTF: "flagi"}   # do krótkich napisów (lista serwerów)
 
 # --- Mapa ---------------------------------------------------------------
 # Mapa to siatka kratek na jednym albo dwóch piętrach (parter i piętro 1).
@@ -682,24 +685,6 @@ class GameMap:
         path[-1] = (tx, ty)
         return path
 
-    def reachable(self, start):
-        """Wszystkie miejsca (kratka_x, kratka_y, wysokość podłogi), do których da się dojść ze start=(x, y, z)."""
-        sx, sy, sz = int(start[0]), int(start[1]), start[2]
-        s0 = self.surface_in_cell(sx, sy, sz)
-        first = (sx, sy, s0 if s0 is not None else sz)
-        seen = {first}
-        queue = deque([first])
-        while queue:
-            cx, cy, here = queue.popleft()
-            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if self._cell_blocked(nx, ny, here):
-                    continue
-                land = self.surface_in_cell(nx, ny, here)
-                if land is not None and (nx, ny, land) not in seen:
-                    seen.add((nx, ny, land))
-                    queue.append((nx, ny, land))
-        return seen
-
     def _blocked(self, x, y, r, z):
         for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
             if self._cell_blocked(int(math.floor(cx)), int(math.floor(cy)), z):
@@ -1099,6 +1084,45 @@ def encode_packed(msg):
     return zlib.compress(data, 6) if len(data) >= PACK_FROM else data
 
 
+def parse_json(text):
+    """json.loads, które zły tekst zgłasza zawsze jako ValueError – także tysiące zagnieżdżonych nawiasów (0.3.0.13;
+    Python rzuca wtedy RecursionError, na który wczytywanie plików nie było przygotowane)."""
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError("za dużo zagnieżdżonych nawiasów") from None
+
+
+def read_json(path):
+    """Dane z pliku .json. Brak pliku = OSError, zepsuty plik = ValueError."""
+    with open(path, encoding="utf-8") as f:
+        return parse_json(f.read())
+
+
+def write_file(path, data):
+    """Bezpieczny zapis całego pliku (tekst albo bajty): najpierw plik tymczasowy obok, potem podmiana – przerwany zapis nie
+    psuje starego pliku. Zakłada brakujące foldery, dowiązanie zostaje dowiązaniem. Błąd zapisu = OSError."""
+    path = os.path.realpath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "wb") if isinstance(data, bytes) else open(tmp, "w", encoding="utf-8") as f:
+            f.write(data)
+        if os.path.exists(path):
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def write_json(path, data, indent=None):
+    write_file(path, json.dumps(data, ensure_ascii=False, indent=indent))
+
+
 def decode(data, unpack_limit=UNPACK_LIMIT):
     """Wiadomość z pakietu (słownik) albo None, gdy pakiet jest zepsuty – nigdy nie rzuca wyjątku. 0.2.1.0: także dla JSON-a
     z tysiącami zagnieżdżonych nawiasów (RecursionError). unpack_limit – najwięcej bajtów po rozpakowaniu."""
@@ -1108,9 +1132,9 @@ def decode(data, unpack_limit=UNPACK_LIMIT):
             data = d.decompress(data, unpack_limit)
             if d.unconsumed_tail:
                 return None
-        msg = json.loads(data.decode("utf-8"))
+        msg = parse_json(data.decode("utf-8"))
         return msg if isinstance(msg, dict) else None
-    except (ValueError, UnicodeDecodeError, RecursionError, zlib.error):
+    except (ValueError, zlib.error):
         return None
 
 
