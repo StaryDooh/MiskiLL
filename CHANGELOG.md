@@ -11,6 +11,125 @@ zmianach w grze.
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.3.0.21] - 2026-12-26
+
+### Dodano
+- **Zarządzanie serwerem w internecie z domu.** W oknie serwera jest przycisk „Serwer w internecie…”. Po zalogowaniu można:
+  - zmienić ustawienia serwera na VPS albo wgrać swój plik `serwer.cfg`,
+  - uruchomić serwer ponownie z nowymi ustawieniami (gracze widzą ostrzeżenie i łączą się sami),
+  - wgrywać nowe mapy, kasować niechciane i przywracać skasowane mapy z gry.
+- Ustawienia `admin_login` i `admin_haslo` w `serwer.cfg`. Dopóki są puste, zdalne zarządzanie jest wyłączone, a jego port zamknięty.
+- W instrukcji część „Zarządzaj serwerem z domu”.
+
+### Bezpieczeństwo
+- Połączenie administratora jest szyfrowane (TLS 1.3), a hasło nie idzie przez sieć. Po 5 złych hasłach z jednego adresu IP jest
+  15 minut przerwy. Hasło administratora musi mieć co najmniej 12 znaków.
+- Portu, adresu oraz loginu i hasła administratora nie da się zmienić zdalnie, więc pomyłka w pliku nie odetnie dostępu do serwera.
+
+### Zmieniono
+- Serwer na Windows Server trzyma własne mapy w `C:\ProgramData\MiskiLL-Serwer\MiskiLL\mapy`.
+
+### Usunięto
+- Dawne osobne instrukcje `Instrukcja.txt` i `Instrukcja_VPS.md`. Całą ich treść ma `Instrukcja_MiskiLL.md` i `.pdf`.
+
+### Techniczne
+- Zdalne zarządzanie działa na porcie TCP o tym samym numerze co port gry. Trzeba go otworzyć w zaporze.
+- Nowe pliki: `zarzadzanie.py`, `certyfikat.py`, `okno_zarzadzania.py`. Serwer dalej potrzebuje tylko Pythona.
+- Protokół (25) i format mapy (6) bez zmian: gra działa też z serwerem od 0.3.0.17.
+
+## [0.3.0.20] - 2026-12-26
+
+### Dodano
+- **Jedna wspólna instrukcja** zamiast dwóch: `Instrukcja_MiskiLL.pdf` i ta sama treść w `Instrukcja_MiskiLL.md`. Ma spis treści i dwie
+  części: gra w domu oraz własny serwer na VPS.
+
+### Zmieniono
+- Instalator kopiuje instrukcję PDF. Otwiera ją skrót „Instrukcja” w menu Start i pole „Pokaż instrukcję” na końcu instalacji.
+  Stary plik `Instrukcja.txt` znika z folderu gry przy aktualizacji.
+- `Buduj_Instalator.bat` przerywa pracę, gdy brakuje instrukcji PDF.
+- Gra i serwer działają tak samo jak w 0.3.0.19. Protokół (25) i format mapy (6) bez zmian.
+
+## [0.3.0.19] - 2026-12-26
+
+### Zmieniono
+- Na karcie wyboru serwera nagłówki „Dodaj nowy serwer” i „Zapamiętane serwery” są pogrubione.
+- Od tej wersji każde wydanie to trzy pliki z tym samym numerem: źródła, serwer dla Linuksa i serwer dla Windows Server.
+- Gra działa też z serwerem 0.3.0.17 i 0.3.0.18. Protokół (25) i format mapy (6) bez zmian.
+
+## [0.3.0.18] - 2026-12-26
+
+Zmieniła się tylko gra. Działa też z serwerem 0.3.0.17, więc serwera nie trzeba aktualizować.
+
+### Dodano
+- **Karta wyboru serwera** po włączeniu gry, z zakładkami „Sieć lokalna” i „Internet”. Gra nie łączy się już sama.
+- **Sieć lokalna:** lista serwerów w domu, która odświeża się sama. Kliknięcie serwera łączy z nim grę.
+- **Internet:** „Dodaj nowy serwer” z polami IP, Port (od razu 27960) i Hasło. Czerwony przycisk „Sprawdź” pyta serwer, czy działa, czy
+  ma pasującą wersję i czy hasło jest dobre. Gdy wszystko się zgadza, zmienia się w zielony „Dodaj”.
+- **Zapamiętane serwery** (do 30): jasnozielony wiersz to serwer, który odpowiada, a jasnoczerwony to niedostępny. Gra sprawdza je co 5 s.
+  Kliknięcie wiersza albo „Połącz” wchodzi do gry, „Modyfikuj” zmienia adres, port i hasło, a „Usuń” kasuje po drugim kliknięciu.
+
+### Zmieniono
+- W menu Esc zamiast listy serwerów i pól „Adres i port” jest przycisk „Zmień serwer”, który otwiera tę samą kartę.
+- Gdy serwer nie odpowiada, odrzuca grę albo blokuje komputer, gra wraca do karty i pisze dlaczego. Esc w czasie łączenia też do niej wraca.
+- Adres wpisany w 0.3.0.17 przechodzi na listę zapamiętanych serwerów razem z hasłem.
+
+### Naprawiono
+- Okienko „Hasło serwera” chowało się pod otwartym menu Esc i nie było widać, gdzie wpisać hasło. Teraz pokazuje się od razu.
+
+### Techniczne
+- Protokół (25) i format mapy (6) bez zmian. Nowy plik `karta_serwerow.py`, a w `siec.py` klasa `ServerProbe`.
+- `python client.py --host ADRES` łączy od razu, bez karty.
+- `sprawdz_serwer.py` sprawdza pytanie o serwer (hasło, inna wersja, brak odpowiedzi) i listę zapamiętanych serwerów.
+
+## [0.3.0.17] - 2026-12-25
+
+**Grę i serwer trzeba zaktualizować razem** (protokół 25). Stara gra nie wejdzie na nowy serwer i odwrotnie.
+
+### Dodano
+- **Zmiana portu serwera** w oknie serwera, z przyciskiem „Domyślny (27960)”. Nowy port działa od razu po [Restart], a gracze, którzy
+  właśnie grają, sami za nim przechodzą. Zajęty port okno zgłasza, zanim zatrzyma grę.
+- **Adres i port serwera w menu gry** (Esc), z przyciskiem „Domyślny 27960”. Gra zapamiętuje wpisany adres i następnym razem
+  łączy się z nim od razu.
+- **Hasło serwera, opcjonalne:** pole w oknie serwera, `haslo` w `serwer.cfg` i opcja gry `--haslo`. Gra pyta o hasło i zapamiętuje je
+  dla danego serwera. Hasło nie jest wysyłane wprost, a po 5 złych próbach adres czeka 30 s.
+- **Limit graczy** `limit_graczy` (16) i limit na jeden adres IP `limit_z_adresu` (4). Pełny serwer mówi o tym graczowi.
+- Ustawienie `adres` w `serwer.cfg` (to samo co `--adres`).
+- Gra pokazuje opóźnienie do serwera w milisekundach.
+
+### Bezpieczeństwo
+- Serwer wysyła mapę i stan gry dopiero, gdy gra powtórzy losowy znacznik. Nie da się już skierować tych danych na cudzy adres ani
+  podszyć się pod innego gracza. Bez znacznika odpowiedź nigdy nie jest większa niż pytanie.
+- Przerobiona gra nie przeniesie misia na drugi koniec mapy: serwer przyjmuje tylko miejsca, do których miś mógł dobiec, a w innym
+  razie odsyła grze poprawną pozycję.
+- Lunetę i cofnięcie czasu przy strzale ogranicza serwer według zmierzonego opóźnienia.
+- Nick można zmienić raz na 5 s.
+- Dziennik serwera (są w nim adresy IP) leży na dysku najwyżej ok. 14 dni.
+
+### Zmieniono
+- Serwer z paczki nadal jest na początku zamknięty na internet, ale decyduje o tym `adres` w `serwer.cfg`, a nie opcja w plikach
+  instalacji. `CZYTAJ.txt` mówi, jak go otworzyć.
+- Po całkowitej przerwie w sieci dłuższej niż ok. 1 s miś może wrócić do miejsca, które zna serwer.
+
+### Techniczne
+- Protokół 25, format mapy (6) bez zmian.
+- `sprawdz_serwer.py` sprawdza znacznik, limity, hasło, teleport, za szybki i zwykły bieg na słabej sieci, porty i dziennik.
+
+## [0.3.0.16] - 2026-12-25
+
+### Dodano
+- **Paczki z samym serwerem** dla Linuksa i Windows Server, bez gry, okna, grafiki i dźwięków (ok. 0,1 MB). Buduje je
+  `python serwer/buduj_paczki.py`. Kod serwera jest wspólny, a w folderze `serwer/` leży tylko to, czym systemy się różnią:
+  instalacja jako usługa systemd albo zadanie Harmonogramu, ze startem razem z komputerem.
+- **Pomiar komputera pod serwer:** `python zmierz_serwer.py` sprawdza z udawanymi graczami czas ticka i przerwę przy zmianie mapy.
+- Opcja serwera `--adres IP`. Z `--adres 127.0.0.1` serwer przyjmuje tylko gry z tego samego komputera i nie rozgłasza się w sieci.
+
+### Bezpieczeństwo
+- Serwer z paczek jest zamknięty na internet (`--adres 127.0.0.1`), dopóki nie ma zabezpieczeń z etapu V2.
+
+### Techniczne
+- `sprawdz_serwer.py` buduje obie paczki, rozpakowuje je i sprawdza, czy serwer z nich startuje.
+- Gra, protokół (24) i format mapy (6) bez zmian.
+
 ## [0.3.0.15] - 2026-12-24
 
 ### Zmieniono

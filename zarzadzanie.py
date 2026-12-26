@@ -1,0 +1,469 @@
+"""Zdalne zarządzanie serwerem gry (0.3.0.21): ustawienia, restart i mapy serwera na VPS, z okna serwera w domu.
+
+Serwer w konsoli (server.py --konsola), który ma w serwer.cfg admin_login i admin_haslo, słucha na porcie TCP o tym samym
+numerze co gra (gra używa UDP). Bez nich port TCP jest zamknięty. Połączenie:
+
+1. TLS 1.3 szyfruje wszystko, z certyfikatem jednorazowym (certyfikat.py).
+2. Serwer wysyła sól i losową liczbę. Program administratora odsyła login i dowód, że zna hasło: HMAC z klucza scrypt(hasło, sól).
+   Samo hasło nigdy nie idzie przez sieć. Do dowodu wchodzi skrót certyfikatu, więc ktoś, kto podstawi się w środku
+   ze swoim certyfikatem, nie może przekazać dowodu prawdziwemu serwerowi.
+3. Serwer odsyła swój dowód. Dopiero wtedy program administratora wie, że to jego serwer, i wysyła polecenie.
+
+Jedno połączenie = jedno polecenie. Każda wiadomość to 4 bajty długości i JSON.
+"""
+import functools
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import struct
+import threading
+import time
+
+import certyfikat
+import mapa
+import settings
+from common import GAME_VERSION, MODE_NAMES, GameMap, parse_json, write_file
+from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, SETTINGS, ServerConfig
+
+ADMIN_VERSION = 1
+HELLO_LIMIT = 4096              # najdłuższa wiadomość od kogoś, kto jeszcze nie podał hasła
+MESSAGE_LIMIT = 2 * 1024 * 1024
+CFG_LIMIT = 64 * 1024           # znaków w serwer.cfg
+MAP_LIMIT = 512 * 1024          # znaków w pliku mapy (największa mapa z gry ma ok. 40 tys.)
+MAPS_MAX = 200                  # tyle własnych map mieści serwer
+LOGIN_TIME = 10.0               # tyle sekund na zalogowanie...
+COMMAND_TIME = 60.0             # ...i tyle na polecenie
+CONNECTIONS, PER_ADDRESS = 8, 3   # ile połączeń naraz: wszystkich i z jednego adresu IP
+WRONG_LOGINS = 5                # po tylu złych hasłach z jednego adresu IP...
+LOGIN_PAUSE = 15 * 60.0         # ...tyle sekund przerwy
+# tych ustawień nie da się zmienić zdalnie: pomyłka odcięłaby administratora od serwera
+PROTECTED = ("port", "adres", "admin_login", "admin_haslo")
+HIDDEN_PASSWORD = "(ukryte)"    # krótsze niż ADMIN_PASSWORD_MIN, więc wpisane do pliku przez pomyłkę niczego nie otworzy
+
+
+class AdminError(Exception):
+    """Błąd z gotowym opisem dla administratora."""
+
+
+# --- wiadomości ----------------------------------------------------------------
+def send_message(sock, msg):
+    data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+    sock.sendall(struct.pack(">I", len(data)) + data)
+
+
+def _receive(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        part = sock.recv(min(65536, size - len(data)))
+        if not part:
+            raise ConnectionError("połączenie przerwane")
+        data += part
+    return bytes(data)
+
+
+def receive_message(sock, limit):
+    """Słownik z sieci. Zła wiadomość = ValueError, zerwane połączenie = OSError."""
+    size = struct.unpack(">I", _receive(sock, 4))[0]
+    if size > limit:
+        raise ValueError("za długa wiadomość")
+    msg = parse_json(_receive(sock, size).decode("utf-8"))
+    if not isinstance(msg, dict):
+        raise ValueError("to nie jest wiadomość")
+    return msg
+
+
+@functools.lru_cache(maxsize=8)
+def login_key(password, salt):
+    """Klucz z hasła. Celowo wolny (ok. 0,1 s i 32 MB pamięci), żeby zgadywanie haseł było drogie."""
+    return hashlib.scrypt(settings.clean_password(password).encode("utf-8"), salt=salt, n=2 ** 15, r=8, p=1,
+                          maxmem=64 * 1024 * 1024, dklen=32)
+
+
+def login_proof(key, side, login, salt, server_nonce, client_nonce, certificate):
+    """Dowód znajomości hasła. side: „gosc” albo „serwer”, żeby dowodu jednej strony nie dało się odesłać jako drugiej."""
+    text = json.dumps([side, ADMIN_VERSION, login, salt.hex(), server_nonce.hex(), client_nonce.hex(), certificate.hex()])
+    return hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+# --- program administratora ------------------------------------------------------
+def call(host, port, login, password, command, **data):
+    """Wykonuje jedno polecenie na serwerze i zwraca odpowiedź (słownik). Każde niepowodzenie = AdminError."""
+    # certyfikatu nie sprawdza żaden urząd; serwer potwierdza swój dowód hasła, związany z tym certyfikatem (login_proof)
+    login = settings.clean_password(login)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    try:
+        raw = socket.create_connection((host, port), timeout=8)
+    except (OSError, UnicodeError) as exc:
+        raise AdminError(f"Nie da się połączyć z {host}, port TCP {port} ({exc}). Sprawdź adres i port, admin_login i admin_haslo "
+                         "w serwer.cfg na serwerze oraz czy zapora przepuszcza ten port także dla TCP.") from None
+    try:
+        with raw, context.wrap_socket(raw, server_hostname=None) as sock:
+            certificate = hashlib.sha256(sock.getpeercert(True)).digest()
+            hello = receive_message(sock, HELLO_LIMIT)
+            if hello.get("t") != "miski-admin":
+                raise AdminError("Pod tym adresem nie ma serwera Miśki LL.")
+            if hello.get("v") != ADMIN_VERSION:
+                raise AdminError(f"Serwer ma inną wersję zarządzania (gra {hello.get('gra')}). Zainstaluj tę samą wersję gry i serwera.")
+            salt, server_nonce, client_nonce = bytes.fromhex(hello["sol"]), bytes.fromhex(hello["liczba"]), secrets.token_bytes(32)
+            key = login_key(password, salt)
+            args = login, salt, server_nonce, client_nonce, certificate
+            send_message(sock, {"login": login, "liczba": client_nonce.hex(), "dowod": login_proof(key, "gosc", *args)})
+            answer = receive_message(sock, HELLO_LIMIT)
+            if "blad" in answer:
+                raise AdminError(str(answer["blad"]))
+            if not hmac.compare_digest(str(answer.get("dowod")).encode("utf-8"), login_proof(key, "serwer", *args).encode("utf-8")):
+                raise AdminError("Ten serwer nie zna hasła administratora, więc to nie jest Twój serwer. Niczego nie wysłano.")
+            sock.settimeout(COMMAND_TIME)
+            send_message(sock, {**data, "polecenie": command})
+            answer = receive_message(sock, MESSAGE_LIMIT)
+    except (OSError, ValueError, KeyError, TypeError) as exc:      # ssl.SSLError to też OSError
+        raise AdminError(f"Serwer przerwał połączenie ({exc}). Po {WRONG_LOGINS} złych hasłach nie przyjmuje administratora "
+                         f"z tego adresu przez {LOGIN_PAUSE / 60:.0f} minut.") from None
+    if "blad" in answer:
+        raise AdminError(str(answer["blad"]))
+    return answer
+
+
+# --- serwer ------------------------------------------------------------------------
+def login_problem(login, password):
+    """Dlaczego zdalne zarządzanie jest wyłączone; "" = działa, None = nikt go nie włączał."""
+    if not login and not password:
+        return None
+    if not login or not password:
+        return "trzeba ustawić i admin_login, i admin_haslo"
+    if len(password) < ADMIN_PASSWORD_MIN:
+        return f"admin_haslo jest za krótkie (najmniej {ADMIN_PASSWORD_MIN} znaków)"
+    return ""
+
+
+class AdminServer:
+    """Przyjmuje administratora na porcie TCP. execute(polecenie, dane, kto) -> odpowiedź; AdminError = opis błędu."""
+
+    def __init__(self, port, address, login, password, execute, log):
+        self.login, self.execute, self.log = login, execute, log
+        self.context, self.certificate = certyfikat.server_context()
+        self.salt = secrets.token_bytes(16)
+        self.key = login_key(password, self.salt)
+        self.lock = threading.Lock()                # strzeże wrong i open
+        self.wrong = {}                             # IP -> [ile złych haseł, kiedy ostatnie]
+        self.open = []                              # adresy IP trwających połączeń
+        self.closed = False
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):       # Windows
+                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:                                            # Linux: port od razu wolny po restarcie usługi
+                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.sock.bind((address or "0.0.0.0", port))
+            self.sock.listen(16)
+        except OSError:
+            self.sock.close()
+            raise
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def close(self):
+        self.closed = True
+        self.sock.close()
+
+    def _accept(self):
+        while not self.closed:
+            try:
+                raw, addr = self.sock.accept()
+            except OSError:
+                time.sleep(0.2)                     # np. chwilowy brak wolnych gniazd
+                continue
+            ip = addr[0]
+            with self.lock:
+                room = len(self.open) < CONNECTIONS and self.open.count(ip) < PER_ADDRESS and not self._paused(ip)
+                if room:
+                    self.open.append(ip)
+            if not room:
+                raw.close()
+                continue
+            threading.Thread(target=self._serve, args=(raw, ip), daemon=True).start()
+
+    def _paused(self, ip):
+        entry = self.wrong.get(ip)
+        if entry and time.monotonic() - entry[1] > LOGIN_PAUSE:
+            del self.wrong[ip]
+            entry = None
+        return bool(entry) and entry[0] >= WRONG_LOGINS
+
+    def _serve(self, raw, ip):
+        sock, watchdog = raw, None
+        try:
+            raw.settimeout(LOGIN_TIME)
+            sock = self.context.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
+            watchdog = self._watchdog(sock, LOGIN_TIME)
+            sock.do_handshake()
+            if self._check_login(sock, ip):
+                watchdog.cancel()
+                watchdog = self._watchdog(sock, COMMAND_TIME)
+                sock.settimeout(COMMAND_TIME)
+                send_message(sock, self._answer(receive_message(sock, MESSAGE_LIMIT), ip))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass                                    # skaner portów, zerwane połączenie, zepsuta wiadomość
+        finally:
+            if watchdog is not None:
+                watchdog.cancel()
+            sock.close()
+            with self.lock:
+                self.open.remove(ip)
+
+    @staticmethod
+    def _watchdog(sock, seconds):
+        """Zrywa połączenie po tylu sekundach, także gdy ktoś celowo wysyła po jednym bajcie."""
+        def cut():
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        timer = threading.Timer(seconds, cut)
+        timer.daemon = True
+        timer.start()
+        return timer
+
+    def _check_login(self, sock, ip):
+        nonce = secrets.token_bytes(32)
+        send_message(sock, {"t": "miski-admin", "v": ADMIN_VERSION, "gra": GAME_VERSION, "sol": self.salt.hex(), "liczba": nonce.hex()})
+        msg = receive_message(sock, HELLO_LIMIT)
+        args = self.login, self.salt, nonce, bytes.fromhex(msg["liczba"]), self.certificate
+        good = hmac.compare_digest(str(msg.get("dowod")).encode("utf-8"), login_proof(self.key, "gosc", *args).encode("utf-8"))
+        with self.lock:
+            if self._paused(ip):                    # kilka prób naraz z jednego adresu
+                good, text = False, "Za dużo złych haseł."
+            elif good:
+                self.wrong.pop(ip, None)
+            else:
+                if len(self.wrong) > 1000:
+                    self.wrong = {k: v for k, v in self.wrong.items() if time.monotonic() - v[1] < LOGIN_PAUSE}
+                entry = self.wrong.setdefault(ip, [0, 0.0])
+                entry[0], entry[1] = entry[0] + 1, time.monotonic()
+                left = WRONG_LOGINS - entry[0]
+                text = "Zły login albo hasło administratora. " + (f"Pozostałe próby: {left}." if left > 0 else
+                                                                  f"Następna próba za {LOGIN_PAUSE / 60:.0f} minut.")
+        if not good:
+            self.log(f"Zarządzanie: nieudane logowanie z {ip}")
+            send_message(sock, {"blad": text})
+            return False
+        send_message(sock, {"dowod": login_proof(self.key, "serwer", *args)})
+        return True
+
+    def _answer(self, msg, ip):
+        try:
+            return self.execute(msg.get("polecenie"), msg, ip)
+        except AdminError as exc:
+            return {"blad": str(exc)}
+        except Exception as exc:                    # noqa: BLE001 – błąd w poleceniu nie może zostawić administratora bez odpowiedzi
+            self.log(f"Zarządzanie: błąd w poleceniu „{str(msg.get('polecenie'))[:20]}”: {exc!r}")
+            return {"blad": f"Błąd na serwerze: {exc}"}
+
+
+def hide_admin_password(text):
+    """serwer.cfg bez hasła administratora – także w linii wyłączonej komentarzem."""
+    return re.sub(r"(?im)^([^\S\n]*(?:(?://|#|;)[^\S\n]*)*admin_haslo)(?=[\s\"=]).*$", rf'\1 "{HIDDEN_PASSWORD}"', text)
+
+
+class Commands:
+    """Polecenia administratora. host (server.RemoteHost) daje: config_path, game, lock, log(tekst), restarting,
+    restart() -> za ile sekund, started (kiedy ruszyła ta gra), vote_problems(mapy_losowane) -> ostrzeżenia."""
+
+    def __init__(self, host):
+        self.host = host
+        self.busy = threading.Lock()                # polecenia wykonują się po kolei
+        self.known = {"stan": self.status, "ustawienia": self.get_cfg, "wgraj_ustawienia": self.put_cfg, "mapy": self.maps,
+                      "wgraj_mape": self.put_map, "usun_mape": self.delete_map, "przywroc_mapy": self.restore_maps,
+                      "restart": self.restart}
+
+    def __call__(self, command, data, who):
+        work = self.known.get(command) if isinstance(command, str) else None
+        if work is None:
+            raise AdminError("Serwer nie zna tego polecenia. Zainstaluj na nim nowszą wersję.")
+        with self.busy:
+            return work(data, who)
+
+    def _log(self, who, text):
+        self.host.log(f"Administrator ({who}): {text}")
+
+    @staticmethod
+    def _text(data, name, limit):
+        text = data.get(name)
+        if not isinstance(text, str):
+            raise AdminError("Zepsute polecenie.")
+        if len(text) > limit:
+            raise AdminError(f"Plik jest za duży (najwyżej {limit // 1024} KB).")
+        return text
+
+    def _not_restarting(self):
+        if self.host.restarting:
+            raise AdminError("Serwer właśnie uruchamia się ponownie. Spróbuj za chwilę.")
+
+    # --- stan i restart ----------------------------------------------------
+    def status(self, _data, _who):
+        with self.host.lock:
+            game = self.host.game
+            people = len(game.humans())
+            return {"wersja": GAME_VERSION, "mapa": game.map.name, "tryb": MODE_NAMES[game.mode], "ludzie": people,
+                    "boty": len(game.players) - people, "start": self.host.started, "restart": self.host.restarting}
+
+    def restart(self, _data, who):
+        self._not_restarting()
+        delay = self.host.restart()
+        self._log(who, "restart serwera")
+        return {"za": delay}
+
+    # --- serwer.cfg ----------------------------------------------------------
+    def get_cfg(self, _data, _who):
+        config = ServerConfig(self.host.config_path)
+        config.load()                               # plik mógł zniknąć
+        return {"tekst": hide_admin_password("\n".join(config._read()[0]))}
+
+    def put_cfg(self, data, who):
+        """Podmienia serwer.cfg. Ustawienia PROTECTED i te, których w nowym pliku nie ma, zostają takie, jakie były."""
+        self._not_restarting()
+        text = self._text(data, "tekst", CFG_LIMIT).lstrip("\ufeff").replace("\r\n", "\n")
+        path = self.host.config_path
+        old = ServerConfig(path)
+        before = old.load()
+        draft = path + ".nowy"
+        try:
+            shutil.copy2(path, draft)               # z tymi samymi uprawnieniami: w pliku są hasła
+            write_file(draft, text.encode("utf-8"))
+            new = ServerConfig(draft)
+            found = new._parse(new._read()[0])
+            if not found:
+                raise AdminError("W tym pliku nie ma żadnego ustawienia serwera. Nic nie zmieniono.")
+            new.warnings = []
+            values = new.read()
+            kept = {s.name: before[s.name] for s in SETTINGS if s.name in PROTECTED or s.name not in found}
+            if not new.save(kept):
+                raise AdminError("Nie udało się zapisać pliku na serwerze (brak miejsca albo uprawnień). Nic nie zmieniono.")
+            with open(draft, "rb") as f:
+                content = f.read()
+            shutil.copy2(path, path + ".poprzedni")
+            write_file(path, content)
+        except OSError as exc:
+            raise AdminError(f"Nie udało się zapisać pliku na serwerze: {exc}") from None
+        finally:
+            if os.path.exists(draft):
+                os.remove(draft)
+        values.update(kept)
+        changes = []
+        for s in SETTINGS:
+            if values[s.name] != before[s.name]:
+                changes.append(f"{s.name}: " + (("ustawione nowe" if values[s.name] else "usunięte") if s.name == "haslo" else
+                                                f"{s.to_text(before[s.name]) or 'puste'} → {s.to_text(values[s.name]) or 'puste'}"))
+        self._log(who, "nowy serwer.cfg (" + ("; ".join(changes) or "bez zmian w ustawieniach") + ")")
+        # port i adres zostają stare, więc uwagi do nich nic by nie wniosły
+        warnings = [w.replace(os.path.basename(draft), "serwer.cfg", 1) for w in new.warnings
+                    if not any(f": {name} „" in w for name in PROTECTED)]
+        return {"zmiany": changes, "uwagi": warnings + self._cfg_problems(values)}
+
+    def _cfg_problems(self, values):
+        out = []
+        key = mapa.canonical_key(values["mapa"])
+        path = mapa.find_map(key) if key else ""
+        if key is None:
+            out.append(f"Na serwerze nie ma mapy „{values['mapa']}”. Wgraj ją, bo inaczej serwer wystartuje z inną mapą.")
+        elif values["tryb"] not in mapa.modes_of(path):
+            out.append(f"Na mapie „{values['mapa']}” nie da się grać w trybie „{MODE_NAMES[values['tryb']].lower()}”, "
+                       "więc serwer wystartuje z inną mapą.")
+        out += self.host.vote_problems(values["mapy_losowane"])
+        if not values["haslo"]:
+            out.append("Serwer jest bez hasła do gry (haslo): może wejść każdy, kto zna adres.")
+        return out
+
+    # --- mapy --------------------------------------------------------------
+    def maps(self, _data=None, _who=None):
+        entries = [{"klucz": mapa.map_key(path), "nazwa": name, "tryby": [MODE_NAMES[m] for m in modes], "z_gry": mapa.is_builtin(path)}
+                   for path, name, _sha, modes in mapa.map_entries()]
+        return {"mapy": entries, "ukryte": sorted(mapa.hidden_maps)}
+
+    def _maps_changed(self):
+        with self.host.lock:
+            self.host.game.load_maps()              # następne głosowanie zna już nową listę
+
+    def put_map(self, data, who):
+        text = self._text(data, "tekst", MAP_LIMIT)
+        stem = os.path.splitext(re.split(r"[/\\]", self._text(data, "nazwa", 500))[-1])[0]
+        name = mapa.slug(stem)[:80]
+        if re.fullmatch(r"con|prn|aux|nul|com\d|lpt\d", name):      # takiego pliku nie da się zapisać w Windows
+            name = "mapa_" + name
+        try:
+            game_map = GameMap.from_dict(parse_json(text.lstrip("\ufeff")))
+        except ValueError as exc:
+            raise AdminError(f"To nie jest dobra mapa: {exc}") from None
+        if not mapa.playable_modes(game_map):
+            problems = [p for m in game_map.modes for p in mapa.problems(game_map, m)]
+            raise AdminError("Na tej mapie nie da się grać: " + ("; ".join(dict.fromkeys(problems)) or "nie ma zaznaczonego trybu gry"))
+        path = os.path.join(mapa.user_maps_dir(), name + ".json")
+        replaced = os.path.exists(path)
+        if not replaced and len(list(mapa._map_files([mapa.user_maps_dir()]))) >= MAPS_MAX:
+            raise AdminError(f"Na serwerze jest już {MAPS_MAX} własnych map. Usuń którąś.")
+        try:
+            mapa.save_file(game_map, path)
+        except OSError as exc:
+            raise AdminError(f"Nie udało się zapisać mapy na serwerze: {exc}") from None
+        key = mapa.map_key(path)
+        self._maps_changed()
+        self._log(who, f"{'podmieniona' if replaced else 'nowa'} mapa {key}")
+        chosen = ServerConfig(self.host.config_path).load()["mapy_losowane"]
+        note = f"Dopisz „{key}” do mapy_losowane, żeby była w głosowaniu." if chosen and key not in chosen else ""
+        return {"klucz": key, "nazwa": game_map.name, "podmieniona": replaced, "uwaga": note}
+
+    def delete_map(self, data, who):
+        key = self._text(data, "klucz", 500)
+        entries = mapa.map_entries()
+        path = next((p for p, *_ in entries if mapa.map_key(p) == key), None)      # tylko mapa z listy, nigdy dowolny plik
+        if path is None:
+            raise AdminError(f"Na serwerze nie ma mapy „{key}”.")
+        if not any(modes for p, _name, _sha, modes in entries if p != path):
+            raise AdminError("To ostatnia mapa na serwerze. Najpierw wgraj inną.")
+        try:
+            if mapa.is_builtin(path):
+                # pliki programu są tylko do odczytu, a aktualizacja by je przywróciła, więc serwer po prostu ich nie używa
+                mapa.save_hidden(mapa.hidden_maps | {key})
+            else:
+                os.remove(path)
+        except OSError as exc:
+            raise AdminError(f"Nie udało się usunąć mapy: {exc}") from None
+        self._maps_changed()
+        self._log(who, f"usunięta mapa {key}")
+        return {}
+
+    def restore_maps(self, _data, who):
+        try:
+            mapa.save_hidden(set())
+        except OSError as exc:
+            raise AdminError(f"Nie udało się przywrócić map: {exc}") from None
+        self._maps_changed()
+        self._log(who, "przywrócone mapy z gry")
+        return {}
+
+
+def start(cfg, host):
+    """Włącza zdalne zarządzanie według serwer.cfg. Zwraca AdminServer albo None; serwer gry działa w obu przypadkach."""
+    problem = login_problem(cfg["admin_login"], cfg["admin_haslo"])
+    if problem is None:
+        return None
+    if problem:
+        host.log(f"UWAGA – zdalne zarządzanie jest wyłączone: {problem}.")
+        return None
+    try:
+        admin = AdminServer(cfg["port"], cfg["adres"], cfg["admin_login"], cfg["admin_haslo"], Commands(host), host.log)
+    except (OSError, ValueError) as exc:             # port TCP zajęty; ssl.SSLError to też OSError
+        host.log(f"UWAGA – zdalne zarządzanie nie działa: {exc}")
+        return None
+    host.log(f"Zdalne zarządzanie włączone: TCP {cfg['port']}.")
+    return admin
+
+
+assert set(PROTECTED) <= set(BY_NAME)

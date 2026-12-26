@@ -17,17 +17,20 @@ import threading
 import time
 
 from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, GameMap, player_from_list, MapDownload, clock, decode, encode
+from siec import password_key, password_proof
 
 BOT_NAMES = ["Bot-Gumiś", "Bot-Kudłacz", "Bot-Pluszak", "Bot-Mruczek", "Bot-Łapa", "Bot-Futrzak",
              "Bot-Miodek", "Bot-Pazur"]
 
 
 class Bot:
-    def __init__(self, host, port, name, aggressive=True, want_team=-1):
+    def __init__(self, host, port, name, aggressive=True, want_team=-1, password=""):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.settimeout(0.02)
         self.srv = (host, port)
         self.name = name
+        self.token, self.key = "", password_key(password)   # 0.3.0.17: znacznik od serwera i hasło
+        self.fix = 0                          # ostatnia poprawka pozycji od serwera
         self.session = secrets.token_hex(8)   # jak w kliencie: identyfikator uruchomienia
         self.aggressive = aggressive
         self.want_team = want_team            # drużyna, o którą prosi (0/1); -1 = losowo
@@ -41,9 +44,13 @@ class Bot:
         self.map_sha = ""
         self.download = None
 
-    def send(self, data, addr):
+    def send(self, msg):
+        if self.token:
+            msg["k"] = self.token
+            if self.key and msg["t"] in ("hello", "mapget"):
+                msg["pw"] = password_proof(self.key, self.token)
         try:
-            self.sock.sendto(data, addr)
+            self.sock.sendto(encode(msg), self.srv)
         except OSError:          # 0.1.0.0: chwilowy błąd sieci nie kończy bota
             pass
 
@@ -55,6 +62,15 @@ class Bot:
                 if msg.get("t") == "welcome":
                     if self.map is not None and msg.get("map") == self.map_sha:
                         self.my_id = msg["id"]
+                elif msg.get("t") == "token":
+                    self.token = str(msg.get("k"))
+                elif msg.get("t") == "ping":
+                    self.send({"t": "pong", "n": msg.get("n")})
+                elif msg.get("t") == "pos" and msg["sp"] == self.spawn_id and msg["n"] > self.fix:
+                    self.fix, self.x, self.y, self.z, self.path = msg["n"], msg["x"], msg["y"], msg["z"], []
+                elif msg.get("t") == "reject":
+                    print(f"{self.name}: serwer nie wpuszcza ({msg.get('why') or 'hasło: ' + str(msg.get('pw'))})")
+                    time.sleep(3)
                 elif msg.get("t") == "map":
                     if self.download is None or self.download.sha != msg.get("sha"):
                         self.download = MapDownload(msg)
@@ -65,7 +81,7 @@ class Bot:
                             self.map = GameMap.from_dict(json.loads(raw.decode("utf-8")))
                             self.map_sha, self.download = self.download.sha, None
                 elif msg.get("t") == "teams" and msg.get("ask"):   # 0.1.1.0: serwer pyta o drużynę
-                    self.send(encode({"t": "team", "i": self.want_team}), self.srv)
+                    self.send({"t": "team", "i": self.want_team})
                 elif msg.get("t") == "state":
                     self.players = [player_from_list(pl) for pl in msg.get("p", [])]
                     self.flags = msg.get("fl", [])
@@ -146,10 +162,10 @@ class Bot:
             if self.download is not None:
                 request = self.download.request(now)
                 if request:
-                    self.send(encode(request), self.srv)
+                    self.send(request)
             elif self.my_id is None:
-                self.send(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
-                                         "map": self.map_sha, "sid": self.session}), self.srv)
+                self.send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
+                                         "map": self.map_sha, "sid": self.session})
             self.receive()
             if self.my_id is None:
                 time.sleep(0.05 if self.download is not None else 0.3)
@@ -157,11 +173,11 @@ class Bot:
             if self.alive:
                 self.step(dt, now)
             self.input_seq += 1
-            self.send(encode({"t": "input", "q": self.input_seq, "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
+            self.send({"t": "input", "q": self.input_seq, "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                                      "a": round(self.a, 3), "p": 0.0, "sp": self.spawn_id,
-                                     "shot": self.shot_seq}), self.srv)
+                                     "shot": self.shot_seq, "f": self.fix})
             time.sleep(1 / 30)
-        self.send(encode({"t": "bye"}), self.srv)
+        self.send({"t": "bye"})
 
 
 def main():
@@ -170,13 +186,14 @@ def main():
     ap.add_argument("--port", type=int, default=GAME_PORT)
     ap.add_argument("--count", type=int, default=1)
     ap.add_argument("--passive", action="store_true", help="boty nie strzelają (do ćwiczeń)")
+    ap.add_argument("--haslo", default="", help="hasło serwera")
     ap.add_argument("--druzyna", type=int, choices=[-1, 0, 1], default=-1,
                     help="gdy serwer pozwala wybierać: 0 = brunatne, 1 = polarne, -1 = losowo")
     args = ap.parse_args()
     stop = threading.Event()
     threads = []
     for i in range(args.count):
-        bot = Bot(args.host, args.port, BOT_NAMES[i % len(BOT_NAMES)], not args.passive, args.druzyna)
+        bot = Bot(args.host, args.port, BOT_NAMES[i % len(BOT_NAMES)], not args.passive, args.druzyna, args.haslo)
         t = threading.Thread(target=bot.run, args=(stop,), daemon=True)
         t.start()
         threads.append(t)

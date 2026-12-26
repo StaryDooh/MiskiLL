@@ -1,6 +1,6 @@
 # Miśki LL – problemy do rozwiązania i plany
 
-Stan na **24.12.2026, wersja 0.3.0.15**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
+Stan na **26.12.2026, wersja 0.3.0.21**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
 są opisane w `CHANGELOG.md`.
 
 **Jak czytać:** każda sprawa ma numer i jest rozbita na kroki, które można robić po kolei. W obrębie części najważniejsze są
@@ -15,7 +15,7 @@ na górze. Numer w nawiasie, np. (dawny 14), to numer z poprzedniej wersji tej l
 
 | Nr | Sprawa | Priorytet |
 |----|--------|-----------|
-| V1–V6 | Plan: serwer na VPS w internecie | 🌐 |
+| V1, V3–V6 | Plan: serwer na VPS w internecie | 🌐 |
 
 ---
 
@@ -40,7 +40,8 @@ Na razie nic do zrobienia. Nowe sprawy dostaną numery od D7.
 # Część 4. Plan: serwer na VPS w internecie
 
 **Cel:** ten sam serwer działa na wynajętym komputerze z Linuksem albo Windows Server, bez okna i bez nikogo przy klawiaturze,
-a gracze łączą się z domu. Etapy są w kolejności prac. **Portu nie otwieramy na internet przed końcem etapu V2.**
+a gracze łączą się z domu. Etapy są w kolejności prac.
+Etap V2 (bezpieczeństwo) jest zrobiony w 0.3.0.17, więc port można otworzyć, gdy będzie VPS i pomiar z V1.
 
 > Serwer ma mieć interfejs graficzny w menu Start, ale ma też istnieć wersja uruchamiana w konsoli na wypadek stawiania serwera na Linuxie, serwerze Windows czy hostowana u dostawcy serwerów wirtualnych.
 
@@ -48,7 +49,8 @@ a gracze łączą się z domu. Etapy są w kolejności prac. **Portu nie otwiera
 - `python server.py --konsola --cfg PLIK` startuje bez klawiatury i o nic nie pyta (sprawdzone na Linuksie, Python 3.11, 3.12 i 3.13;
   potrzebny jest tylko standardowy Python);
 - wszystkie ustawienia są w `serwer.cfg`, dziennik w pliku z limitem rozmiaru, serwer wstrzymuje grę, gdy nikogo nie ma;
-- gra łączy się z podanym adresem przez `--host` i `--port`, także po nazwie.
+- gra łączy się z adresem i portem z listy zapamiętanych serwerów albo podanym w `--host`, `--port` i `--haslo`, także po nazwie;
+- serwer ma opcjonalne hasło, limity graczy, znacznik w każdym pakiecie i pilnuje ruchu misia.
 
 **Jaki VPS wystarczy (z pomiarów):** 1 procesor, 1 GB pamięci, publiczny adres IPv4 (gra i serwer nie obsługują IPv6).
 Ruch wychodzący to ok. 20 KB/s na gracza, czyli ok. 2,5 Mbit/s przy 16 graczach. Ważniejsze od mocy jest położenie blisko graczy:
@@ -58,73 +60,36 @@ gra wyrównuje opóźnienie przy strzale do 0,3 s, z czego 0,1 s zajmuje płynne
 Kod serwera jest ten sam, różni się tylko etap V5, więc Windows można dołożyć później.
 
 ### V1. Odporność (najpierw)
-1. Na wybranym VPS zmierzyć czas ticka i przerwę przy zmianie mapy (limit to 33 ms na tick). Na słabszym procesorze będą dłuższe
-   niż w pomiarach w domu.
-
-### V2. Bezpieczeństwo w internecie
-1. **Limit graczy** (dawny 14). Dziś go nie ma: w teście weszło 150 „graczy” z jednego komputera. Zalew fałszywymi
-   wejściami to ostatni znany sposób, żeby zepsuć grę innym: serwer liczy wtedy dalej 30 ticków na sekundę, ale ruchy prawdziwego
-   gracza do niego nie docierały (pomiar w 0.2.1.1). Nowe ustawienie `limit_graczy`
-   (domyślnie 16) i komunikat „Serwer jest pełny”. Osobny limit na jeden adres IP, ale nie mniejszy niż rodzeństwo w jednym domu (np. 4).
-2. **Uścisk dłoni** (dawny 14). Serwer odsyła krótki losowy znacznik i wpuszcza gracza oraz wysyła mapę dopiero, gdy gra go powtórzy. Bez tego ktoś
-   może podać cudzy adres jako swój, a serwer zasypie tę osobę danymi: prośba o mapę „Domki” ma 97 bajtów, odpowiedź ok. 1700,
-   a po fałszywym wejściu do gry stan leci na ten adres przez 5 sekund. Dostawca VPS może za to zablokować serwer.
-   Znacznik ma być potem w każdym pakiecie gracza, żeby nikt nie mógł się pod niego podszyć.
-3. **Hasło serwera, opcjonalne** (pomysł autora z 22.12.2026):
-
-   > Gdyby ataki na serwer w Internecie się powtarzały warto dodać opcjonalne hasło do połączenia. Użytkownik łączy się z serwerem i jest proszony o hasło (jeżeli serwer ma takie ustawione). Może można będzie w skrócie do gry podawać od razu hasło? W przyszłości trzeba będzie podawać adres serwera (IP) i port, a więc może i hasło?
-
-   - Ustawienie `haslo` w `serwer.cfg` i w oknie serwera; puste = serwer bez hasła, jak dziś.
-   - Serwer z hasłem odpowiada nowemu graczowi „podaj hasło”. Mapę i stan gry wysyła dopiero po dobrym haśle.
-   - Hasła nie wysyłać wprost, tylko skrót policzony razem ze znacznikiem z punktu 2.
-   - Po kilku złych hasłach z jednego adresu – przerwa, np. 30 s, żeby nie dało się zgadywać.
-   - Hasło zatrzyma obcych, ale nie sam zalew pakietów. Od tego są limity z 0.2.1.1 i punkty 1–2.
-4. **Mniejsze zaufanie do gry gracza** (dawny 15). Sprawdzone: przerobiona gra przenosi misia na drugi koniec mapy, prosto na flagę,
-   w ok. 1 s. Po rozjeździe przyjmować tylko pozycję, do której miś mógł dobiec, a w innym razie odesłać grze poprawną. Lunetę
-   liczyć na serwerze, a cofnięcie przy strzale (`rt`) ograniczyć do zmierzonego opóźnienia gracza.
-5. **Drobne limity:** zmiana nicku raz na 5 s (dziś bez limitu: 300 zmian naraz przeszło), sprzątanie `ban_logged`.
-6. **Prywatność:** dziennik zawiera adresy IP graczy. Ustalić, jak długo jest trzymany, i nie publikować go.
-7. Zmienia się protokół, więc gra i serwer muszą być zaktualizowane razem.
+1. Na wybranym VPS uruchomić `python3 zmierz_serwer.py` (jest w paczce serwera). Mierzy czas ticka (limit to 33 ms) i przerwę
+   przy zmianie mapy. Na słabszym procesorze będą dłuższe niż w pomiarach w domu.
 
 ### V3. Serwer bez okna
 1. Komendy w konsoli, których brakuje: `wyrzuc`, `mapa`, `tryb`, `restart`, `koniec` (dziś są tylko w oknie albo wcale).
-2. Zdalne sterowanie: serwer uruchomiony przez system nie ma klawiatury, więc komendy nie działają. Najprościej: plik poleceń albo
-   gniazdo dostępne tylko z tego samego komputera, a do VPS logować się przez SSH albo Pulpit zdalny.
+2. Zdalne zarządzanie: lista graczy, wyrzucanie i blokady nicków oraz IP w oknie „Serwer w internecie” (dziś są tam ustawienia, restart i mapy).
 3. Opcja `--dane FOLDER`: blokady, dziennik i ustawienia w jednym wskazanym miejscu. Dziś `--cfg` przenosi tylko ustawienia, więc dwa serwery na jednym
    komputerze piszą do tego samego dziennika i mają wspólne blokady.
 4. Ustawienie `rozglaszaj` (tak/nie). Na VPS wyłączone, bo wołanie co sekundę po sieci lokalnej dostawcy nic nie daje.
 
 ### V4. Gra: łączenie z serwerem w internecie
-1. W menu Esc pole „Adres serwera” (nazwa albo IP, opcjonalnie port) i lista zapamiętanych serwerów, obok serwerów z sieci domowej.
-2. Hasło (V2, punkt 3):
-   - okienko „Ten serwer wymaga hasła”, a przy złym haśle możliwość wpisania jeszcze raz;
-   - gra pamięta hasło osobno dla każdego zapisanego serwera;
-   - wszystko od razu w skrócie do gry: `MiskiLL.exe --host ADRES --port 27960 --haslo HASŁO`. Opcje `--host` i `--port`
-     już działają, doszłaby `--haslo`. Hasło w skrócie widzi każdy, kto używa tego komputera, więc nie powinno być takie samo
-     jak do czegoś innego.
-3. Szukanie adresu po nazwie w osobnym wątku. Dziś odbywa się w pętli gry i przy kłopotach z internetem może zatrzymać obraz.
-4. Zrozumiałe komunikaty: serwer pełny, złe hasło, inna wersja gry (z informacją, skąd pobrać nową).
-5. Pokazywanie opóźnienia do serwera w milisekundach.
-6. Próba z udawanym internetem: opóźnienie 50, 100 i 200 ms, nierówne pakiety i 2% zgubionych.
+1. Szukanie adresu po nazwie w osobnym wątku także przy łączeniu. Karta wyboru serwera już tak robi, ale gdy nazwy nie znajdzie, a gracz
+   mimo to kliknie „Połącz”, gra szuka jej w pętli obrazu i może go na chwilę zatrzymać.
+2. Komunikat o innej wersji gry z informacją, skąd pobrać nową.
+3. Próba z udawanym internetem: opóźnienie 50, 100 i 200 ms, nierówne pakiety i 2% zgubionych.
 
 ### V5. Instalacja
 **Linux (np. Ubuntu Server):**
-1. Paczka z samym serwerem i mapami, bez Ursiny i bez okna.
-2. Osobny użytkownik bez uprawnień administratora, który uruchamia serwer.
-3. Plik usługi systemd: start razem z komputerem i ponowny start po awarii.
-4. Zapora: `sudo ufw allow 27960/udp` (port 27961 zostaje zamknięty).
+1. Sprawdzić instalację z paczki (`serwer/linux/`) na prawdziwym VPS, także po jego restarcie.
+2. Otworzyć serwer według `CZYTAJ.txt`: hasło, `adres ""` i zapora (`sudo ufw allow 27960/udp`; port 27961 zostaje zamknięty).
 
 **Windows Server:**
-1. Osobny program `MiskiLL-Serwer-Konsola.exe` (PyInstaller, `console=True`, bez customtkintera). Obecny `MiskiLL-Serwer.exe`
-   jest okienkowy, więc `--konsola` nic w nim nie pokaże.
-2. Start razem z komputerem: Harmonogram zadań, zadanie „Przy uruchamianiu”, także bez zalogowanego użytkownika.
-3. Zapora: reguła przychodząca dla UDP 27960.
-4. Sprawdzić działanie bez zalogowanego użytkownika (ustawienia przez `--cfg` i `--dane`, bo konto systemowe ma inny folder).
+1. Sprawdzić instalację z paczki (`serwer/windows/`) na prawdziwym Windows Server, także po restarcie i bez zalogowanego użytkownika.
+2. Otworzyć serwer według `CZYTAJ.txt`: hasło, `adres ""` i reguła przychodząca dla UDP 27960.
+3. Do rozważenia: program `MiskiLL-Serwer-Konsola.exe`, żeby na serwerze nie trzeba było instalować Pythona. Obecny
+   `MiskiLL-Serwer.exe` jest okienkowy, więc `--konsola` nic w nim nie pokaże.
 
 **Oba systemy:**
 1. Otworzyć UDP 27960 także w zaporze w panelu dostawcy, jeśli ją ma.
-2. Krótka instrukcja krok po kroku: instalacja, aktualizacja, gdzie jest dziennik, jak zablokować gracza.
-3. Aktualizacja jednym poleceniem, bez kasowania ustawień i blokad.
+2. Dopisać do `CZYTAJ.txt` w paczkach, jak zablokować gracza (po V3, punkt 2).
 
 ### V6. Próba i uruchomienie
 1. Kilka dni prób z hasłem i znajomymi graczami. Obserwować dziennik, pamięć, procesor i ruch.
@@ -145,4 +110,4 @@ Na razie nic do zrobienia. Nowe plany dostaną numery od P5.
 
 # Proponowana kolejność
 
-1. Serwer na VPS: etapy V1 do V6 po kolei.
+1. Serwer na VPS: V1 i V5 (potrzebny jest wynajęty serwer), potem V3, V4 i V6.

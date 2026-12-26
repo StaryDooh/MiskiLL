@@ -50,7 +50,10 @@ def maps_dir():
 
 def user_maps_dir():
     """Folder na własne mapy gracza: Dokumenty/MiskiLL/mapy. Tu zapis działa zawsze,
-    także gdy gra jest zainstalowana w Program Files."""
+    także gdy gra jest zainstalowana w Program Files. Zmienna MISKI_MAPY podaje inny folder (0.3.0.21: serwer na
+    Windows Server działa na koncie systemowym, które nie ma zwykłych Dokumentów)."""
+    if os.environ.get("MISKI_MAPY"):
+        return os.path.abspath(os.environ["MISKI_MAPY"])
     folder = os.path.join(documents_dir(), "MiskiLL")
     if sys.platform != "win32":                # do 0.2.1.6 na Linuksie zawsze ~/Documents: mapy idą za folderem
         folder = settings.moved_dir(os.path.join(os.path.expanduser("~"), "Documents", "MiskiLL"), folder)
@@ -143,6 +146,37 @@ def is_downloaded(path):
 
 def is_mine(path):
     return bool(path) and _same_dir(path, user_maps_dir())
+
+
+def is_builtin(path):
+    return bool(path) and _same_dir(path, maps_dir())
+
+
+# --- mapy z gry, których administrator nie chce na swoim serwerze (0.3.0.21) ---
+# Zna je tylko serwer w konsoli (load_hidden); w grze i w oknie serwera zbiór jest zawsze pusty.
+HIDDEN_FILE = "mapy_ukryte.json"
+hidden_maps = frozenset()          # nazwy plików z folderu „mapy” obok serwera
+
+
+def _hidden_path():
+    return os.path.join(settings.settings_dir(), HIDDEN_FILE)
+
+
+def load_hidden():
+    global hidden_maps
+    try:
+        data = read_json(_hidden_path())
+    except (OSError, ValueError):
+        return
+    if isinstance(data, list):
+        hidden_maps = frozenset(name for name in data if isinstance(name, str))
+
+
+def save_hidden(names):
+    """Błąd zapisu = OSError (wtedy nic się nie zmienia)."""
+    global hidden_maps
+    write_json(_hidden_path(), sorted(names), indent=1)
+    hidden_maps = frozenset(names)
 
 
 def map_key(path):
@@ -296,7 +330,7 @@ def _map_files(folders):
         if not os.path.isdir(folder):
             continue
         for fn in sorted(os.listdir(folder)):
-            if fn.lower().endswith(".json"):
+            if fn.lower().endswith(".json") and not (fn in hidden_maps and _same_dir(os.path.join(folder, fn), maps_dir())):
                 yield os.path.join(folder, fn)
 
 
@@ -333,13 +367,13 @@ def find_map(name):
                 if os.path.isfile(path):
                     return path
             return None
-    if os.path.isfile(name):
+    if os.path.isfile(name) and not (os.path.basename(name) in hidden_maps and is_builtin(name)):
         return name
     # sama nazwa pliku (tak zapisywał serwer do 0.0.3.6): najpierw folder gry, potem „Moje mapy”
     for folder in maps_dirs():
         for candidate in (name, name + ".json", slug(name) + ".json"):
             path = os.path.join(folder, candidate)
-            if os.path.isfile(path):
+            if os.path.isfile(path) and not (candidate in hidden_maps and is_builtin(path)):
                 return path
     for path, map_name in list_maps():
         if map_name.lower() == name.lower():

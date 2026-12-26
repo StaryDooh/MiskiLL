@@ -7,6 +7,7 @@ leży w "Program Files" albo na pendrivie) i każdy użytkownik ma swoje ustawie
 """
 import os
 import sys
+import unicodedata
 
 from common import read_json, write_json
 
@@ -19,8 +20,13 @@ DEFAULTS = {
     "fov": 100,              # pole widzenia w stopniach (w poziomie); do 0.0.1.2 na sztywno 90
     "resolution": "1280x720",  # "" = natywna rozdzielczość monitora, albo np. "1920x1080"; od 0.1.0.7 na start
                                # mniejsza (obraz 3D na pełnym ekranie) – zapisanych ustawień to nie zmienia
-    "last_server": "",       # ostatnio wybrany serwer z listy w menu: "nazwa-komputera:port" (od 0.0.3.4)
+    "servers": [],           # 0.3.0.18: zapamiętane serwery z internetu, każdy jako "adres:port"
+    "passwords": {},         # 0.3.0.17: hasła serwerów: "adres:port" -> hasło (zwykłym tekstem)
 }
+PASSWORD_LIMIT = 40
+ADDRESS_LIMIT = 100          # adres serwera wpisany w grze (bez portu)
+SAVED_SERVERS = 30           # tyle serwerów mieści lista zapamiętanych
+SAVED_PASSWORDS = 30         # tyle haseł innych serwerów (z sieci lokalnej) pamięta gra (najstarsze znikają)
 FOV_MIN, FOV_MAX = 70, 120
 NAME_LIMIT = 16
 SENS_MIN, SENS_MAX = 0.1, 10.0
@@ -76,6 +82,20 @@ def clean_name(name):
     return name[:NAME_LIMIT]
 
 
+def clean_password(text):
+    """Hasło serwera w jednej postaci w grze, w oknie serwera i w serwer.cfg: bez spacji na brzegach, znaków
+    niedrukowalnych i cudzysłowu (w serwer.cfg zamyka wartość); „ą” z dwóch znaków = „ą” z jednego."""
+    text = unicodedata.normalize("NFC", str(text))
+    return "".join(ch for ch in text if ch.isprintable() and ch != '"').strip()[:PASSWORD_LIMIT].strip()
+
+
+def good_server(key):
+    """Czy to „adres:port” z listy zapamiętanych serwerów."""
+    host, _, port = key.rpartition(":") if isinstance(key, str) else ("", "", "")
+    return bool(host) and len(host) <= ADDRESS_LIMIT and host.isprintable() and not set(host) & set("<>: ") \
+        and port.isascii() and port.isdigit() and len(port) < 6 and 0 < int(port) < 65536
+
+
 def normalize(data):
     out = dict(DEFAULTS)
     if isinstance(data, dict):
@@ -94,7 +114,14 @@ def normalize(data):
         out["fov"] = DEFAULTS["fov"]
     if parse_resolution(out["resolution"]) is None:
         out["resolution"] = ""
-    out["last_server"] = str(out["last_server"] or "")[:64]
+    servers = out["servers"] if isinstance(out["servers"], list) else []
+    if isinstance(data, dict) and "servers" not in data:
+        servers = [data.get("server_address")]          # 0.3.0.17 pamiętała tylko ostatni wpisany adres
+    out["servers"] = list(dict.fromkeys(k for k in servers if good_server(k)))[:SAVED_SERVERS]
+    saved = out["passwords"] if isinstance(out["passwords"], dict) else {}
+    saved = {str(k)[:ADDRESS_LIMIT + 6]: clean_password(v) for k, v in saved.items() if isinstance(v, str) and clean_password(v)}
+    others = [k for k in saved if k not in out["servers"]]
+    out["passwords"] = {k: saved[k] for k in others[-SAVED_PASSWORDS:] + [k for k in out["servers"] if k in saved]}
     return out
 
 
@@ -106,7 +133,7 @@ def load():
     try:
         data = read_json(settings_path())
     except (OSError, ValueError):
-        return dict(DEFAULTS)
+        return normalize({})
     return normalize(data)
 
 

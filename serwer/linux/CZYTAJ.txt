@@ -1,0 +1,66 @@
+Miśki LL – serwer gry na Linuksa (bez gry i bez okna)
+
+Potrzebny jest system z systemd i Python 3.11 lub nowszy (np. Ubuntu Server 24.04, Debian 12). Nic więcej.
+
+UWAGA: po pierwszej instalacji serwer jest ZAMKNIĘTY. Przyjmuje połączenia tylko z tego samego komputera, dopóki sam go nie
+otworzysz (niżej: OTWARCIE NA INTERNET).
+
+
+POMIAR (czy ten komputer wystarczy, ok. 2 minuty)
+  Najlepiej przed instalacją. Gdy serwer już działa, na czas pomiaru zatrzymaj go: sudo systemctl stop miski-ll
+     python3 zmierz_serwer.py
+  Wynik jest na ekranie i w pliku wynik_pomiaru.txt.
+
+INSTALACJA I AKTUALIZACJA (tak samo)
+  1. Na swoim komputerze (NAZWA i ADRES podaje dostawca VPS, WERSJA to numer z nazwy pliku):
+       scp MiskiLL-Serwer-Linux-WERSJA.zip NAZWA@ADRES:
+       ssh NAZWA@ADRES
+  2. Na serwerze:
+       python3 -m zipfile -e MiskiLL-Serwer-Linux-WERSJA.zip .
+       cd miski-ll-serwer
+       sudo sh instaluj.sh
+  Aktualizacja nie zmienia ustawień, blokad, statystyk ani własnych map.
+
+OBSŁUGA
+  sudo systemctl status miski-ll       czy działa
+  sudo systemctl restart miski-ll      ponowny start (np. po zmianie ustawień)
+  sudo systemctl stop miski-ll         zatrzymanie
+  sudo journalctl -u miski-ll -f       dziennik na żywo
+
+OTWARCIE NA INTERNET
+  1. W serwer.cfg ustaw:
+       haslo "TU WPISZ HASŁO"     (zalecane; podaj je tylko graczom i nie używaj hasła z innego miejsca)
+       adres ""                   (puste = serwer przyjmuje graczy z internetu)
+  2. sudo systemctl restart miski-ll
+  3. Otwórz port w zaporze (tylko UDP 27960; portu 27961 nie otwieraj):
+       sudo ufw allow 27960/udp
+     Jeśli dostawca ma własną zaporę w panelu, otwórz ten port także tam.
+  4. W grze: zakładka „Internet”, wpisz IP, port i hasło, „Sprawdź”, potem „Dodaj”.
+  Zamknięcie: ustaw z powrotem adres "127.0.0.1" i uruchom serwer ponownie.
+  Gra i serwer muszą mieć tę samą wersję.
+
+INNY PORT
+  W serwer.cfg zmień port "27960" na inny (nie 27961), uruchom serwer ponownie i otwórz nowy port w zaporze.
+  Domyślny port wraca, gdy wpiszesz 27960 albo skasujesz tę linię. Gracze zmieniają port w grze: „Internet” i „Modyfikuj”.
+
+ZARZĄDZANIE Z DOMU (nieobowiązkowe: ustawienia, restart i mapy z okna serwera na Twoim komputerze)
+  1. W serwer.cfg ustaw (hasło 12-40 znaków, INNE niż hasło do gry; nie dawaj go graczom):
+       admin_login "TU WPISZ LOGIN"
+       admin_haslo "TU WPISZ HASŁO ADMINISTRATORA"
+  2. Uruchom serwer ponownie i otwórz ten sam port także dla TCP (również w panelu dostawcy):
+       sudo ufw allow 27960/tcp
+  3. Na swoim komputerze: „Serwer gry”, przycisk „Serwer w internecie…”.
+  Portu, adresu i danych administratora nie da się zmienić z domu. Wyłączenie: puste admin_login i admin_haslo.
+
+GDZIE CO JEST
+  /var/lib/miski-ll/serwer.cfg         ustawienia (tryb, mapa, boty, port, hasło...); zmiana: sudo nano /var/lib/miski-ll/serwer.cfg
+  /var/lib/miski-ll/Documents/MiskiLL/mapy   własne mapy
+  /var/lib/miski-ll/serwer.log         dziennik; są w nim adresy IP graczy, więc nie publikuj go (kasuje się sam najpóźniej
+                                       po ok. 14 dniach; journalctl ma własne ustawienia)
+  /opt/miski-ll                        program (przy aktualizacji wymieniany w całości)
+
+USUNIĘCIE
+  sudo systemctl disable --now miski-ll
+  sudo rm -r /opt/miski-ll /etc/systemd/system/miski-ll.service
+  sudo systemctl daemon-reload
+  Ustawienia i mapy zostają w /var/lib/miski-ll. Skasuj ten folder, jeśli też są niepotrzebne.

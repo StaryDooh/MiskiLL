@@ -39,7 +39,9 @@ from ai import LEVEL_MAX, LEVEL_MIN
 from common import GAME_VERSION, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, ROUND_MODES, TEAM_NAMES, TEST_BUILD
 import dziennik
 import mapa
+import okno_zarzadzania
 import server
+import settings
 from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX
 
 # „Żadna mapa wybrana do losowania nie ma trybu …” (0.3.0.9)
@@ -78,6 +80,7 @@ class ServerWindow(ctk.CTk):
         self.hover_line = None
         self.ban_window = None
         self.ip_window = None
+        self.remote_window = None
 
         self.title(f"{WINDOW_TITLE} {GAME_VERSION}" + (" – WERSJA TESTOWA" if TEST_BUILD else ""))
         # 0.3.0.7: na środku i u góry ekranu; położenie jest w pikselach ekranu, a rozmiar rośnie ze skalowaniem Windows
@@ -162,6 +165,20 @@ class ServerWindow(ctk.CTk):
         self.fuse_label, self.fuse = self.bomb_slider(0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
         self.alone_label, self.alone = self.bomb_slider(2, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
 
+        # 0.3.0.17: hasło serwera i port (hasło widoczne, bo trzeba je podać graczom)
+        password_box = ctk.CTkFrame(form, fg_color="transparent")
+        password_box.grid(row=12, column=0, columnspan=2, sticky="ew", padx=8, pady=(14, 0))
+        password_box.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(password_box, text="Hasło:").grid(row=0, column=0, padx=(0, 8))
+        self.password = ctk.CTkEntry(password_box, placeholder_text="puste = bez hasła")
+        self.password.grid(row=0, column=1, columnspan=2, sticky="ew")
+        # port serwera i powrót do domyślnego
+        ctk.CTkLabel(password_box, text="Port:").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
+        self.port = ctk.CTkEntry(password_box, width=80)
+        self.port.grid(row=1, column=1, sticky="ew", pady=(8, 0))
+        ctk.CTkButton(password_box, text=f"Domyślny ({server.GAME_PORT})", width=130, fg_color="gray35", hover_color="gray25",
+                      command=lambda: self.set_port(server.GAME_PORT)).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
+
         # 0.0.6.37: przedrostek „Bot-” przed imionami botów (włączony – „Bot-Gumiś”, wyłączony – „Gumiś”)
         self.prefix = ctk.CTkCheckBox(form, text="Przedrostek „Bot-” przed imionami botów")
         self.prefix.grid(row=13, column=0, columnspan=2, sticky="w", padx=8, pady=(14, 0))
@@ -228,11 +245,9 @@ class ServerWindow(ctk.CTk):
         self.status = ctk.CTkLabel(box, text="Uruchamiam serwer…", font=ctk.CTkFont(size=16, weight="bold"),
                                    justify="left", anchor="w")
         self.status.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 0))
-        ip = server.local_ip()
-        addr = f"Adres tego komputera: {ip}, port {self.args.port}" if ip else f"Port {self.args.port}"
-        self.address = ctk.CTkLabel(box, text=addr + "   (gra zwykle znajduje serwer sama)",
-                                    text_color="gray70", anchor="w")
+        self.address = ctk.CTkLabel(box, text="", text_color="gray70", anchor="w")
         self.address.grid(row=1, column=0, sticky="ew", padx=14)
+        self.show_address()
         head = ctk.CTkFrame(box, fg_color="transparent")
         head.grid(row=2, column=0, sticky="ew", padx=14, pady=(10, 2))
         head.grid_columnconfigure(1, weight=1)
@@ -254,6 +269,9 @@ class ServerWindow(ctk.CTk):
             row=4, column=0, sticky="ew", padx=14, pady=(10, 0))
         self.log = ctk.CTkTextbox(box, font=ctk.CTkFont(family="Consolas", size=12), wrap="word")
         self.log.grid(row=5, column=0, sticky="nsew", padx=14, pady=(0, 14))
+        # 0.3.0.21: ustawienia, restart i mapy serwera na VPS
+        ctk.CTkButton(box, text="Serwer w internecie…", width=180, command=self.open_remote_window).grid(
+            row=6, column=0, sticky="e", padx=14, pady=(0, 14))
         for tb in (self.players, self.log):
             tb.configure(state="disabled")
 
@@ -333,6 +351,15 @@ class ServerWindow(ctk.CTk):
         self.vote_warning.configure(text=text, text_color=color)
         (self.vote_warning.grid if text else self.vote_warning.grid_remove)()
 
+    def show_address(self):
+        ip = server.local_ip()
+        addr = f"Adres tego komputera: {ip}, port {self.args.port}" if ip else f"Port {self.args.port}"
+        self.address.configure(text=addr + "   (gra zwykle znajduje serwer sama)")
+
+    def set_port(self, port):
+        self.port.delete(0, "end")
+        self.port.insert(0, str(port))
+
     def show_cfg(self, cfg):
         every = cfg.get("wyrownywanie", 0)
         teams = server.TEAMS_AUTO if every else cfg.get("druzyny", server.TEAMS_AUTO)     # wyrównywanie = zawsze autobalans
@@ -351,6 +378,10 @@ class ServerWindow(ctk.CTk):
         self.level.set(cfg["poziom"])
         self.fuse.set(cfg["wybuch"])
         self.alone.set(cfg["boty_same"])
+        self.password.delete(0, "end")
+        if cfg["haslo"]:                            # pusty wpis zasłoniłby podpowiedź
+            self.password.insert(0, cfg["haslo"])
+        self.set_port(cfg["port"])
         (self.prefix.select if cfg.get("przedrostek", True) else self.prefix.deselect)()
         self.update_labels()
 
@@ -406,7 +437,9 @@ class ServerWindow(ctk.CTk):
                 "fragi_druzyn": self.limits[MODE_TDM], "rundy": self.limits[MODE_BOMB],
                 "wybuch": round(self.fuse.get()), "boty_same": round(self.alone.get()),
                 "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
-                "druzyny": TEAM_LABELS[self.teams_btn.get()], "wyrownywanie": self.skill_every()}
+                "druzyny": TEAM_LABELS[self.teams_btn.get()], "wyrownywanie": self.skill_every(),
+                "haslo": settings.clean_password(self.password.get()),
+                "port": BY_NAME["port"].parse(self.port.get().strip() or str(server.GAME_PORT))[0]}
 
     def say(self, text, error=False):
         self.note.configure(text=text, text_color="#ff7b6b" if error else ("gray10", "gray90"))
@@ -424,11 +457,20 @@ class ServerWindow(ctk.CTk):
             ok = False
         self.say("Po zapisaniu pliku kliknij [Restart]." if ok else f"Plik ustawień: {path}", error=not ok)
 
+    def open_remote_window(self):
+        """Zarządzanie serwerem na innym komputerze; z serwerem w tym oknie nie ma nic wspólnego."""
+        if self.remote_window is not None and self.remote_window.winfo_exists():
+            self.remote_window.focus()
+            return
+        self.remote_window = okno_zarzadzania.RemoteWindow(self, self.args.config.path)
+
     # --- serwer ------------------------------------------------------------
     def first_start(self):
         self.write_log(f"Plik ustawień serwera: {self.args.config.path}")
         for text in self.start_warnings:
             self.write_log("UWAGA – " + text)
+        if self.cfg["admin_login"] or self.cfg["admin_haslo"]:
+            self.write_log("admin_login i admin_haslo działają tylko w serwerze bez okna (np. na VPS); tym serwerem steruje to okno.")
         self.start_first_game()
         self.baseline = self.chosen_cfg()          # co okno pokazuje przed zmianami administratora
 
@@ -454,7 +496,7 @@ class ServerWindow(ctk.CTk):
         for text in problems:
             self.write_log("UWAGA – " + text)
         try:
-            game = server.GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
+            game = server.GameServer(cfg["port"], game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
                                      log_fn=self.lines.put, banned=self.banned, banned_ips=self.banned_ips,
                                      idle_timeout=cfg["bezczynnosc"],
                                      frag_limit=cfg.get("fragi", server.FRAG_LIMIT),
@@ -462,15 +504,19 @@ class ServerWindow(ctk.CTk):
                                      bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"],
                                      bot_prefix=cfg.get("przedrostek", True),
                                      team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE,
-                                     skill_every=cfg["wyrownywanie"], stats=self.stats, vote_maps=vote_maps)
+                                     skill_every=cfg["wyrownywanie"], stats=self.stats, vote_maps=vote_maps,
+                                     address=cfg["adres"], password=cfg["haslo"], max_players=cfg["limit_graczy"],
+                                     max_per_address=cfg["limit_z_adresu"])
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
-            self.say(f"Port {self.args.port} jest zajęty ({exc}). Używa go inny program – może serwer "
+            self.say(f"Port {cfg['port']} jest zajęty ({exc}). Używa go inny program – może serwer "
                      f"uruchomiony z wiersza poleceń? Zamknij go i kliknij [Restart].", error=True)
             return False
         self.cfg = dict(cfg)
         self.game = game
+        self.args.port = cfg["port"]
+        self.show_address()
         self.stop = threading.Event()
         self.thread = threading.Thread(target=game.run, args=(self.stop, self.lock), daemon=True)
         self.thread.start()
@@ -486,17 +532,17 @@ class ServerWindow(ctk.CTk):
             name, mode = self.game.map.name, self.game.mode
         cfg = self.cfg
         label = "flagi (CTF)" if mode == MODE_CTF else MODE_NAMES[mode].lower()
-        text = f"Działa: {name} · {label} · botów {cfg['boty']} · poziom {cfg['poziom']}"
+        text = f"Działa: {name} · {label} · botów {cfg['boty']} · poziom {cfg['poziom']}" + (" · na hasło" if cfg["haslo"] else "")
         if text != self.status.cget("text"):
             self.status.configure(text=text)
 
-    def shutdown(self, notify):
+    def shutdown(self, notify, new_port=None):
         if self.game is None:
             return
         self.stop.set()
         self.thread.join(timeout=2)
         if notify:
-            self.game.close()
+            self.game.close(new_port)
         else:
             self.game.sock.close()
             self.game.beacon.close()
@@ -513,6 +559,10 @@ class ServerWindow(ctk.CTk):
         if self.vote_checks and not self.checked_maps():
             self.say("Zaznacz przynajmniej jedną mapę do losowania (na dole ustawień).", error=True)
             return
+        typed = self.port.get().strip()
+        if typed and BY_NAME["port"].parse(typed)[1]:
+            self.say(f"Port to liczba od 1 do 65535, ale nie {server.DISCOVERY_PORT} (tam gra szuka serwerów w sieci).", error=True)
+            return
         chosen = self.chosen_cfg()
         changed = {k: v for k, v in chosen.items() if v != self.baseline[k]}
         if "wyrownywanie" in changed:               # w pliku mogło być „druzyny wybor”, a okno pokazywało autobalans
@@ -520,11 +570,14 @@ class ServerWindow(ctk.CTk):
         fresh = self.read_config_file()
         edited = {k: v for k, v in fresh.items() if v != self.file_cfg[k]}
         cfg = {**self.cfg, **edited, **changed}
-        if cfg["port"] != self.args.port:
-            self.write_log(f"Nowy port ({cfg['port']}) zacznie działać po zamknięciu i ponownym otwarciu okna serwera.")
-            cfg["port"] = self.args.port
         cfg["mapa"] = mapa.canonical_key(cfg["mapa"]) or cfg["mapa"]
         game_map, error = server.read_map(cfg["mapa"], cfg["tryb"])   # serwer gra dalej
+        if game_map is not None and cfg["port"] != self.args.port:
+            problem = server.port_problem(cfg["port"], cfg["adres"])    # serwer gra dalej na starym porcie
+            if problem:
+                self.say(problem, error=True)
+                self.write_log(problem)
+                return
         if game_map is not None and self.game is not None:
             with self.lock:                         # dziennik zdarzeń serwera – krótko, pod blokadą
                 self.game.add_event(f"Serwer uruchomi się ponownie za {RESTART_DELAY} s (mapa: {game_map.name})")
@@ -560,7 +613,7 @@ class ServerWindow(ctk.CTk):
             return
         cfg, game_map, (changed, fresh, baseline) = self.pending
         self.pending = None
-        self.shutdown(notify=True)
+        self.shutdown(notify=True, new_port=cfg["port"])
         time.sleep(0.2)                              # stary port zwalnia się w mgnieniu oka
         self.write_log("— restart serwera —")
         if self.launch(cfg, game_map):

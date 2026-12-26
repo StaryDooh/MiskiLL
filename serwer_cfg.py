@@ -12,12 +12,13 @@ jakie zostawił właściciel. Błędna wartość nie zatrzymuje serwera: dostaje
 najbliższą dozwoloną), a do dziennika trafia ostrzeżenie z numerem linii.
 """
 import difflib
+import ipaddress
 import os
 import re
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, read_json, write_file
+from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, DISCOVERY_PORT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MAX_PER_ADDRESS, MAX_PLAYERS, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, read_json, write_file
 
 FILE_NAME = "serwer.cfg"
 FRAG_LIMIT_MAX = 50                          # najwięcej fragów do wygranej, jakie da się ustawić
@@ -26,16 +27,27 @@ BOMB_FUSE_MIN, BOMB_FUSE_MAX = 15, 180       # podkładanie bomby: ile sekund od
 BOTS_ALONE_MIN, BOTS_ALONE_MAX = 5, 120      # podkładanie bomby: ile sekund boty grają bez ludzi
 ROUNDS_LIMIT_MAX = 20                        # ...i wygranych krótkich rund (podkładanie bomby)
 TEAMS_AUTO, TEAMS_CHOICE = "auto", "wybor"   # 0.1.1.0: kto dobiera drużyny
+ADMIN_PASSWORD_MIN = 12                      # 0.3.0.21: krótszego hasła administratora serwer nie przyjmuje
 FIRST_MAP = "lesna_polana_32_21.json"        # pierwsze uruchomienie: mała, prosta mapa
+
+
+def clean_address(text):
+    """(adres, opis błędu albo None). Pomyłka nie może otworzyć serwera na internet, więc zły adres = tylko ten komputer."""
+    try:
+        return (str(ipaddress.IPv4Address(text)) if text else ""), None
+    except ValueError:
+        return "127.0.0.1", "to nie jest adres IPv4; przyjmuję 127.0.0.1, czyli tylko gry z tego komputera"
 
 
 class Setting:
     """Jedno ustawienie: nazwa, wartość domyślna, opis (komentarz w pliku) i dozwolone wartości:
     zakres (low, high) dla liczb (z off_zero także 0 = wyłączone), lista choices dla słów, bool = tak/nie, inaczej dowolny tekst."""
 
-    def __init__(self, name, default, about, low=None, high=None, choices=None, off_zero=False):
+    def __init__(self, name, default, about, low=None, high=None, choices=None, off_zero=False, clean=None, forbidden=None):
         self.name, self.default, self.about = name, default, about
         self.low, self.high, self.choices, self.off_zero = low, high, choices, off_zero
+        self.forbidden = forbidden   # liczba z zakresu, której nie wolno użyć
+        self.clean = clean       # dla tekstu: funkcja tekst -> (wartość, opis błędu albo None)
 
     def clamp(self, number):
         """Najbliższa dozwolona liczba."""
@@ -54,6 +66,8 @@ class Setting:
             allowed = f"od {self.low} do {self.high}" + (" albo 0" if self.off_zero else "")
             if not re.fullmatch(r"[+-]?[0-9]{1,9}", text):
                 return self.default, f"to musi być liczba {allowed}; przyjmuję {self.default}"
+            if int(text) == self.forbidden:
+                return self.default, f"tej liczby nie można użyć; przyjmuję {self.default}"
             value = self.clamp(int(text))
             if value != int(text):
                 return value, f"dozwolone są liczby {allowed}; przyjmuję {value}"
@@ -64,14 +78,14 @@ class Setting:
                 return word, None
             allowed = " albo ".join(f"„{c}”" for c in self.choices)
             return self.default, f"może być tylko {allowed}; przyjmuję „{self.default}”"
-        return text, None
+        return self.clean(text) if self.clean else (text, None)
 
     def valid(self, value):
         """Czy wartość ze starego serwer.json (już z typem) nadaje się do przeniesienia."""
         if type(value) is not type(self.default):
             return False
         if self.low is not None:
-            return self.clamp(value) == value
+            return self.clamp(value) == value != self.forbidden
         return not self.choices or value in self.choices
 
     @staticmethod
@@ -83,8 +97,16 @@ class Setting:
 
 
 SETTINGS = [
-    Setting("port", GAME_PORT, ["Port UDP, na którym działa serwer (nie 27961 – tam gra szuka serwerów w sieci domowej).",
-                                "Na serwerze z zaporą trzeba ten port otworzyć dla UDP."], 1, 65535),
+    Setting("port", GAME_PORT, [f"Port UDP, na którym działa serwer: 1–65535, zwykle {GAME_PORT} (nie {DISCOVERY_PORT} – tam gra szuka serwerów w sieci domowej).",
+                                "Na serwerze z zaporą trzeba ten port otworzyć dla UDP."], 1, 65535, forbidden=DISCOVERY_PORT),
+    Setting("adres", "", ["Na którym adresie IP tego komputera serwer przyjmuje graczy: puste = na każdym,",
+                          "127.0.0.1 = tylko gry z tego komputera (z sieci i z internetu nikt nie wejdzie)."], clean=clean_address),
+    Setting("haslo", "", [f"Hasło do serwera (najwyżej {settings.PASSWORD_LIMIT} znaków, bez cudzysłowu); puste = serwer bez hasła.",
+                          "Gra zapyta o nie przy wejściu. Nie używaj tu hasła, które masz gdzieś indziej."],
+            clean=lambda text: (settings.clean_password(text), None)),
+    Setting("limit_graczy", MAX_PLAYERS, ["Ilu ludzi może grać naraz (1–32); boty się nie liczą"], 1, 32),
+    Setting("limit_z_adresu", MAX_PER_ADDRESS, ["Ilu ludzi może grać naraz z jednego adresu IP (1–32). W internecie cały dom ma zwykle jeden adres,",
+                                                "a w sieci domowej każdy komputer ma własny."], 1, 32),
     Setting("mapa", FIRST_MAP, ["Mapa na start: nazwa pliku z folderu „mapy” obok serwera.",
                                 "Mapa z folderu Dokumenty/MiskiLL/mapy: moje/plik.json, pobrana z innego serwera: pobrane/plik.json",
                                 "Można też podać pełną ścieżkę do pliku."]),
@@ -112,6 +134,13 @@ SETTINGS = [
     Setting("poziom", 30, [f"Poziom botów, czyli ile strzałów na 100 trafiają ({LEVEL_MIN}–{LEVEL_MAX})"], LEVEL_MIN, LEVEL_MAX),
     Setting("przedrostek", True, ["Przedrostek „Bot-” przed imionami botów: tak = „Bot-Gumiś”, nie = „Gumiś”"]),
     Setting("bezczynnosc", IDLE_TIMEOUT, ["Po ilu sekundach bez ruchu gracz wylatuje z gry (0 = nigdy)"], 0, 3600),
+    Setting("admin_login", "", ["Zdalne zarządzanie serwerem bez okna (np. na VPS): login administratora; puste = wyłączone.",
+                                "Łączy się z nim okno serwera na innym komputerze: przycisk „Serwer w internecie”.",
+                                "Działa na porcie TCP o tym samym numerze co port gry; trzeba go otworzyć w zaporze."],
+            clean=lambda text: (settings.clean_password(text), None)),
+    Setting("admin_haslo", "", [f"Hasło administratora ({ADMIN_PASSWORD_MIN}–{settings.PASSWORD_LIMIT} znaków, bez cudzysłowu). Musi być inne niż hasło do gry",
+                                "i trudne do zgadnięcia: kto je zna, może zmienić ustawienia i mapy. Nie podawaj go graczom."],
+            clean=lambda text: (settings.clean_password(text), None)),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
 DEFAULTS = {s.name: s.default for s in SETTINGS}
@@ -121,8 +150,8 @@ HEADER = """\
 //
 // Ten plik można zmieniać w Notatniku albo dowolnym innym edytorze tekstu.
 // W każdej linii jest jedno ustawienie: nazwa "wartość". Linie zaczynające się od // to komentarze.
-// Zmiany działają po ponownym uruchomieniu serwera (w oknie serwera wystarczy [Restart]; port – dopiero
-// po zamknięciu i ponownym otwarciu okna).
+// Zmiany działają po ponownym uruchomieniu serwera (w oknie serwera wystarczy [Restart]).
+// Ustawienie domyślne wraca, gdy skasujesz jego linię.
 // Gdy skasujesz ten plik, serwer utworzy nowy z ustawieniami początkowymi.
 """
 
@@ -236,6 +265,15 @@ class ServerConfig:
         for s in SETTINGS:
             lines += self._block(s, values[s.name])
         return "\n".join(lines) + "\n"
+
+    def closed_at_first(self):
+        """Paczki z samym serwerem (0.3.0.17): dopóki w pliku nie ma ustawienia „adres”, serwer przyjmuje tylko gry z tego
+        komputera. Otwarcie na internet to decyzja właściciela, a nie skutek instalacji albo aktualizacji."""
+        chosen = os.path.exists(self.path) and "adres" in self._parse(self._read()[0])
+        self.load()
+        if not chosen:
+            self.save({"adres": "127.0.0.1"})
+        return self
 
     def save(self, changes, add_missing=False):
         """Wpisuje do pliku zmienione wartości ({nazwa: wartość}); reszta pliku zostaje bez zmian. True = zapisane."""

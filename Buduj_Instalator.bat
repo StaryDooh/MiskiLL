@@ -147,6 +147,11 @@ if not exist "dist\MiskiLL\MiskiLL.exe" (
     echo [BLAD] Brak dist\MiskiLL\MiskiLL.exe - gra nie zostala zbudowana.
     goto :fail
 )
+if not exist "dist\MiskiLL\Instrukcja_MiskiLL.pdf" (
+    echo [BLAD] Brak dist\MiskiLL\Instrukcja_MiskiLL.pdf - otwiera ja skrot "Instrukcja" w menu Start.
+    echo        Sprawdz, czy plik jest obok tego skryptu, i zbuduj gre od nowa, bez /bezexe.
+    goto :fail
+)
 
 rem --- 4. Instalator -------------------------------------------------
 echo [4/4] Buduje instalator ...
@@ -291,7 +296,7 @@ coll = COLLECT(
 import shutil  # noqa: E402
 
 out_dir = Path(DISTPATH) / DIST_NAME
-for doc in ("wersja.txt", "Instrukcja.txt", "Licencja.txt", "LICENSE", "README.md", "CHANGELOG.md", "edytor_map.html", "miski.ico"):
+for doc in ("wersja.txt", "Instrukcja_MiskiLL.pdf", "Licencja.txt", "LICENSE", "README.md", "CHANGELOG.md", "edytor_map.html", "miski.ico"):
     if (ROOT / doc).exists():
         shutil.copy2(ROOT / doc, out_dir / doc)
 # Teksty licencji uzytych bibliotek (folder "licencje" obok gry) - wymagane przez ich licencje.

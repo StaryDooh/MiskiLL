@@ -101,6 +101,8 @@ Type: files; Name: "{group}\{#AppName} – edytor map.lnk"
 ; 0.0.6.12: wszystkie stare mapy w folderze gry są usuwane przed instalacją (mapy przerobione pod nowe bronie);
 ; instalator kopiuje potem tylko nowe. Mapy w Dokumenty\MiskiLL\mapy zostają nietknięte.
 Type: filesandordirs; Name: "{app}\mapy"
+; 0.3.0.20: instrukcja jest w Instrukcja_MiskiLL.pdf; stary plik tekstowy znika przy aktualizacji
+Type: files; Name: "{app}\Instrukcja.txt"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -110,7 +112,7 @@ Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Co
 Name: "{group}\Serwer gry"; Filename: "{app}\{#ServerExe}"; WorkingDir: "{app}"; Comment: "Załóż grę w sieci domowej (z botami)"
 ; „Edytor map” i „Moje mapy” przez serwer: najpierw zakłada Dokumenty\MiskiLL\mapy osoby, która kliknęła
 Name: "{group}\Edytor map"; Filename: "{app}\{#ServerExe}"; Parameters: "--edytor"; WorkingDir: "{app}"; IconFilename: "{app}\miski.ico"; Comment: "Twórz własne mapy w przeglądarce"
-Name: "{group}\Instrukcja"; Filename: "{app}\Instrukcja.txt"; Comment: "Jak włączyć serwer, dodać boty i zagrać"
+Name: "{group}\Instrukcja"; Filename: "{app}\Instrukcja_MiskiLL.pdf"; Comment: "Jak włączyć serwer, dodać boty i zagrać (PDF)"
 ; skrót internetowy (.url) do najnowszego wydania gry na GitHubie
 Name: "{group}\Aktualizacja"; Filename: "{#UpdatesURL}"
 ; skrót internetowy do zgłoszeń na GitHubie (od 0.2.1.4)
@@ -125,7 +127,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#ServerExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Check: FirewallWanted
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Check: FirewallWanted
-Filename: "{app}\Instrukcja.txt"; Description: "Pokaż instrukcję"; Flags: postinstall shellexec skipifsilent nowait unchecked
+Filename: "{app}\Instrukcja_MiskiLL.pdf"; Description: "Pokaż instrukcję"; Flags: postinstall shellexec skipifsilent nowait unchecked
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

@@ -1,4 +1,4 @@
-"""Ekran startowy z logo autora (0.3.0.10): widać go od otwarcia okna, przez szukanie serwera i wczytywanie, aż do gry.
+"""Ekran startowy z logo autora (0.3.0.10): widać go od otwarcia okna do końca wczytywania, aż do karty wyboru serwera.
 
 Zasłania całe okno (także napisy gry i menu). Znika, gdy świat jest gotowy, ale nie wcześniej niż po MIN_TIME od
 pokazania – żeby dało się przeczytać napis. Gdy serwera nie ma, znika po WAIT_FOR_WORLD od końca wczytywania

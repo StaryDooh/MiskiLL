@@ -37,6 +37,7 @@ Założenia:
 """
 import argparse
 import functools
+import hmac
 import ipaddress
 import re
 import threading
@@ -44,17 +45,19 @@ import unicodedata
 import math
 import os
 import random
+import secrets
 import select
 import signal
 import socket
 import sys
 import time
 import traceback
+from collections import deque
 from typing import NamedTuple
 
 from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_level
 from common import (
-    BEAR_HEIGHT, BEAR_SPACING, BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, DISCOVERY_PORT, EYE_HEIGHT, 
+    BEAR_HEIGHT, BEAR_SPACING, BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, MAX_PER_ADDRESS, MAX_PLAYERS, DISCOVERY_PORT, EYE_HEIGHT, 
     GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
     TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
     FRAG_LIMIT, ROUND_MODES, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, TEAMPLAY_MODES, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
@@ -68,10 +71,11 @@ from common import (
 import dziennik
 import mapa
 import settings
+import zarzadzanie
 from serwer_cfg import BY_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
 from statystyki import FILE_NAME as STATS_FILE, PlayerStats, split_teams
 from tryby import RULES, count_word
-from siec import beacon_message, broadcast_addresses, computer_name, local_addresses, local_ip, new_server_id
+from siec import beacon_message, broadcast_addresses, computer_name, local_addresses, local_ip, new_server_id, password_key, password_proof
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
 IP_BAN_MESSAGE = "Ten komputer ma zakaz gry na tym serwerze!"   # widzi gracz z zablokowanym adresem IP
@@ -84,9 +88,28 @@ MAPS_WAIT = 10.0          # 0.2.1.4: tyle s głosowanie czeka na wczytanie map w
 BOT_PLANS = 2             # 0.2.1.4: tyle botów w jednym ticku może wylosować nowy cel wędrówki i policzyć drogę
 SHY_NAME = "Wstydliwy_"   # 0.0.6.40: pusta nazwa (albo sam „Bot-”) – „Wstydliwy_1”, „Wstydliwy_2”…
 IDLE_TURN = 0.02          # tyle radianów (ok. 1°) trzeba się obrócić, żeby liczyło się jako ruch
-FOLLOW_GRACE = 1.0         # po tylu sekundach rozjazdu serwer przyjmuje pozycję klienta
+# 0.3.0.17: ruch człowieka (follow_client). Serwer sam biegnie misiem do miejsca, które podaje gra, więc miś nie może
+# się przenieść ani przejść przez ścianę.
+FOLLOW_GRACE = 2.5         # po tylu sekundach rozjazdu serwer odsyła grze poprawną pozycję (miś zdąży dogonić grę po 1,5 s ciszy)
+FOLLOW_FAR = 6.0           # ...a przy tak dużym (kratki) od razu
+RUN_SLACK = 1.25           # serwer pozwala biec o tyle szybciej niż MOVE_SPEED (nierówne pakiety, odpychanie misiów)
+RUN_SPARE = 2.0            # zapas drogi w kratkach na pakiety, które przyszły naraz
+RUN_SILENCE = 2.0          # po ciszy w sieci miś może nadrobić najwyżej tyle sekund biegu
+RUN_STEP = 0.25            # co tyle kratek serwer sprawdza ściany i podłogę
+SMALL_GAP = 0.35           # ok. dwa pakiety biegu: tyle przyjmujemy bez sprawdzania drogi (rogi ścian)
+FIX_REPEAT = 0.15          # co tyle sekund powtarzamy poprawkę pozycji, aż gra ją potwierdzi
+# 0.3.0.17: wejście do gry
+WRONG_PASSWORDS = 5        # po tylu różnych złych hasłach z jednego adresu IP...
+PASSWORD_PAUSE = 30.0      # ...tyle sekund przerwy
+PASSWORD_MEMORY = 600.0    # po tylu sekundach bez pomyłki złe hasła idą w niepamięć
+RENAME_EVERY = 5.0         # nick można zmienić raz na tyle sekund (późniejsza prośba czeka)
+BAN_LOG_EVERY = 30.0       # próba wejścia zablokowanego gracza trafia do dziennika najwyżej co tyle sekund
+LOG_DAYS = 7              # tyle dni ma najwyżej jeden plik dziennika serwera (są w nim adresy IP graczy; plików jest dwa)
+TIDY_EVERY = 600.0        # co tyle sekund sprawdzamy, czy dziennik nie jest za stary
+PING_EVERY = 1.0           # co tyle sekund mierzymy opóźnienie każdego gracza
 # 0.0.6.18: kompensacja opóźnienia strzałów ludzi (rewind_positions)
 REWIND_MAX = 9             # najdalej tyle ticków wstecz (0,3 s) – starszy obraz nie liczy się
+REWIND_SPARE = 6           # 0.3.0.17: ...i nie dalej niż opóźnienie gracza + tyle ticków (3 na płynny obraz w grze, 3 na nierówne pakiety)
 REWIND_HISTORY = 16        # ile ostatnich ticków pozycji pamiętamy
 MAX_CATCH_UP = 5           # najwięcej zaległych ticków liczonych naraz (potem jeden wspólny stan do graczy)
 MAX_WAIT = 0.1             # najdłuższe czekanie na pakiet naraz (tak szybko pętla zauważa zatrzymanie serwera)
@@ -370,6 +393,16 @@ class Player:
         self.input_seq = None      # 0.0.6.32: numer ostatniego przyjętego pakietu "input" ("q"); None = nieznany
         self.last_move = clock()
         self.behind_since = None    # od kiedy serwer nie nadąża za pozycją klienta
+        self.run_left = RUN_SPARE   # 0.3.0.17: ile kratek miś może teraz przebiec (follow_client)
+        self.fix = 0                # numer ostatniej poprawki pozycji wysłanej do gry...
+        self.fix_waits = False      # ...czy gra jeszcze jej nie potwierdziła...
+        self.fix_sent = 0.0         # ...i kiedy ją ostatnio wysłaliśmy
+        self.scope = False          # czy poprzedni pakiet mówił, że gracz patrzy przez lunetę
+        self.pings = {}             # numer -> kiedy wysłany
+        self.lags = deque(maxlen=5)   # ostatnie zmierzone opóźnienia (sekundy, tam i z powrotem)
+        self.next_ping = 0.0
+        self.renamed_at = -RENAME_EVERY   # ostatnia zmiana nicku...
+        self.new_name = None        # ...i nick, który czeka na swoją kolej
         self.last_active = clock()  # kiedy gracz ostatnio chodził, obracał się albo strzelał
         self.idle_ref = None        # (x, y, z, a, p) z chwili ostatniej aktywności
         self.session = ""           # losowy identyfikator uruchomienia gry (z "hello"); boty i stare gry – pusty
@@ -464,25 +497,38 @@ class Drop:
         self.weapon, self.ammo, self.until, self.ready = weapon, ammo, until, ready
 
 
-def open_game_socket(port):
+def open_game_socket(port, address=""):
     """Gniazdo gry na wyłączność: drugi program na tym samym porcie dostanie błąd (OSError).
 
     Celowo bez SO_REUSEADDR: dla UDP nie jest potrzebne (nie ma stanu TIME_WAIT, port wolny
     od razu po zamknięciu), a pozwala dwóm serwerom zająć ten sam port – na Windows zawsze,
     na Linuksie gdy oba je ustawią. Pakiety graczy rozjeżdżały się wtedy losowo między serwery.
     Na Windows SO_EXCLUSIVEADDRUSE dodatkowo nie pozwala nikomu „podpiąć się” pod nasz port.
+    address – na którym adresie tego komputera słuchać ("" = na wszystkich, opcja --adres).
     """
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):             # tylko Windows
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        sock.bind(("0.0.0.0", port))
+        sock.bind((address or "0.0.0.0", port))
     except OSError:
         sock.close()
         raise
     enlarge_buffers(sock)
     quiet_udp_errors(sock)
     return sock
+
+
+def local_address(text):
+    """Adres IPv4 z opcji --adres; zły tekst = błąd opcji (argparse)."""
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"„{text}” to nie jest adres IPv4, np. 127.0.0.1") from None
+
+
+def is_loopback(address):
+    return bool(address) and ipaddress.IPv4Address(address).is_loopback
 
 
 # --- tylko jedna kopia serwera na danym porcie ---------------------------
@@ -494,10 +540,11 @@ def acquire_single_instance(port):
 
     Windows: nazwany mutex (znika sam, gdy program się zamknie – także po awarii).
     Linux/macOS: blokada pliku (flock) w folderze ustawień – też zwalniana przez system.
-    Serwery na różnych portach (--port) mogą działać obok siebie.
+    Serwery na różnych portach mogą działać obok siebie. Gdy ten program zmienia port (okno serwera, 0.3.0.17),
+    blokada przechodzi na nowy port, a stary jest wolny.
     """
     global _instance_lock
-    if _instance_lock is not None:
+    if _instance_lock is not None and _instance_lock[0] == port:
         return True
     if sys.platform == "win32":
         import ctypes
@@ -511,7 +558,9 @@ def acquire_single_instance(port):
         if ctypes.get_last_error() == 183:    # ERROR_ALREADY_EXISTS
             kernel32.CloseHandle(handle)
             return False
-        _instance_lock = handle
+        if _instance_lock is not None:
+            kernel32.CloseHandle(wintypes.HANDLE(_instance_lock[1]))
+        _instance_lock = port, handle
         return True
     try:
         import fcntl
@@ -524,8 +573,19 @@ def acquire_single_instance(port):
     except OSError:
         f.close()
         return False
-    _instance_lock = f
+    if _instance_lock is not None:
+        _instance_lock[1].close()
+    _instance_lock = port, f
     return True
+
+
+def port_problem(port, address=""):
+    """Dlaczego serwer nie może przejść na ten port ("" = może). Sprawdza go, zanim zamkniemy grę na starym (0.3.0.17)."""
+    try:
+        open_game_socket(port, address).close()
+    except OSError as exc:
+        return f"Portu {port} nie da się użyć ({exc}). Zajmuje go inny program albo system na niego nie pozwala."
+    return "" if acquire_single_instance(port) else already_running_text(port).split("\n")[0]
 
 
 def already_running_text(port):
@@ -628,8 +688,14 @@ class GameServer:
                  log_fn=None, banned=None, idle_timeout=IDLE_TIMEOUT, banned_ips=None, frag_limit=FRAG_LIMIT,
                  map_source=vote_candidates, bot_prefix=True, team_choice=False,
                  team_frag_limit=TEAM_FRAG_LIMIT, skill_every=0, stats=None, rounds_limit=ROUNDS_LIMIT, bots_alone=BOTS_ALONE,
-                 bomb_fuse=BOMB_FUSE, vote_maps=None):
+                 bomb_fuse=BOMB_FUSE, vote_maps=None, address="", password="", max_players=MAX_PLAYERS,
+                 max_per_address=MAX_PER_ADDRESS):
         self.port = port
+        self.secret = secrets.token_bytes(16)      # 0.3.0.17: z niego powstają znaczniki graczy (token)
+        self.password_key = password_key(password)   # b"" = serwer bez hasła
+        self.wrong_passwords = {}  # IP -> [ile różnych złych haseł, ostatni zły skrót, kiedy, do kiedy przerwa]
+        self.max_players, self.max_per_address = max_players, max_per_address
+        self.only_here = is_loopback(address)      # 0.3.0.16: serwer tylko dla gier z tego komputera
         self.bot_prefix = bool(bot_prefix)   # 0.0.6.37: czy boty mają przedrostek „Bot-” („Bot-Gumiś” albo „Gumiś”)
         # 0.1.1.0, tryby drużynowe: True – drużynę wybiera gracz (w granicach równych drużyn), False – autobalans bez pytania
         # 0.2.3.0: co tyle meczów wyrównanie drużyn według skuteczności (0 = nie); wtedy gracze nie wybierają drużyn
@@ -649,7 +715,7 @@ class GameServer:
         self.map_package = MapPackage(game_map)   # skrót mapy i kawałki do pobrania przez klientów
         self.banned = banned if banned is not None else BanList()   # zablokowane nicki
         self.banned_ips = banned_ips if banned_ips is not None else IpBanList()   # zablokowane adresy IP
-        self.ban_logged = {}       # addr -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem/IP
+        self.ban_logged = {}       # IP -> czas ostatniego wpisu o próbie wejścia z zablokowanym nickiem/IP
         self.net_errors, self.net_error_logged = 0, -NET_ERROR_LOG_EVERY   # 0.1.0.0: błędy gniazda (do dziennika)
         self.packet_errors, self.packet_error_logged = 0, -NET_ERROR_LOG_EVERY   # 0.2.1.0: pakiety, których obsługa rzuciła wyjątek
         self.rates, self.rates_since = {}, 0.0   # 0.2.1.1: ile pakietów w tej sekundzie przyszło z każdego adresu
@@ -659,7 +725,7 @@ class GameServer:
         self.log_fn = log_fn       # okno serwera dostaje tu każdy wpis dziennika
         self.bot_slots = max(0, bot_slots)
         self.bot_level = clamp_level(bot_level)     # celność botów w procentach (1–100)
-        self.sock = open_game_socket(port)
+        self.sock = open_game_socket(port, address)
         self.sock.setblocking(False)
         self.beacon = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.beacon.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -961,7 +1027,7 @@ class GameServer:
         p.spawn_id += 1
         p.last_move = p.last_active = clock()   # po odrodzeniu znowu pełne IDLE_TIMEOUT s
         p.idle_ref = None
-        p.behind_since = None
+        p.behind_since, p.fix_waits, p.run_left = None, False, RUN_SPARE
         if p.brain:
             p.brain.reset()
 
@@ -1021,7 +1087,9 @@ class GameServer:
         p.session = session
         p.last_seen = p.last_move = p.last_active = clock()
         p.idle_ref = None
-        p.behind_since = None
+        p.behind_since, p.fix_waits = None, False
+        p.pings.clear()
+        p.lags.clear()
         p.shot_seq = None                     # nowa gra liczy strzały od nowa
         p.input_seq = None                    # ...i pakiety też
         name = self.free_name(wanted, me=p)
@@ -1305,39 +1373,112 @@ class GameServer:
         self.rules.begin()
 
     # --- obsługa wiadomości ---------------------------------------------
-    def handle(self, msg, addr):
+    # --- wejście do gry (0.3.0.17) ----------------------------------------
+    def token(self, addr):
+        """Znacznik gry spod adresu addr. Zna go tylko ktoś, kto naprawdę odbiera pakiety pod tym adresem, więc nikt nie wejdzie
+        (i nie zamówi mapy) na cudzy adres ani nie podszyje się pod gracza. Liczony z adresu, więc nic nie trzeba pamiętać."""
+        return hmac.new(self.secret, f"{addr[0]}:{addr[1]}".encode(), "sha256").hexdigest()[:16]
+
+    def answer_stranger(self, msg, size, addr):
+        """Odpowiedź komuś, kto jeszcze nie pokazał znacznika: nigdy większa niż jego pakiet – inaczej serwer pomagałby
+        zasypywać danymi cudzy adres."""
+        data = encode(msg)
+        if len(data) <= size:
+            self.send(data, addr)
+
+    def password_fits(self, msg):
+        proof = msg.get("pw")
+        return not self.password_key or (isinstance(proof, str) and hmac.compare_digest(
+            proof.encode("utf-8", "replace"), password_proof(self.password_key, str(msg.get("k"))).encode()))
+
+    def check_password(self, msg, addr, now):
+        """Czy wpuścić nową grę; jeśli nie, odpowiada jej: podaj hasło, złe hasło albo poczekaj."""
+        if not self.password_key:
+            return True
+        proof = msg.get("pw")
+        wrong = self.wrong_passwords.get(addr[0])
+        if wrong is not None and now < wrong[3]:
+            self.send(encode({"t": "reject", "pw": "wait", "s": math.ceil(wrong[3] - now)}), addr)
+            return False
+        if self.password_fits(msg):
+            self.wrong_passwords.pop(addr[0], None)
+            return True
+        if not isinstance(proof, str) or not proof:
+            self.send(encode({"t": "reject", "pw": "ask"}), addr)
+            return False
+        if wrong is None:
+            self.wrong_passwords = {ip: w for ip, w in self.wrong_passwords.items() if now - w[2] < PASSWORD_MEMORY}
+            wrong = self.wrong_passwords[addr[0]] = [0, "", now, 0.0]
+        elif now - wrong[2] >= PASSWORD_MEMORY:
+            wrong[0] = 0
+        if proof != wrong[1]:                       # ten sam pakiet drugi raz to nie następna próba
+            wrong[0] += 1
+            wrong[1] = proof[:32]
+        wrong[2] = now
+        if wrong[0] >= WRONG_PASSWORDS:
+            wrong[0], wrong[1], wrong[3] = 0, "", now + PASSWORD_PAUSE
+            self.log(f"{WRONG_PASSWORDS} złych haseł z adresu {addr[0]} – przerwa {int(PASSWORD_PAUSE)} s")
+            self.send(encode({"t": "reject", "pw": "wait", "s": int(PASSWORD_PAUSE)}), addr)
+        else:
+            self.send(encode({"t": "reject", "pw": "wrong"}), addr)
+        return False
+
+    def no_room(self, addr):
+        """Dlaczego nie ma miejsca dla nowego gracza spod addr; "" = jest. Gry z tego samego komputera co serwer nie mają
+        limitu na adres (testy, bot.py)."""
+        humans = self.humans()
+        if len(humans) >= self.max_players:
+            return f"Serwer jest pełny (graczy: {self.max_players}). Spróbuję znowu za chwilę."
+        if not is_loopback(addr[0]) and sum(p.addr[0] == addr[0] for p in humans) >= self.max_per_address:
+            return f"Z Twojego domu (adresu IP) gra już {self.max_per_address} graczy i więcej się nie zmieści."
+        return ""
+
+    def log_banned(self, addr, text):
+        now = clock()
+        if now - self.ban_logged.get(addr[0], -BAN_LOG_EVERY) >= BAN_LOG_EVERY:
+            self.ban_logged = {ip: t for ip, t in self.ban_logged.items() if now - t < BAN_LOG_EVERY}
+            self.ban_logged[addr[0]] = now
+            self.log(text)
+
+    def handle(self, msg, addr, size=None):
+        """Jedna wiadomość od gry spod addr; size – ile bajtów miał pakiet."""
         t = msg.get("t")
+        key = msg.get("k")
+        if t == "hello" and msg.get("v") != PROTOCOL_VERSION:
+            self.answer_stranger({"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}, size or len(encode(msg)), addr)
+            return
+        if not isinstance(key, str) or not hmac.compare_digest(key.encode("utf-8", "replace"), self.token(addr).encode()):
+            if t == "hello":                        # pierwszy pakiet: gra powtórzy go ze znacznikiem
+                self.answer_stranger({"t": "token", "k": self.token(addr)}, size or len(encode(msg)), addr)
+            return
         if addr[0] in self.banned_ips:              # zablokowany komputer: nie wpuszczamy, mapy też nie dajemy
             if t == "hello":
                 self.send_ip_ban(addr)
-                now = clock()
-                if now - self.ban_logged.get(addr, 0.0) > 30:
-                    self.ban_logged[addr] = now
-                    name = settings.clean_name(msg.get("name") or "") or "?"
-                    self.log(f"Zablokowany adres {addr[0]} („{name}”) próbuje wejść – nie wpuszczam")
+                name = settings.clean_name(msg.get("name") or "") or "?"
+                self.log_banned(addr, f"Zablokowany adres {addr[0]} („{name}”) próbuje wejść – nie wpuszczam")
             return
         p = self.players.get(addr)
         if t == "hello":
-            if msg.get("v") != PROTOCOL_VERSION:
-                self.send(encode({"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}), addr)
-                return
             if p is None:
+                if not self.check_password(msg, addr, clock()):
+                    return
                 wanted = settings.clean_name(msg.get("name") or "")
                 if wanted in self.banned:            # zablokowany nick – także z kropką, cyfrą, cyrylicą…
-                    name = wanted
                     self.send_ban(addr)
-                    now = clock()
-                    if now - self.ban_logged.get(addr, 0.0) > 30:
-                        self.ban_logged[addr] = now
-                        self.log(f"Zablokowany nick „{name}” próbuje wejść – nie wpuszczam")
+                    self.log_banned(addr, f"Zablokowany nick „{wanted}” próbuje wejść – nie wpuszczam")
+                    return
+                session = clean_session(msg.get("sid"))
+                ghost = self.find_ghost(addr, wanted, session)
+                full = self.no_room(addr) if ghost is None else ""
+                if full:                             # przed pobieraniem mapy, żeby nie czekać na darmo
+                    self.send(encode({"t": "reject", "why": full, "full": 1}), addr)
                     return
                 if msg.get("map") != self.map_package.sha:
                     # klient nie ma jeszcze naszej mapy: podajemy nazwę i skrót, resztę pobierze sam
                     # ("mapget"); do gry wejdzie dopiero z mapą – nikt nie strzela do pobierającego
                     self.send(encode(self.map_package.info()), addr)
                     return
-                session = clean_session(msg.get("sid"))
-                p = self.find_ghost(addr, wanted, session)
+                p = ghost
                 if p is not None:                    # ta sama gra albo gra uruchomiona ponownie po awarii
                     self.take_over(p, addr, wanted, session)
                     self.send(encode({"t": "welcome", "id": p.id, "m": self.mode,
@@ -1365,23 +1506,26 @@ class GameServer:
         elif t == "mapget":
             if p is not None:
                 p.last_seen = clock()                 # pobiera nową mapę po głosowaniu – nie wyrzucamy
+            elif not self.password_fits(msg):
+                return                                # mapa też jest tylko dla tych, którzy znają hasło
             self.send_map_parts(msg, addr)
         elif p is None:
             return
         elif t == "input":
             p.last_seen = clock()
             self.apply_input(p, msg)
+        elif t == "pong":
+            sent = p.pings.pop(msg.get("n"), None) if isinstance(msg.get("n"), int) else None
+            if sent is not None:
+                p.lags.append(clock() - sent)
         elif t == "name":
             wanted = settings.clean_name(msg.get("name", ""))
             if wanted and wanted in self.banned:
                 self.add_event(f"{p.name} zmienia nazwę na zablokowaną i wylatuje z gry")
                 self.kick(p)
             else:                                  # 0.0.6.40: także pusta nazwa (dostaje „Wstydliwy_N”)
-                new = self.free_name(wanted, me=p)
-                p.wanted = self.wanted_base(wanted, new)
-                if new != p.name:
-                    self.add_event(f"{p.name} zmienia nazwę na {new}" + self.renamed_note(wanted, new))
-                    p.name = new
+                p.new_name = wanted                # 0.3.0.17: najwyżej raz na RENAME_EVERY s; liczy się ostatnia prośba
+                self.rename_waiting(p, clock())
         elif t == "vote":
             vote, i = self.vote, msg.get("i")
             if vote is not None and msg.get("id") == vote.id and not p.away and \
@@ -1396,6 +1540,30 @@ class GameServer:
         elif t == "bye":
             self.remove(addr, f"{p.name} wychodzi")
             self.sync_bots()
+
+    def rename_waiting(self, p, now):
+        """Zmienia nick, o który prosił gracz, jeśli od poprzedniej zmiany minęło RENAME_EVERY s."""
+        if p.new_name is None or now - p.renamed_at < RENAME_EVERY:
+            return
+        wanted, p.new_name = p.new_name, None
+        if wanted and wanted in self.banned:       # zablokowany, gdy czekał
+            return
+        new = self.free_name(wanted, me=p)
+        p.wanted = self.wanted_base(wanted, new)
+        if new != p.name:
+            self.add_event(f"{p.name} zmienia nazwę na {new}" + self.renamed_note(wanted, new))
+            p.name, p.renamed_at = new, now
+
+    def measure_lag(self, p, now):
+        """Mierzy opóźnienie gracza (tam i z powrotem) i mówi grze, ile wyszło ostatnio. Numer jest losowy, więc gra nie
+        odpowie, zanim pytanie do niej dojdzie."""
+        if now < p.next_ping:
+            return
+        p.next_ping = now + PING_EVERY
+        p.pings = {n: t for n, t in p.pings.items() if now - t < 3.0}
+        number = secrets.randbelow(10 ** 9)
+        p.pings[number] = now
+        self.send(encode({"t": "ping", "n": number, "ms": round(p.lags[-1] * 1000) if p.lags else -1}), p.addr)
 
     def send_map_parts(self, msg, addr):
         """Wysyła kawałki mapy, o które prosi klient (najwyżej MAP_REQUEST_PARTS naraz).
@@ -1548,6 +1716,7 @@ class GameServer:
             weapon = int(msg.get("w", WEAPON_PISTOL))
             zoom = bool(msg.get("zm", 0))
             using = bool(msg.get("u", 0))      # 0.3.0.0: trzyma E (podkłada albo rozbraja bombę)
+            fix = int(msg.get("f", 0))         # 0.3.0.17: ostatnia poprawka pozycji, którą gra przyjęła
             in_menu = bool(msg.get("mn", 0))   # 0.0.6.40: gracz ma otwarte menu Esc
             # 0.0.6.25: dokładnie którą chwilę (numer ticku z ułamkiem) klient rysuje – gra z płynnym odtwarzaniem ruchu
             # (0.0.6.18–0.0.6.24 wysyłały "vt" – numer ostatniego stanu; od 0.0.6.31 serwer już go nie czyta)
@@ -1572,7 +1741,10 @@ class GameServer:
         if p.owns(weapon):
             p.weapon = weapon
         p.using = using and not in_menu
-        p.zoom = zoom and p.weapon == WEAPON_SNIPER
+        # 0.3.0.17: o lunecie decyduje serwer: tylko snajpa, już przeładowana, i gracz musiał patrzeć przez nią wcześniej,
+        # a nie dopiero w pakiecie ze strzałem
+        scope = zoom and p.weapon == WEAPON_SNIPER and p.alive and self.can_fire(p, now)
+        p.scope, p.zoom = scope, scope and p.scope
         if in_menu != p.in_menu:                   # otwarcie / zamknięcie menu to też aktywność
             p.in_menu = in_menu
             p.last_active = now
@@ -1585,7 +1757,12 @@ class GameServer:
         # Pozycja ze starego życia (przed odrodzeniem) jest ignorowana.
         if sp == p.spawn_id and self.rules.frozen:   # odliczanie przed rundą: miś stoi na starcie, może się tylko rozglądać
             p.last_move = now
+        elif sp == p.spawn_id and p.fix_waits and fix < p.fix:
+            p.last_move = now                      # gra jeszcze nie wie, że serwer cofnął misia
+            if now - p.fix_sent >= FIX_REPEAT:
+                self.send_fix(p, now)
         elif sp == p.spawn_id:
+            p.fix_waits = False
             self.follow_client(p, x, y, z, now)
             # stopy nie niżej niż podłoga i nie wyżej niż skok (spadać wolno z każdej wysokości)
             ground = self.map.ground_height(p.x, p.y, min(z, p.z + MAX_JUMP_Z))
@@ -1620,7 +1797,9 @@ class GameServer:
         t = render_tick
         if t > newest + 0.5 or t < newest - REWIND_MAX:
             return None                             # dziwny numer (np. po restarcie serwera)
-        t = min(t, newest)
+        # 0.3.0.17: nie dalej, niż wynika ze zmierzonego opóźnienia tego gracza
+        limit = min(REWIND_MAX, max(shooter.lags) * TICK_RATE + REWIND_SPARE) if shooter.lags else REWIND_MAX
+        t = max(min(t, newest), newest - limit)
         older = newer = None
         for tick, snap in self.history:
             if tick <= t:
@@ -1647,32 +1826,57 @@ class GameServer:
         return out
 
     def follow_client(self, p, x, y, z, now):
-        """Przyjmuje pozycję od klienta, ale nie szybciej niż miś może biec.
+        """Prowadzi misia do miejsca (x, y), które podała gra – ale tylko tak daleko, jak mógł dobiec, i nie przez ściany.
 
-        Gdy klient jest dalej niż pozwala szybkość (np. odepchnął go inny miś stojący w tym samym
-        punkcie odrodzenia), serwer dochodzi do niego krokami zamiast stać w miejscu. Wcześniej
-        (do 0.0.2.1) serwer odrzucał taki ruch i już nigdy nie doganiał gracza: misia widziano
-        w starym miejscu, a strzały leciały stamtąd – kulki pędziły w bok albo do tyłu.
-        Jeśli mimo to rozjazd trwa dłużej niż FOLLOW_GRACE s (np. ściana po drodze),
-        serwer przyjmuje pozycję klienta.
-        """
-        dt = now - p.last_move
-        max_step = MOVE_SPEED * max(dt, 1.0 / TICK_RATE) * 1.5 + 0.2
+        Gdy gra jest dalej (np. odepchnął ją inny miś stojący w tym samym punkcie odrodzenia albo sieć na chwilę zamilkła),
+        serwer dochodzi do niej w następnych pakietach. Rozjazd dłuższy niż FOLLOW_GRACE s kończy poprawka: gra dostaje
+        pozycję misia z serwera (send_fix). Do 0.3.0.16 serwer przyjmował wtedy pozycję gry, więc przerobiona gra przenosiła
+        misia prosto na flagę."""
+        run = MOVE_SPEED * RUN_SLACK
+        silence = min(max(0.0, now - p.last_move), RUN_SILENCE)
+        p.run_left = min(p.run_left + run * silence, max(RUN_SPARE, run * silence))
+        z = min(z, p.z + MAX_JUMP_Z)
         gap = math.hypot(x - p.x, y - p.y)
-        if self.map.solid_at(x, y, z + 0.6):     # w ścianie albo w stropie – nie przyjmujemy
-            pass
-        elif gap <= max_step:
-            p.x, p.y = x, y
-            p.behind_since = None
-        else:
-            if p.behind_since is None:
-                p.behind_since = now
-            if now - p.behind_since >= FOLLOW_GRACE:
+        if gap <= min(SMALL_GAP, p.run_left):
+            if not self.map.solid_at(x, y, z + 0.6):     # w ścianie albo w stropie – nie przyjmujemy
                 p.x, p.y = x, y
-                p.behind_since = None
-            else:
-                k = max_step / gap
-                p.x, p.y = self.map.move_with_collision(p.x, p.y, (x - p.x) * k, (y - p.y) * k, p.z)
+                p.run_left -= gap
+        else:
+            old = p.x, p.y
+            p.x, p.y, p.z = self.run_towards(p, x, y, z, min(gap, p.run_left))
+            p.run_left = max(0.0, p.run_left - math.hypot(p.x - old[0], p.y - old[1]))
+        gap = math.hypot(x - p.x, y - p.y)
+        if gap < 0.01:
+            p.behind_since = None
+        elif p.behind_since is None and gap < FOLLOW_FAR:
+            p.behind_since = now
+        elif gap >= FOLLOW_FAR or now - p.behind_since >= FOLLOW_GRACE:
+            p.fix += 1
+            p.fix_waits, p.behind_since = True, None
+            self.send_fix(p, now)
+
+    def run_towards(self, p, x, y, z, reach):
+        """Bieg misia prosto w stronę (x, y), najwyżej reach kratek, krokami po RUN_STEP: ściany zatrzymują, schody i podłogi
+        liczą się jak w grze. Zwraca nowe (x, y, z)."""
+        px, py, pz = p.x, p.y, p.z
+        while reach > 1e-6:
+            gap = math.hypot(x - px, y - py)
+            step = min(RUN_STEP, reach, gap)
+            if step < 1e-6:
+                break
+            nx, ny = self.map.move_with_collision(px, py, (x - px) / gap * step, (y - py) / gap * step, pz)
+            if math.hypot(nx - px, ny - py) < step * 0.05:
+                break                              # ściana na wprost
+            px, py = nx, ny
+            ground = self.map.ground_height(px, py, pz)
+            pz = max(ground, min(z, ground + MAX_JUMP_Z))
+            reach -= step
+        return px, py, pz
+
+    def send_fix(self, p, now):
+        """Mówi grze, gdzie naprawdę jest jej miś; powtarzane, aż gra odeśle numer poprawki (UDP gubi pakiety)."""
+        p.fix_sent = now
+        self.send(encode({"t": "pos", "n": p.fix, "sp": p.spawn_id, "x": round(p.x, 3), "y": round(p.y, 3), "z": round(p.z, 3)}), p.addr)
 
     @staticmethod
     def can_fire(p, now):
@@ -1911,6 +2115,9 @@ class GameServer:
         if p.is_bot:
             p.last_seen = now
             p.brain.think(self, now, 1.0 / TICK_RATE)
+        else:
+            self.rename_waiting(p, now)
+            self.measure_lag(p, now)
         if now - p.last_seen > CLIENT_TIMEOUT:
             self.remove(addr, f"{p.name} stracił połączenie")
             self.sync_bots()
@@ -2129,11 +2336,13 @@ class GameServer:
                 self.send_teams(p)
 
     def send_beacon(self, now):
+        if self.only_here:                   # nikt z sieci i tak nie może wejść
+            return
         if now >= self.next_targets:         # karty sieciowe mogą się zmienić (Wi-Fi, VPN) – co 15 s od nowa
             self.beacon_targets = broadcast_addresses()
             self.next_targets = now + 15.0
         data = encode(beacon_message(self.server_id, self.port, len(self.players), self.mode,
-                                     self.map.name, self.host_name))
+                                     self.map.name, self.host_name, bool(self.password_key)))
         for target in self.beacon_targets:
             try:
                 self.beacon.sendto(data, (target, DISCOVERY_PORT))
@@ -2154,14 +2363,18 @@ class GameServer:
                                             else "autobalans – dobiera serwer, bez pytania graczy")
                  + (f"; co {count_word(self.skill_every, 'mecz', 'mecze', 'meczów')} wyrównanie według skuteczności" if self.skill_every else ""))
         ip = local_ip()
-        if ip:
+        if self.only_here:
+            self.log("Serwer przyjmuje połączenia TYLKO z tego komputera (ustawienie adres): z sieci i z internetu nikt nie wejdzie.")
+        elif ip:
             self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
                      f"uruchom ją z opcją --host {ip})")
+        self.log(f"Miejsca dla ludzi: {self.max_players}, z jednego adresu IP: {self.max_per_address}; hasło: "
+                 + ("ustawione" if self.password_key else "nie ma"))
         prepare_map(self.map)         # drogi botów i sprawdzenie mapy liczymy od razu, a nie w pierwszym ticku gry
         self.load_maps()              # spis map do głosowania powstaje w tle
         self.sync_bots()
         self.next_tick = clock()
-        self.next_beacon = 0.0
+        self.next_beacon = self.next_tidy = 0.0
 
     def step(self):
         """Jeden obrót pętli serwera: odbiór wiadomości, a gdy przyszła pora – tick gry i beacon."""
@@ -2187,7 +2400,7 @@ class GameServer:
             msg = decode(data, PACKED_LIMIT)
             if msg:
                 try:
-                    self.handle(msg, addr)
+                    self.handle(msg, addr, len(data))
                 except Exception:                   # noqa: BLE001 – 0.2.1.0: przepada tylko ten jeden pakiet
                     self.packet_error(addr)
         now = clock()
@@ -2207,6 +2420,9 @@ class GameServer:
         if now >= self.next_beacon:
             self.send_beacon(now)
             self.next_beacon = now + 1.0
+        if now >= self.next_tidy:
+            self.next_tidy = now + TIDY_EVERY
+            dziennik.tidy(LOG_DAYS)
 
     def update_pause(self, now):
         """Gdy nie ma żadnego człowieka, gra stoi: boty nie myślą i nie biegają, a serwer nie liczy
@@ -2278,11 +2494,12 @@ class GameServer:
                 print(traceback.format_exc(), file=sys.stderr, flush=True)
         time.sleep(0.05)                            # błąd w każdym obrocie pętli nie zajmie całego procesora
 
-    def close(self):
-        """Zamyka serwer przed restartem: gracze dostają „restart” i po chwili łączą się z nowym."""
+    def close(self, new_port=None):
+        """Zamyka serwer przed restartem: gracze dostają „restart” i po chwili łączą się z nowym (też na nowym porcie)."""
+        news = encode({"t": "restart", "port": new_port or self.port})
         for p in self.humans():
             for _ in range(3):                    # UDP może zgubić pakiet
-                self.send(encode({"t": "restart"}), p.addr)
+                self.send(news, p.addr)
         self.sock.close()
         self.beacon.close()
 
@@ -2428,7 +2645,7 @@ def initial_config(args):
     in_file = args.config.load()
     warnings = list(args.config.warnings)
     cfg = dict(in_file)
-    for name, value in (("port", args.port), ("mapa", args.mapa), ("mapy_losowane", args.mapy_losowane), ("tryb", args.mode), ("limit", args.limit),
+    for name, value in (("port", args.port), ("adres", args.adres), ("mapa", args.mapa), ("mapy_losowane", args.mapy_losowane), ("tryb", args.mode), ("limit", args.limit),
                         ("fragi", args.fragi), ("fragi_druzyn", args.fragi_druzyn), ("rundy", args.rundy),
                         ("boty_same", args.boty_same), ("wybuch", args.wybuch),
                         ("druzyny", args.druzyny), ("boty", args.boty),
@@ -2437,6 +2654,9 @@ def initial_config(args):
         if value is None:
             continue
         setting = BY_NAME[name]
+        if value == setting.forbidden and value is not None:
+            warnings.append(f"--{name} {value}: tej liczby nie można użyć; zostaje {cfg[name]}.")
+            continue
         cfg[name] = value if setting.low is None else setting.clamp(value)
     if args.druzyny == TEAMS_CHOICE and args.wyrownywanie is None:
         cfg["wyrownywanie"] = 0                    # --druzyny wybor: gracze mają wybierać, cokolwiek jest w pliku
@@ -2511,6 +2731,96 @@ def configure(args, cfg):
     return cfg
 
 
+def first_map(args, cfg):
+    """Mapa na start serwera w konsoli (GameMap) albo None. Gdy zapamiętana nie pasuje do trybu, bierze pierwszą, która pasuje."""
+    game_map = load_map(cfg["mapa"], cfg["tryb"])
+    if game_map is None and args.mapa is None:   # 0.3.0.2: jak w oknie
+        for path, _ in map_choices(cfg["tryb"]):
+            game_map = load_map(mapa.map_key(path), cfg["tryb"])
+            if game_map is not None:
+                cfg["mapa"] = mapa.map_key(path)
+                print(f"Serwer bierze pierwszą mapę do tego trybu: {game_map.name}")
+                break
+    return game_map
+
+
+class RemoteHost:
+    """Serwer w konsoli, który można uruchomić od nowa bez kończenia programu (0.3.0.21, zdalne zarządzanie). Dzięki temu
+    restart działa tak samo na Linuksie i na Windows, a program nie potrzebuje do niego uprawnień w systemie.
+
+    Restart czyta serwer.cfg jeszcze raz i sprawdza mapę, zanim zatrzyma grę; gdy coś jest źle, gra toczy się dalej."""
+
+    DELAY = 5                                      # tyle sekund gracze widzą ostrzeżenie
+
+    def __init__(self, args, stop):
+        self.args, self.stop = args, stop          # stop: koniec programu
+        self.config_path = args.config.path
+        self.lock = threading.Lock()
+        self.game, self.started = None, 0.0
+        self.pending = None                        # (cfg, mapa) czekające na restart
+        self.over = threading.Event()              # koniec tej gry (nie programu)
+        self.stats, self.banned, self.banned_ips = open_stats(args.config), BanList(), IpBanList()
+
+    @property
+    def restarting(self):
+        return self.pending is not None
+
+    def log(self, text):
+        print(time.strftime("[%H:%M:%S] ") + text, flush=True)
+
+    @staticmethod
+    def vote_problems(text):
+        return chosen_maps(text)[1]
+
+    def start_game(self, cfg, game_map):
+        vote_maps, problems = chosen_maps(cfg["mapy_losowane"])
+        for text in problems:
+            print("UWAGA – " + text)
+        game = GameServer(self.args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
+                          banned=self.banned, banned_ips=self.banned_ips,
+                          idle_timeout=cfg["bezczynnosc"], frag_limit=cfg["fragi"], bot_prefix=cfg["przedrostek"],
+                          team_choice=cfg["druzyny"] == TEAMS_CHOICE, team_frag_limit=cfg["fragi_druzyn"],
+                          skill_every=cfg["wyrownywanie"], stats=self.stats, rounds_limit=cfg["rundy"],
+                          bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"], vote_maps=vote_maps, address=cfg["adres"],
+                          password=cfg["haslo"], max_players=cfg["limit_graczy"], max_per_address=cfg["limit_z_adresu"])
+        with self.lock:
+            self.game, self.started, self.pending = game, time.time(), None
+
+    def is_set(self):
+        """Dla GameServer.run: czy pętla tej gry ma się skończyć."""
+        return self.stop.is_set() or self.over.is_set()
+
+    def run(self):
+        """Gra, a po zdalnym restarcie następna – aż do zatrzymania programu."""
+        while True:
+            self.over.clear()
+            self.game.run(self, self.lock, console=True)
+            if self.stop.is_set():
+                return
+            self.game.close()                      # gracze dostają „restart” i połączą się sami
+            print("— restart serwera —", flush=True)
+            time.sleep(0.2)
+            self.start_game(*self.pending)
+
+    def restart(self):
+        """Zapowiada restart i zwraca, za ile sekund będzie. Złe ustawienia = AdminError, a gra toczy się dalej."""
+        cfg, _, warnings = initial_config(self.args)
+        for text in warnings:
+            print("UWAGA – " + text)
+        game_map = first_map(self.args, cfg)
+        if game_map is None:
+            raise zarzadzanie.AdminError(f"Na serwerze nie ma mapy do trybu „{MODE_NAMES[cfg['tryb']].lower()}”. "
+                                         "Wgraj taką mapę albo zmień tryb. Serwer gra dalej ze starymi ustawieniami.")
+        with self.lock:
+            self.pending = cfg, game_map
+            delay = self.DELAY if self.game.humans() else 1
+            self.game.add_event(f"Serwer uruchomi się ponownie za {delay} s (mapa: {game_map.name})")
+        timer = threading.Timer(delay, self.over.set)
+        timer.daemon = True
+        timer.start()
+        return delay
+
+
 def show_message(text):
     """Komunikat dla skrótów z menu Start (serwer .exe nie ma konsoli, więc print nikt by nie zobaczył)."""
     print(text)
@@ -2553,6 +2863,9 @@ def main():
     ap.add_argument("--cfg", default=None, metavar="PLIK",
                     help="plik ustawień serwera (domyślnie serwer.cfg w folderze ustawień; powstanie, jeśli go nie ma)")
     ap.add_argument("--port", type=int, default=None, help=f"port UDP serwera (domyślnie {GAME_PORT})")
+    ap.add_argument("--adres", type=local_address, default=None, metavar="IP",
+                    help="na którym adresie tego komputera słuchać (domyślnie jak w serwer.cfg, czyli na wszystkich); "
+                         "127.0.0.1 = tylko gry z tego komputera, z sieci i z internetu nikt nie wejdzie")
     ap.add_argument("--mode", choices=[MODE_CTF, MODE_TDM, MODE_DM, MODE_BOMB], default=None,
                     help="ctf = przechwytywanie flagi (domyślnie), tdm = walka drużynowa bez flag, dm = każdy na każdego, "
                          "bomb = podkładanie bomby")
@@ -2594,9 +2907,11 @@ def main():
         sys.exit(open_shortcut_target(args.edytor, folder))
     # 0.0.6.41: dziennik serwera także w pliku (%APPDATA%\MiskiLL\serwer.log, najwyżej ok. 2 MB)
     dziennik.setup("serwer", f"Serwer Miśki LL {GAME_VERSION}" + (" (wersja testowa)" if TEST_BUILD else ""))
+    if args.konsola or not has_screen():
+        mapa.load_hidden()                         # mapy z gry usunięte przez administratora (zdalne zarządzanie)
     args.config = ServerConfig(args.cfg)
     cfg, in_file, warnings = initial_config(args)
-    args.port = cfg["port"]                        # port jest jeden na całe uruchomienie (blokada drugiej kopii)
+    args.port = cfg["port"]                        # na tym porcie serwer rusza (blokada drugiej kopii)
     have_lock = False                              # czy okno sprawdziło już, że to jedyny serwer na tym porcie
     if not args.konsola and not has_screen():      # 0.2.1.3: serwer w szafie, VPS, SSH
         print("Ten komputer nie ma ekranu, więc uruchamiam serwer w konsoli (jak z opcją --konsola).")
@@ -2620,41 +2935,31 @@ def main():
     for text in warnings:
         print("UWAGA – " + text)
     cfg = configure(args, cfg)
-    game_map = load_map(cfg["mapa"], cfg["tryb"])
-    if game_map is None and args.mapa is None:   # 0.3.0.2: zapamiętana mapa nie pasuje do trybu – pierwsza, która pasuje (jak w oknie)
-        for path, _ in map_choices(cfg["tryb"]):
-            game_map = load_map(mapa.map_key(path), cfg["tryb"])
-            if game_map is not None:
-                cfg["mapa"] = mapa.map_key(path)
-                print(f"Serwer bierze pierwszą mapę do tego trybu: {game_map.name}")
-                break
+    game_map = first_map(args, cfg)
     if game_map is None:
         if interactive():
             input("Naciśnij Enter, aby zamknąć okno.")
         sys.exit(1)
-    vote_maps, problems = chosen_maps(cfg["mapy_losowane"])
-    for text in problems:
-        print("UWAGA – " + text)
+    args.adres = cfg["adres"]                      # port i adres zostają takie do końca programu, także po zdalnym restarcie
     # 0.2.1.2: każde zatrzymanie (Ctrl+C, SIGTERM, zamknięcie okna konsoli) kończy pętlę serwera zwyczajnie,
     # a gracze dostają „restart” – ich gry od razu wiedzą, co się stało, i łączą się same, gdy serwer wróci
     stop, closed = threading.Event(), threading.Event()
-    game = None
+    host = RemoteHost(args, stop)
+    admin = None
     try:
-        game = GameServer(args.port, game_map, cfg["tryb"], cfg["limit"], cfg["boty"], cfg["poziom"],
-                          idle_timeout=cfg["bezczynnosc"], frag_limit=cfg["fragi"], bot_prefix=cfg["przedrostek"],
-                          team_choice=cfg["druzyny"] == TEAMS_CHOICE, team_frag_limit=cfg["fragi_druzyn"],
-                          skill_every=cfg["wyrownywanie"], stats=open_stats(args.config), rounds_limit=cfg["rundy"],
-                          bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"], vote_maps=vote_maps)
-        lock = threading.Lock()
+        host.start_game(cfg, game_map)
         catch_stop_signals(stop, closed)
         if interactive():
-            threading.Thread(target=console_commands, args=(game, lock), daemon=True).start()
-        game.run(stop, lock, console=True)
+            threading.Thread(target=console_commands, args=(host,), daemon=True).start()
+        admin = zarzadzanie.start(cfg, host)
+        host.run()
     except KeyboardInterrupt:
         pass                                       # Ctrl+C jeszcze przed startem pętli
     finally:
-        if game is not None:
-            game.close()
+        if admin is not None:
+            admin.close()
+        if host.game is not None:
+            host.game.close()
             print("\nSerwer zatrzymany, gracze zawiadomieni.", flush=True)
         closed.set()
     if interactive():
@@ -2753,7 +3058,7 @@ def console_command(game, line):
     return CONSOLE_HELP
 
 
-def console_commands(game, lock):
+def console_commands(host):
     """Wątek czytający komendy z konsoli (serwer bez okna)."""
     time.sleep(0.5)                               # najpierw powitanie serwera, potem podpowiedź
     print(CONSOLE_HELP, flush=True)
@@ -2764,8 +3069,8 @@ def console_commands(game, lock):
             return
         if not line.strip():
             continue
-        with lock:
-            answer = console_command(game, line)
+        with host.lock:
+            answer = console_command(host.game, line)
         print(answer, flush=True)
 
 

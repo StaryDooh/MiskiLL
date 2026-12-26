@@ -1,0 +1,62 @@
+Miśki LL – serwer gry na Windows Server (bez gry i bez okna)
+
+Potrzebny jest Python 3.11 lub nowszy z https://www.python.org/downloads/windows/
+Przy instalacji Pythona wybierz „Customize installation” i zaznacz „Install Python for all users”.
+
+UWAGA: po pierwszej instalacji serwer jest ZAMKNIĘTY. Przyjmuje połączenia tylko z tego samego komputera, dopóki sam go nie
+otworzysz (niżej: OTWARCIE NA INTERNET).
+
+
+POMIAR (czy ten komputer wystarczy, ok. 2 minuty)
+  Najlepiej przed instalacją. Gdy serwer już działa, na czas pomiaru zatrzymaj zadanie MiskiLL-Serwer.
+  W folderze z rozpakowaną paczką otwórz wiersz polecenia i wpisz:
+     py zmierz_serwer.py
+  Wynik jest na ekranie i w pliku wynik_pomiaru.txt.
+
+INSTALACJA I AKTUALIZACJA (tak samo)
+  1. Skopiuj paczkę przez Pulpit zdalny i rozpakuj ją.
+  2. Kliknij instaluj.bat prawym przyciskiem myszy i wybierz „Uruchom jako administrator”.
+  Aktualizacja nie zmienia ustawień, blokad ani statystyk.
+
+OBSŁUGA (PowerShell jako administrator)
+  Get-ScheduledTask MiskiLL-Serwer      czy działa (Running)
+  Stop-ScheduledTask MiskiLL-Serwer     zatrzymanie
+  Start-ScheduledTask MiskiLL-Serwer    start (po zmianie ustawień: zatrzymaj i uruchom)
+
+OTWARCIE NA INTERNET
+  1. W serwer.cfg ustaw:
+       haslo "TU WPISZ HASŁO"     (zalecane; podaj je tylko graczom i nie używaj hasła z innego miejsca)
+       adres ""                   (puste = serwer przyjmuje graczy z internetu)
+  2. Zatrzymaj i uruchom zadanie MiskiLL-Serwer (wyżej: OBSŁUGA).
+  3. Otwórz port w zaporze (tylko UDP 27960; portu 27961 nie otwieraj):
+       New-NetFirewallRule -DisplayName "MiskiLL-Serwer" -Direction Inbound -Protocol UDP -LocalPort 27960 -Action Allow
+     Jeśli dostawca ma własną zaporę w panelu, otwórz ten port także tam.
+  4. W grze: zakładka „Internet”, wpisz IP, port i hasło, „Sprawdź”, potem „Dodaj”.
+  Zamknięcie: ustaw z powrotem adres "127.0.0.1" i uruchom serwer ponownie.
+  Gra i serwer muszą mieć tę samą wersję.
+
+INNY PORT
+  W serwer.cfg zmień port "27960" na inny (nie 27961), uruchom serwer ponownie i otwórz nowy port w zaporze.
+  Domyślny port wraca, gdy wpiszesz 27960 albo skasujesz tę linię. Gracze zmieniają port w grze: „Internet” i „Modyfikuj”.
+
+ZARZĄDZANIE Z DOMU (nieobowiązkowe: ustawienia, restart i mapy z okna serwera na Twoim komputerze)
+  1. W serwer.cfg ustaw (hasło 12-40 znaków, INNE niż hasło do gry; nie dawaj go graczom):
+       admin_login "TU WPISZ LOGIN"
+       admin_haslo "TU WPISZ HASŁO ADMINISTRATORA"
+  2. Uruchom serwer ponownie i otwórz ten sam port także dla TCP (również w panelu dostawcy):
+       New-NetFirewallRule -DisplayName "MiskiLL-Serwer-Admin" -Direction Inbound -Protocol TCP -LocalPort 27960 -Action Allow
+  3. Na swoim komputerze: „Serwer gry”, przycisk „Serwer w internecie…”.
+  Portu, adresu i danych administratora nie da się zmienić z domu. Wyłączenie: puste admin_login i admin_haslo.
+
+GDZIE CO JEST
+  C:\ProgramData\MiskiLL-Serwer\MiskiLL\serwer.cfg    ustawienia (tryb, mapa, boty, port, hasło...)
+  C:\ProgramData\MiskiLL-Serwer\MiskiLL\serwer.log    dziennik; są w nim adresy IP graczy, więc nie publikuj go
+                                                      (kasuje się sam najpóźniej po ok. 14 dniach)
+  C:\Program Files\MiskiLL-Serwer                     program
+  C:\Program Files\MiskiLL-Serwer\mapy                mapy z gry
+  C:\ProgramData\MiskiLL-Serwer\MiskiLL\mapy          własne mapy, także wgrane z domu
+
+USUNIĘCIE (PowerShell jako administrator)
+  Stop-ScheduledTask MiskiLL-Serwer
+  Unregister-ScheduledTask MiskiLL-Serwer
+  Potem skasuj oba foldery MiskiLL-Serwer (w C:\ProgramData są ustawienia i statystyki).

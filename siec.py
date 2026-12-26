@@ -2,19 +2,24 @@
 
 Serwer co sekundę rozgłasza krótką wiadomość „beacon” na porcie DISCOVERY_PORT:
     {"t": "miski-ll", "id": losowy znacznik serwera, "port": port gry, "h": nazwa komputera,
-     "map": nazwa mapy, "m": tryb, "n": liczba misiów, "v": wersja gry, "pv": wersja protokołu}
+     "map": nazwa mapy, "m": tryb, "n": liczba misiów, "v": wersja gry, "pv": wersja protokołu,
+     "pw": 1, gdy serwer ma hasło}
 Wysyła ją na 255.255.255.255 ORAZ na adres rozgłoszeniowy każdej karty sieciowej (np. 192.168.1.255),
 bo Windows z kilkoma kartami (VirtualBox, VPN, Hyper-V) wysyła 255.255.255.255 tylko jedną z nich.
 
-Gra słucha tych wiadomości przez cały czas (ServerFinder) i pokazuje listę serwerów w menu Esc.
+Gra słucha tych wiadomości przez cały czas (ServerFinder) i pokazuje listę na karcie wyboru serwera.
+Serwery z internetu się nie rozgłaszają: gra pyta każdy zapamiętany adres osobno (ServerProbe).
 """
+import hashlib
+import hmac
 import secrets
 import socket
 import struct
 import sys
+import threading
 import time
 
-from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode
+from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode, encode, quiet_udp_errors
 
 BEACON_TYPE = "miski-ll"
 READ_PACKETS = 256          # 0.3.0.13: najwięcej pakietów odebranych przez grę za jednym razem...
@@ -152,9 +157,21 @@ def new_server_id():
     return secrets.token_hex(4)
 
 
-def beacon_message(server_id, port, players, mode, map_name, host_name):
+def beacon_message(server_id, port, players, mode, map_name, host_name, password=False):
     return {"t": BEACON_TYPE, "id": server_id, "port": port, "h": host_name, "map": map_name, "m": mode,
-            "n": players, "v": GAME_VERSION, "pv": PROTOCOL_VERSION}
+            "n": players, "v": GAME_VERSION, "pv": PROTOCOL_VERSION, "pw": 1 if password else 0}
+
+
+# --- hasło serwera (0.3.0.17) ----------------------------------------------
+# Hasło nigdy nie leci siecią. Serwer daje grze znacznik (losowy, inny dla każdego adresu i uruchomienia serwera), a gra
+# odsyła skrót policzony z hasła i znacznika. Podsłuchany skrót nie działa z innego adresu.
+def password_key(password):
+    """Klucz z hasła (celowo powolny: utrudnia zgadywanie z podsłuchanych pakietów); "" = bez hasła."""
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8", "replace"), b"miski-ll", 100000) if password else b""
+
+
+def password_proof(key, token):
+    return hmac.new(key, token.encode("utf-8", "replace"), "sha256").hexdigest()[:32]
 
 
 # --- strona gry: lista serwerów -------------------------------------------
@@ -177,9 +194,10 @@ def parse_beacon(msg, addr, now):
         "ip": addr[0], "port": port,
         "host": clean_text(msg.get("h") or "", 32),
         "map": clean_text(msg.get("map") or "", 40) or "?",
-        "mode": clean_text(msg.get("m") or "", 8),   # 0.0.6.38: bez < > (znaczniki Ursiny w menu Esc)
+        "mode": clean_text(msg.get("m") or "", 8),   # 0.0.6.38: bez < > (znaczniki Ursiny na liście)
         "players": max(0, min(players, 999)),
         "version": version, "pv": pv,
+        "password": msg.get("pw") == 1,
         "ok": pv == PROTOCOL_VERSION,          # czy da się z nim grać
         "seen": now,
     }
@@ -192,6 +210,8 @@ def server_label(info):
     n = info["players"]
     bears = "miś" if n == 1 else ("misie" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "misiów")
     text = f"{who} – {info['map']} – {mode} – {n} {bears}"
+    if info["password"]:
+        text += " – na hasło"
     if not info["ok"]:
         text += f"  (wersja {info['version']} – inna niż Twoja gra)"
     return text
@@ -249,32 +269,160 @@ class ServerFinder:
         """Najpierw serwery zgodne z wersją gry, potem po nazwie komputera i porcie (lista w menu nie skacze)."""
         return sorted(self.servers.values(), key=lambda s: (not s["ok"], s["host"] or s["ip"], s["port"], s["key"]))
 
-    def wait(self, seconds, tick=None):
-        """Zbiera beacony przez podaną liczbę sekund (przy starcie gry); tick() – wołane co ok. 0,05 s."""
-        end = clock() + seconds
-        while clock() < end:
-            self.poll()
-            if tick is not None:
-                tick()
-            time.sleep(0.05)
-        return self.list()
-
     def close(self):
         if self.sock is not None:
             self.sock.close()
             self.sock = None
 
 
-def choose_server(servers, preferred=""):
-    """Serwer do automatycznego połączenia: ostatnio wybrany (po nazwie komputera albo IP),
-    a jeśli go nie ma – pierwszy zgodny z wersją gry. None, gdy żaden nie pasuje."""
-    good = [s for s in servers if s["ok"]]
-    for s in good:
-        if preferred and preferred in (f"{s['host']}:{s['port']}", f"{s['ip']}:{s['port']}"):
-            return s
-    return good[0] if good else None
+def parse_address(address, port, current):
+    """Adres i port wpisane w grze -> (adres, port, błąd). Pusty adres = obecny serwer (current), pusty port = domyślny;
+    można też wkleić „adres:port” w pole adresu."""
+    address = "".join(ch for ch in str(address) if ch.isprintable() and ch not in "<> ")
+    address, colon, inline = address.partition(":")
+    port = inline if colon else str(port).strip()
+    if colon and not inline.isdigit():
+        return "", 0, "Wpisz sam adres, np. 192.168.1.10, albo adres:port."
+    number = int(port) if port.isascii() and port.isdigit() and len(port) < 6 else 0 if port else GAME_PORT
+    if not 0 < number < 65536 or number == DISCOVERY_PORT:
+        return "", 0, f"Port to liczba od 1 do 65535 (nie {DISCOVERY_PORT}). Zwykle {GAME_PORT}."
+    return address or current, number, ""
 
 
-def server_pref(info):
-    """Jak zapamiętać wybrany serwer w ustawieniach (nazwa komputera przetrwa zmianę IP)."""
-    return f"{info['host'] or info['ip']}:{info['port']}"
+def split_key(key):
+    """„adres:port” z ustawień -> (adres, port)."""
+    host, _, port = key.rpartition(":")
+    return host, int(port)
+
+
+def resolve_server(host, port):
+    """Adres serwera jako (IP, port) albo None, gdy nazwy komputera nie da się znaleźć.
+
+    Odpowiedzi serwera przychodzą z jego numeru IP, więc nazwę (np. „pokoj-tata”) zamieniamy
+    na IP tylko raz – potem po tym numerze poznajemy, że pakiet jest od naszego serwera.
+    """
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)
+    except (OSError, UnicodeError):
+        return None
+    for info in infos:
+        ip = info[4][0]
+        if ip == "0.0.0.0":                    # „ten komputer” – serwer odpowie wtedy z 127.0.0.1
+            ip = "127.0.0.1"
+        return ip, int(info[4][1])
+    return None
+
+
+class ServerProbe:
+    """Pyta serwer pod znanym adresem, czy działa i czy hasło pasuje (0.3.0.18). Do gry nie wchodzi: wita się tak, jakby nie
+    miała jego mapy, więc serwer po sprawdzeniu hasła podaje tylko jej nazwę. Działa też z serwerem 0.3.0.17.
+
+    state: "wait" (jeszcze nie wiadomo), "ok", "password" (działa, ale hasło nie pasuje), "refused" (działa, ale nie wpuści),
+    "off" (nie odpowiada). text: opis dla gracza."""
+    RETRY = 0.5                                # pakiety giną, więc pytanie powtarzamy co tyle sekund...
+    PATIENCE = 3.0                             # ...aż do tylu sekund bez rozstrzygnięcia
+    FIND_NAME = 10.0                           # tyle najwyżej czekamy na zamianę nazwy na numer IP
+
+    def __init__(self, host, port, password=""):
+        self.host, self.port, self.key_name = host, port, f"{host}:{port}"
+        self.state, self.text = "wait", ""
+        self.addr = None                       # (IP, port), gdy już znany
+        self.key, self.token = b"", ""
+        self.busy, self.ready = True, False
+        self.started, self.next_send = clock(), 0.0
+        self.sid = secrets.token_hex(8)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setblocking(False)
+        quiet_udp_errors(self.sock)
+        # szukanie nazwy i klucz z hasła potrafią potrwać – w tle, żeby obraz nie stawał
+        threading.Thread(target=self._prepare, args=(password,), daemon=True).start()
+
+    def _prepare(self, password):
+        self.key = password_key(password)
+        self.addr = resolve_server(self.host, self.port)
+        self.ready = True
+
+    @property
+    def available(self):
+        return self.state in ("ok", "password")
+
+    def again(self):
+        """Sprawdza jeszcze raz; do odpowiedzi zostaje poprzedni wynik."""
+        if self.busy:
+            return
+        for _packet in received(self.sock, 4096):
+            pass                               # spóźnione odpowiedzi na poprzednie pytanie już się nie liczą
+        self.busy, self.started, self.next_send = True, clock(), 0.0
+        if self.addr is None:
+            self.ready = False
+            threading.Thread(target=self._find_again, daemon=True).start()
+
+    def _find_again(self):
+        self.addr = resolve_server(self.host, self.port)
+        self.ready = True
+
+    def _done(self, state, text):
+        self.state, self.text, self.busy = state, text, False
+
+    def poll(self, now=None):
+        """Wołać co klatkę, dopóki wynik jest potrzebny."""
+        if not self.busy or self.sock is None:
+            return
+        now = clock() if now is None else now
+        if not self.ready:
+            if now - self.started > self.FIND_NAME:
+                self._done("off", "nie mogę znaleźć tego adresu")
+            return
+        if self.addr is None:
+            self._done("off", "nie mogę znaleźć tego adresu")
+            return
+        if self.next_send == 0.0:
+            self.started = now                 # czas liczymy od pierwszego pytania, a nie od szukania nazwy
+        for data, addr in received(self.sock, 4096):
+            msg = decode(data) if addr == self.addr else None
+            if isinstance(msg, dict):
+                self._answer(msg)
+            if not self.busy:
+                return
+        if now - self.started > self.PATIENCE:
+            self._done("off", "nie odpowiada")
+        elif now >= self.next_send:
+            self.next_send = now + self.RETRY
+            hello = {"t": "hello", "v": PROTOCOL_VERSION, "name": "", "map": "", "sid": self.sid}
+            if self.token:
+                hello["k"] = self.token
+                if self.key:
+                    hello["pw"] = password_proof(self.key, self.token)
+            try:
+                self.sock.sendto(encode(hello), self.addr)
+            except OSError:
+                pass                           # np. brak sieci – za chwilę „nie odpowiada”
+
+    def _answer(self, msg):
+        t = msg.get("t")
+        if t == "token":
+            token = str(msg.get("k") or "")[:64]
+            if token != self.token:
+                self.token, self.next_send = token, 0.001   # od razu pytamy jeszcze raz, już ze znacznikiem
+        elif t == "map":
+            self._done("ok", clean_text(msg.get("name") or "", 40) or "działa")
+        elif t == "reject" and msg.get("pw"):
+            if msg["pw"] == "ask" and not self.key:
+                # hasła nie było albo wcześniejsze okazało się złe
+                self._done("password", self.text if self.state == "password" else "serwer wymaga hasła")
+                return
+            seconds = msg.get("s")
+            self._done("password", "złe hasło" if msg["pw"] != "wait" else
+                       f"za dużo złych haseł, poczekaj {seconds if isinstance(seconds, int) else 30} s")
+            if msg["pw"] == "wrong":
+                self.key = b""                 # tego hasła już nie wysyłamy, żeby serwer nie liczył kolejnych prób
+        elif t == "reject" and msg.get("full"):
+            self._done("ok", "serwer jest teraz pełny")
+        elif t == "reject":
+            self._done("refused", clean_text(msg.get("why") or "serwer odmawia", 90))
+
+    def close(self):
+        if self.sock is not None:
+            self.sock.close()
+            self.sock = None
+        self.busy = False

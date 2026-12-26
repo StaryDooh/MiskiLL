@@ -1,0 +1,34 @@
+# Usługa systemd serwera Miśki LL. Instaluje ją instaluj.sh (wstawia ścieżkę Pythona w miejsce @PYTHON@).
+[Unit]
+Description=Serwer gry Miski LL
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# na jakim adresie i porcie serwer przyjmuje graczy: ustawienia adres i port w serwer.cfg (na początku tylko ten komputer)
+ExecStart=@PYTHON@ /opt/miski-ll/server.py --konsola --cfg /var/lib/miski-ll/serwer.cfg
+WorkingDirectory=/opt/miski-ll
+User=miski-ll
+Group=miski-ll
+Restart=always
+RestartSec=5
+
+# ustawienia, blokady, statystyki i dziennik: /var/lib/miski-ll, własne mapy: /var/lib/miski-ll/Documents/MiskiLL/mapy
+StateDirectory=miski-ll
+StateDirectoryMode=0750
+UMask=0077
+Environment=HOME=/var/lib/miski-ll XDG_CONFIG_HOME=/var/lib
+Environment=PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1
+
+# serwer nie potrzebuje niczego więcej z systemu
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

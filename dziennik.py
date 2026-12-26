@@ -5,15 +5,33 @@ Gra w wersji .exe nie ma już okna konsoli (dzieciom wyglądało jak błąd) –
 
 Plik nie rośnie bez końca: gdy przekroczy MAX_BYTES, staje się <nazwa>.1.log (poprzedni .1.log jest kasowany),
 a dziennik zaczyna się od nowa – na dysku leży więc najwyżej ok. 2 × MAX_BYTES na program.
+Tak samo za stary plik, jeśli program tego pilnuje (tidy, 0.3.0.17) – robi to serwer, bo zapisuje adresy IP graczy.
 """
 import faulthandler
 import os
+import re
 import sys
 import threading
 import time
 import traceback
 
 MAX_BYTES = 1024 * 1024        # 1 MB na plik (+ jeden starszy plik .1.log)
+DAY = 24 * 3600
+_log = None                    # _LogFile tego programu (setup)
+
+
+def _older_path(path):
+    return os.path.splitext(path)[0] + ".1.log"
+
+
+def _started(path):
+    """Kiedy zaczyna się ten dziennik: data z jego pierwszej linii „===== …” (time.time()) albo None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            found = re.search(r"^===== (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", f.read(4096), re.M)
+        return time.mktime(time.strptime(found.group(1), "%Y-%m-%d %H:%M:%S")) if found else None
+    except (OSError, ValueError, OverflowError):
+        return None
 
 
 class _LogFile:
@@ -39,7 +57,7 @@ class _LogFile:
 
     def _rotate(self):
         """Za duży plik: zostaje jako .1.log (starszy .1.log znika), piszemy do nowego."""
-        old = os.path.splitext(self.path)[0] + ".1.log"
+        old = _older_path(self.path)
         faulthandler.disable()         # pisze wprost do pliku, który zaraz zamkniemy; _open włączy go od nowa
         try:
             self.file.close()
@@ -67,6 +85,26 @@ class _LogFile:
                     self._rotate()
             except (OSError, ValueError):
                 pass
+
+    def tidy(self, days):
+        """Plik zaczęty ponad `days` dni temu staje się .1.log, a .1.log nietknięty od tylu dni znika."""
+        limit = time.time() - days * DAY
+        old = _older_path(self.path)
+        with self.lock:
+            try:
+                if os.path.getmtime(old) < limit:
+                    os.remove(old)
+            except OSError:
+                pass
+            started = _started(self.path)
+            if self.file is None or started is None or started > limit:
+                return
+            self._rotate()
+            if self.file is not None:
+                header = f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} ciąg dalszy\n"
+                self.file.write(header)
+                self.file.flush()
+                self.size += len(header.encode("utf-8"))
 
     def flush(self):
         with self.lock:
@@ -138,9 +176,16 @@ def log_path(name):
     return os.path.join(settings.settings_dir(), f"{name}.log")
 
 
+def tidy(days):
+    """Dziennik nie starszy niż ok. 2 × days dni (plik i jego .1.log). Wołać co jakiś czas; bez setup() nic nie robi."""
+    if _log is not None:
+        _log.tidy(days)
+
+
 def setup(name, header="", max_bytes=MAX_BYTES):
     """Kieruje sys.stdout i sys.stderr do dziennika `name`.log (też gdy konsoli nie ma – .exe bez konsoli).
     Zwraca ścieżkę pliku albo None, gdy pliku nie da się otworzyć (wtedy wszystko zostaje jak było)."""
+    global _log
     path = log_path(name)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -151,6 +196,7 @@ def setup(name, header="", max_bytes=MAX_BYTES):
     log = _LogFile(path, max_bytes)
     if log.file is None:
         return None
+    _log = log
     sys.stdout, sys.stderr = _Stream(log, sys.stdout), _Stream(log, sys.stderr)
     log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} {header}\n")
     return path

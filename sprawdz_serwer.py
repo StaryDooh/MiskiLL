@@ -20,15 +20,22 @@
 17. Powrót gracza po awarii w czasie zmiany mapy i błąd w myśleniu jednego bota (0.3.0.12).
 18. Uszkodzone pliki: ustawienia, mapy i listy blokad; zalew ogłoszeń w wyszukiwarce serwerów (0.3.0.13).
 19. Mapy do głosowania ze spisu, wspólny zapis plików i ślad po awarii poza Pythonem (0.3.0.14).
+20. Bezpieczeństwo w internecie (0.3.0.17): znacznik gracza, limity miejsc, hasło, teleport i za szybki bieg, luneta,
+    cofanie strzału, zmiany nicku, wiek dziennika.
+21. Serwery z internetu (0.3.0.18): sprawdzanie serwera przed dodaniem do listy i lista w ustawieniach.
+22. Zdalne zarządzanie (0.3.0.21): logowanie, podstawiony serwer, zgadywanie hasła, serwer.cfg, mapy i restart prawdziwego
+    serwera w konsoli, okno administratora.
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
 Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
 Komunikaty są bez polskich znaków (konsola Windows).
 """
 import contextlib
+import importlib.util
 import io
 import itertools
 import json
+import math
 import os
 import random
 import shutil
@@ -39,6 +46,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 import zlib
 
 TEMP = tempfile.mkdtemp(prefix="miski-test-")
@@ -47,9 +55,11 @@ os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = TEMP      # przed import
 import mapa  # noqa: E402
 import server  # noqa: E402
 import settings  # noqa: E402
-from common import MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode, read_json, write_file, write_json  # noqa: E402
-from siec import BEACON_TYPE, ServerFinder  # noqa: E402
+from common import GAME_PORT, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode, read_json, write_file, write_json  # noqa: E402
+from serwer_cfg import BY_NAME, ServerConfig  # noqa: E402
+from siec import BEACON_TYPE, ServerFinder, ServerProbe, parse_address, password_key, password_proof  # noqa: E402
 from statystyki import PlayerStats, split_teams  # noqa: E402
+import zarzadzanie  # noqa: E402
 
 NESTED = zlib.compress(b"[" * 200000, 9)
 STRANGER, PLAYER = ("10.0.0.9", 5000), ("10.0.0.1", 5000)
@@ -76,17 +86,39 @@ def close(game):
     game.beacon.close()
 
 
-def hello(game):
-    return {"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": game.map_package.sha, "sid": "test"}
+def hello(game, addr=None):
+    """Prośba o wejście do gry spod addr (domyślnie PLAYER), już ze znacznikiem, który serwer dał temu adresowi."""
+    return {"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": game.map_package.sha, "sid": "test",
+            "k": game.token(addr or PLAYER)}
 
 
-def input_text(**fields):
+def say(game, msg, addr):
+    """Wiadomość gracza ze znacznikiem, tak jak wysyła ją gra."""
+    game.handle({**msg, "k": game.token(addr)}, addr)
+
+
+def join(game, sock, name="Test", password=""):
+    """Prawdziwe wejście do gry przez gniazdo: najpierw znacznik, potem powitanie. Zwraca znacznik."""
+    addr = ("127.0.0.1", game.port)
+    msg = {**hello(game), "name": name}
+    del msg["k"]
+    sock.sendto(encode(msg), addr)
+    sock.setblocking(True)
+    sock.settimeout(3)
+    msg["k"] = (decode(sock.recv(65536)) or {}).get("k")
+    if password:
+        msg["pw"] = password_proof(password_key(password), msg["k"])
+    sock.sendto(encode(msg), addr)
+    return msg["k"]
+
+
+def input_text(token="", **fields):
     """Pakiet ruchu jako tekst; wartości pól są wklejane wprost, więc mogą być np. Infinity."""
-    base = {"x": "5", "y": "5", "a": "0", "z": "0", "p": "0", "sp": "1", "shot": "1", "q": "1"}
+    base = {"k": f'"{token}"', "x": "5", "y": "5", "a": "0", "z": "0", "p": "0", "sp": "1", "shot": "1", "q": "1"}
     return ('{"t":"input",' + ",".join(f'"{k}":{v}' for k, v in {**base, **fields}.items()) + "}").encode()
 
 
-def known_packets():
+def known_packets(token=""):
     yield "zagniezdzony JSON (zlib)", NESTED
     yield "zagniezdzone slowniki (zlib)", zlib.compress(b'{"a":' * 40000, 9)
     yield "zagniezdzony JSON", b"[" * 4000
@@ -96,7 +128,7 @@ def known_packets():
     huge = "9" * 1000
     for field in ("x", "y", "a", "z", "p", "sp", "shot", "q", "w", "rt"):
         for value in ("Infinity", "-Infinity", "NaN", "1e999", huge, "null", '"tekst"', "[]", "{}"):
-            yield f"input {field}={value[:12]}", input_text(**{field: value})
+            yield f"input {field}={value[:12]}", input_text(token, **{field: value})
 
 
 def feed(game, data, addr):
@@ -115,7 +147,7 @@ def test_known():
     game.send = lambda data, addr: True               # nic nie wysyłamy w sieć
     game.handle(hello(game), PLAYER)
     bad = []
-    for name, data in known_packets():
+    for name, data in known_packets(game.token(PLAYER)):
         for addr in (STRANGER, PLAYER):
             error = feed(game, data, addr)
             if error:
@@ -141,7 +173,7 @@ def test_random(count):
     game.send = lambda data, addr: True
     seed = random.randrange(10 ** 9)
     rng = random.Random(seed)
-    fields = ("x", "y", "a", "z", "p", "sp", "shot", "q", "w", "zm", "mn", "rt", "i", "id", "sha", "name", "v", "map", "sid")
+    fields = ("x", "y", "a", "z", "p", "sp", "shot", "q", "w", "zm", "mn", "rt", "i", "id", "sha", "name", "v", "map", "sid", "f", "n", "pw")
     bad = []
     for n in range(count):
         if PLAYER not in game.players:
@@ -149,9 +181,11 @@ def test_random(count):
         t = rng.choice(("input", "input", "input", "hello", "mapget", "name", "vote", "team", "bye", None, 7))
         msg = {"t": t}
         if t == "input":
-            msg = json.loads(input_text(shot=str(n), q=str(n), sp=str(game.players[PLAYER].spawn_id)))
+            msg = json.loads(input_text(game.token(PLAYER), shot=str(n), q=str(n), sp=str(game.players[PLAYER].spawn_id)))
         elif t in ("hello", "mapget") and rng.random() < 0.7:
             msg = {**hello(game), "sha": game.map_package.sha, "t": t}
+        else:
+            msg["k"] = game.token(PLAYER)
         for field in rng.sample(fields, rng.randrange(4)):
             msg[field] = random_value(rng)
         data = encode(msg)
@@ -184,7 +218,7 @@ def run_with(game, packets):
             socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stranger, \
             contextlib.redirect_stderr(io.StringIO()):
         thread.start()
-        gamer.sendto(encode(hello(game)), addr)
+        join(game, gamer)
         time.sleep(0.3)
         game.team_score, tick = [2, 1], game.tick
         for data in packets:
@@ -206,10 +240,10 @@ def test_loop():
     game = new_server()
     original = game.handle
 
-    def broken(msg, addr):                            # udawany błąd w kodzie: wyjątek przy obsłudze pakietu
+    def broken(msg, addr, size=None):                            # udawany błąd w kodzie: wyjątek przy obsłudze pakietu
         if msg.get("t") == "wybuch":
             raise RuntimeError("test")
-        original(msg, addr)
+        original(msg, addr, size)
     game.handle = broken
     score, _ = run_with(game, [encode({"t": "wybuch"})] * 25)
     check(score == [2, 1] and not game.crashes, "wyjatek w obsludze pakietu: przepada tylko pakiet, runda trwa")
@@ -327,25 +361,25 @@ def free_port():
         return s.getsockname()[1]
 
 
-def stop_console_server(number, options=("--konsola",), env=None):
+def stop_console_server(number, options=("--konsola",), env=None, script=None):
     """Uruchamia prawdziwy serwer (domyślnie w konsoli), wchodzi do gry i zatrzymuje go sygnałem. Zwraca (kod wyjścia, typy wiadomości)."""
     port = free_port()
     flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {}
     process = subprocess.Popen(
-        [sys.executable, os.path.abspath(server.__file__), *options, "--port", str(port),
+        [sys.executable, script or os.path.abspath(server.__file__), *options, "--port", str(port),
          "--cfg", os.path.join(TEMP, f"serwer-{port}.cfg")],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env=env, **flags)
-    sha, joined, got = "", False, []
+    sha, token, joined, got = "", "", False, []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gamer:
             gamer.settimeout(0.3)
             end = time.monotonic() + 15
             while not joined and time.monotonic() < end:     # serwer wstaje chwilę: pytamy, aż odpowie
                 with contextlib.suppress(OSError):
-                    gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha}), ("127.0.0.1", port))
+                    gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha, "k": token}), ("127.0.0.1", port))
                     msg = decode(gamer.recv(65536)) or {}
-                    sha = msg.get("sha", sha)
+                    sha, token = msg.get("sha", sha), msg.get("k", token)
                     joined = msg.get("t") == "welcome"
             process.send_signal(number)
             code = process.wait(5)
@@ -371,6 +405,658 @@ def test_stop():
     threading.Thread(target=lambda: (stop.wait(5), time.sleep(0.2), closed.set()), daemon=True).start()
     waited = server.console_closing(2, stop, closed) and stop.is_set() and closed.is_set()
     check(waited and not server.console_closing(0, stop, closed), "zamkniecie okna konsoli czeka na zawiadomienie graczy")
+
+
+def replies(game):
+    """Zbiera to, co serwer wysyła: lista (wiadomość, adres, rozmiar)."""
+    out = []
+    game.send = lambda data, addr: out.append((decode(data) or {}, addr, len(data))) or True
+    return out
+
+
+def test_token():
+    """0.3.0.17: bez znacznika serwer niczego nie wysyła na cudzy adres i nie słucha nikogo w imieniu gracza."""
+    game = new_server()
+    out = replies(game)
+    first = {k: v for k, v in hello(game).items() if k != "k"}
+    small = []
+    for msg in (first, {**first, "name": "", "map": "", "sid": ""}, {**first, "v": 24, "map": ""}, {"t": "hello"}, {"t": "hello", "v": PROTOCOL_VERSION},
+                {"t": "mapget", "sha": game.map_package.sha, "i": list(range(8))}, {"t": "input"}, {"t": "bye"}):
+        out.clear()
+        size = len(encode(msg))
+        game.handle(msg, STRANGER, size)
+        small.append(sum(s for _, _, s in out) <= size)
+    check(all(small) and not game.players, "bez znacznika: odpowiedz nigdy wieksza niz pytanie, nikt nie wchodzi do gry")
+    out.clear()
+    game.handle({**first, "v": 24}, STRANGER)
+    check([m.get("t") for m, _, _ in out] == ["reject"], "gra w starej wersji dostaje informacje o wersji")
+    out.clear()
+    game.handle(first, PLAYER)
+    token = out[0][0].get("k")
+    game.handle({**first, "k": token}, STRANGER)
+    check(token == game.token(PLAYER) and not game.players, "znacznik dziala tylko ze swojego adresu")
+    game.handle({**first, "k": token}, PLAYER)
+    p = game.players.get(PLAYER)
+    game.handle({"t": "name", "name": "Lobuz"}, PLAYER)
+    game.handle({"t": "bye", "k": "0" * 16}, PLAYER)
+    check(p is not None and game.players.get(PLAYER) is p and p.name == "Test", "podszywanie sie pod gracza bez znacznika nic nie daje")
+    close(game)
+
+
+def test_room():
+    """0.3.0.17: limit graczy i limit na adres IP; wracający po awarii i gry z komputera serwera mieszczą się zawsze."""
+    game = new_server()
+    out = replies(game)
+
+    def enter(ip, port, name):
+        addr = (ip, port)
+        out.clear()
+        game.handle({**hello(game, addr), "name": name, "sid": f"{port:016x}"}, addr)
+        return addr in game.players
+
+    home = [enter("10.0.0.1", 5000 + i, f"Dom{i}") for i in range(6)]
+    check(home == [True] * 4 + [False] * 2 and out[-1][0].get("full") == 1, f"z jednego adresu wchodzi {sum(home)} graczy (limit 4)")
+    check(sum([enter("127.0.0.1", 7000 + i, f"Tu{i}") for i in range(6)]) == 6, "gry z komputera serwera nie maja limitu na adres")
+    others = [enter(f"10.0.1.{i}", 5000, f"Gosc{i}") for i in range(20)]
+    check(sum(others) == 6 and len(game.humans()) == 16, f"wszystkich graczy jest {len(game.humans())} (limit 16)")
+    bear = game.players[("10.0.0.1", 5000)]
+    addr = ("10.0.0.1", 9999)
+    game.handle({**hello(game, addr), "name": "Dom0", "sid": f"{5000:016x}"}, addr)
+    check(game.players.get(addr) is bear, "pelny serwer: ta sama gra z nowego portu wraca do swojego misia")
+    close(game)
+
+
+def test_password():
+    now = [1000.0]
+    real, server.clock = server.clock, lambda: now[0]
+    try:
+        game = server.GameServer(free_port(), mapa.builtin_map(), MODE_CTF, password="Miód 7")
+        game.log = lambda text: None
+        out = replies(game)
+
+        def enter(password, addr=PLAYER):
+            out.clear()
+            msg = hello(game, addr)
+            if password:
+                msg["pw"] = password_proof(password_key(password), msg["k"])
+            game.handle(msg, addr)
+            return "gra" if addr in game.players else out[-1][0].get("pw")
+
+        check(enter("") == "ask" and enter("miód 7") == "wrong", "serwer z haslem: pyta o haslo, a zle odrzuca")
+        out.clear()
+        game.handle({"t": "mapget", "sha": game.map_package.sha, "i": [0], "k": game.token(PLAYER)}, PLAYER)
+        check(not out, "bez hasla serwer nie daje mapy")
+        check([enter("miód 7") for _ in range(20)] == ["wrong"] * 20, "powtorzony pakiet to nie nastepna proba")
+        tries = [enter(f"proba{i}") for i in range(4)]
+        check(tries == ["wrong"] * 3 + ["wait"] and enter("Miód 7") == "wait", "5 zlych hasel: przerwa, takze dla dobrego hasla")
+        check(enter("Miód 7", STRANGER) == "gra", "przerwa dotyczy tylko jednego adresu")
+        now[0] += server.PASSWORD_PAUSE + 1
+        check(enter("Miód 7") == "gra", "po przerwie dobre haslo wpuszcza")
+        proof = password_proof(password_key("Miód 7"), game.token(PLAYER))
+        addr = ("10.0.0.50", 1)
+        game.handle({**hello(game, addr), "pw": proof}, addr)
+        check(addr not in game.players, "podsluchany skrot hasla nie dziala z innego adresu")
+        close(game)
+    finally:
+        server.clock = real
+
+
+class Runner:
+    """Gracz na serwerze z udawanym zegarem: gra podaje pozycję 30 razy na sekundę."""
+
+    def __init__(self, map_name="domki_64_64"):
+        self.now = 1000.0
+        self.real_clock, server.clock = server.clock, lambda: self.now
+        self.game = server.GameServer(free_port(), mapa.load_file(mapa.find_map(map_name)), MODE_DM)
+        self.game.log = lambda text: None
+        self.out = replies(self.game)
+        self.game.handle(hello(self.game), PLAYER)
+        self.bear = self.game.players[PLAYER]
+        self.number = self.fix = 0
+
+    def send(self, x, y, z=None, wait=1 / 30, **more):
+        self.now += wait
+        self.number += 1
+        p = self.bear
+        say(self.game, {"t": "input", "q": self.number, "x": x, "y": y, "z": p.z if z is None else z, "a": 0, "sp": p.spawn_id, "shot": 0,
+                        "f": self.fix, **more}, PLAYER)
+
+    def close(self):
+        server.clock = self.real_clock
+        close(self.game)
+
+
+def test_movement():
+    """0.3.0.17: przerobiona gra nie przenosi misia, a zwykły bieg – także po dziurach w sieci – działa bez poprawek."""
+    random.seed(5)                                       # te same miejsca startu za każdym razem
+    run = Runner()
+    try:
+        p, m = run.bear, run.game.map
+        start, goal = (p.x, p.y), max(m.spawn_points, key=lambda s: math.hypot(s[0] - p.x, s[1] - p.y))
+        far = math.hypot(goal[0] - p.x, goal[1] - p.y)
+        for _ in range(90):                              # 3 s: cały czas „jestem na drugim końcu mapy”
+            run.send(goal[0], goal[1], goal[2])
+        moved = math.hypot(p.x - start[0], p.y - start[1])
+        fixes = [m_ for m_, _, _ in run.out if m_.get("t") == "pos"]
+        check(far > 20 and moved < 3 and fixes, f"teleport o {far:.0f} kratek: mis przesunal sie o {moved:.1f}, gra dostala poprawke")
+        run.fix = p.fix
+        spot = p.x, p.y
+        run.send(p.x, p.y)
+        check(not p.fix_waits and (p.x, p.y) == spot, "gra potwierdza poprawke i gra dalej")
+
+        run.game.respawn(p)
+        goal = max(m.spawn_points, key=lambda s: math.hypot(s[0] - p.x, s[1] - p.y))
+        x, y, z = p.x, p.y, p.z                          # gra biegnie 3 razy za szybko prawdziwą drogą i przyjmuje poprawki
+        path, length, began, run.fix = m.find_path(x, y, goal[0], goal[1], z, goal[2]), 0.0, run.now, p.fix
+        while path and run.now - began < 60:
+            left = server.MOVE_SPEED * 3 / 30
+            while path and left > 0:
+                d = math.hypot(path[0][0] - x, path[0][1] - y)
+                step = min(left, d)
+                if d > 1e-6:
+                    x, y = x + (path[0][0] - x) / d * step, y + (path[0][1] - y) / d * step
+                left -= step
+                if d - step < 1e-6:
+                    path.pop(0)
+            z = m.ground_height(x, y, z)
+            before = p.x, p.y
+            run.send(x, y, z)
+            length += math.hypot(p.x - before[0], p.y - before[1])
+            if p.fix != run.fix:
+                run.fix, x, y, z = p.fix, p.x, p.y, p.z
+                path = m.find_path(x, y, goal[0], goal[1], z, goal[2])
+        speed = length / (run.now - began)
+        check(length > 20 and speed < server.MOVE_SPEED * server.RUN_SLACK + 0.5,
+              f"za szybki bieg (x3): {length:.0f} kratek, {speed:.1f} kratki/s (zwykly {server.MOVE_SPEED})")
+    finally:
+        run.close()
+
+    worst, fixes, long_fixes, runs, silences = 0.0, 0, 0, 0, 0
+    rng = random.Random(5)
+    for map_name in ("domki_64_64", "dwie_wieze_64_64", "miodowe_pola_50_40", "podniesienie_32_21"):
+        run = Runner(map_name)
+        try:
+            p, m = run.bear, run.game.map
+            for _ in range(12):                          # zwykły gracz: droga przez mapę, 60 klatek i 30 pakietów na sekundę
+                run.game.respawn(p)
+                x, y, z = p.x, p.y, p.z
+                run.fix = p.fix
+                goal = rng.choice(m.roam_places()[0])
+                path = m.find_path(x, y, goal[0], goal[1], z, goal[2])
+                frame, held, run.out[:], stop = 0, [], [], rng.choice((0, 0.15, 0.6, 1.5))
+                runs += stop < 1
+                while path and frame < 1500:
+                    frame += 1
+                    left = server.MOVE_SPEED / 60
+                    d = math.hypot(path[0][0] - x, path[0][1] - y)
+                    if d < 0.12:
+                        path.pop(0)
+                        continue
+                    x, y = m.move_with_collision(x, y, (path[0][0] - x) / d * min(left, d), (path[0][1] - y) / d * min(left, d), z)
+                    ground = m.ground_height(x, y, z)
+                    z = ground if ground >= z else max(ground, z - 0.1)
+                    if frame % 2 == 0:
+                        if rng.random() < 0.02:          # 2% pakietów ginie
+                            run.now += 1 / 30
+                            continue
+                        held.append((x, y, z))
+                        if stop and frame % 240 < stop * 60:   # sieć milczy, potem pakiety przychodzą naraz albo giną
+                            run.now += 1 / 30
+                            continue
+                        lost = stop >= 0.6
+                        for i, place in enumerate(held[-1:] if lost else held):
+                            run.send(*place, wait=1 / 30 if i == 0 else 0.0)
+                        silences += stop > 1 and (frame - 2) % 240 < stop * 60
+                        held = []
+                        if p.fix != run.fix:             # jak prawdziwa gra: przyjmuje pozycję z serwera i biegnie dalej
+                            run.fix, x, y, z = p.fix, p.x, p.y, p.z
+                            path = m.find_path(x, y, goal[0], goal[1], z, goal[2])
+                            fixes, long_fixes = fixes + (stop < 1), long_fixes + (stop > 1)
+                        if frame % 240 > stop * 60 + 150:
+                            worst = max(worst, math.hypot(p.x - x, p.y - y))
+        finally:
+            run.close()
+    check(runs > 20 and fixes == 0, f"zwykly bieg, zgubione pakiety i cisza do 0,6 s ({runs} tras): poprawek {fixes}")
+    # po 1,5 s całkowitej ciszy serwer nie wie, za który róg pobiegł gracz – wtedy poprawka jest w porządku, byle nie za każdym razem
+    check(silences > 20 and long_fixes <= silences / 3 and worst < 0.05,
+          f"cisza 1,5 s ({silences} razy): poprawek {long_fixes}, rozjazd po dogonieniu {worst:.2f} kratki")
+
+
+def test_ports():
+    """0.3.0.17: adres i port wpisane w grze, port w serwer.cfg."""
+    cases = {("10.0.0.5", "28000"): ("10.0.0.5", 28000), ("10.0.0.5:28001", "27960"): ("10.0.0.5", 28001), ("", ""): ("teraz", GAME_PORT),
+             (" serwer.pl ", " 1 "): ("serwer.pl", 1), ("<red>a", "5"): ("reda", 5)}
+    bad = [("a", "0"), ("a", "65536"), ("a", "27961"), ("a", "123456"), ("a:", "5"), ("a:b", "5"), ("a:1:2", "5"), ("a", "²"), ("a", "-5")]
+    good = all(parse_address(*typed, "teraz") == (*wanted, "") for typed, wanted in cases.items())
+    check(good and all(parse_address(*typed, "teraz")[2] for typed in bad), "adres i port wpisane w menu gry")
+    setting = BY_NAME["port"]
+    check(setting.parse("28000") == (28000, None) and all(setting.parse(t)[0] == GAME_PORT and setting.parse(t)[1] for t in ("27961", "abc")),
+          "port w serwer.cfg: zly wraca do domyslnego")
+    busy = server.open_game_socket(0)
+    taken = busy.getsockname()[1]
+    check(str(taken) in server.port_problem(taken) and server.port_problem(free_port()) == "", "zajety port: serwer mowi o tym przed restartem")
+    busy.close()
+    game = new_server()
+    game.handle(hello(game), PLAYER)
+    out = replies(game)
+    game.close(28123)
+    check(out[-1][0] == {"t": "restart", "port": 28123}, "restart na innym porcie: gracze dostaja nowy numer")
+
+
+def ask(game, probe):
+    """Pyta serwer (None = nikt nie odpowiada), aż będzie wynik."""
+    probe.again()
+    end = time.monotonic() + 6
+    while probe.busy and time.monotonic() < end:
+        with contextlib.suppress(BlockingIOError):
+            while game is not None:
+                data, addr = game.sock.recvfrom(4096)
+                game.handle(decode(data), addr, len(data))
+        probe.poll()
+        time.sleep(0.002)
+    return probe.state
+
+
+def test_probe():
+    """0.3.0.18: „Sprawdź” na karcie serwerów mówi prawdę, a pytający nie wchodzi do gry."""
+    game = server.GameServer(free_port(), mapa.builtin_map(), MODE_CTF, password="Miód 7", max_players=1)
+    game.log = lambda text: None
+    probes = [ServerProbe("127.0.0.1", game.port, password) for password in ("", "zle", "Miód 7")]
+    states = [ask(game, p) for p in probes]
+    check(states == ["password", "password", "ok"] and probes[2].text == game.map.name, f"sprawdzanie serwera: haslo {states}")
+    check(not game.players, "sprawdzanie serwera: pytajacy nie wchodzi do gry")
+    again = [ask(game, probes[1]) for _ in range(10)]
+    check(again == ["password"] * 10 and probes[1].text == "złe hasło" and ask(game, probes[2]) == "ok",
+          "zle haslo na liscie serwerow nie konczy sie przerwa dla calego domu")
+    game.handle({**hello(game), "pw": password_proof(password_key("Miód 7"), game.token(PLAYER))}, PLAYER)
+    check(len(game.players) == 1 and ask(game, probes[2]) == "ok" and "pełny" in probes[2].text, "pelny serwer tez dziala")
+    game.banned_ips = {"127.0.0.1"}
+    check(ask(game, probes[2]) == "refused" and not probes[2].available, "serwer, ktory blokuje ten komputer")
+    close(game)
+    check(ask(None, probes[2]) == "off", "wylaczony serwer: nie odpowiada")
+    nobody = ServerProbe("nie-ma-takiego.invalid", GAME_PORT)
+    check(ask(None, nobody) == "off", "nazwa, ktorej nie ma")
+    old = server.PROTOCOL_VERSION
+    server.PROTOCOL_VERSION = old + 1
+    try:
+        game = new_server()
+        newer = ServerProbe("127.0.0.1", game.port)
+        check(ask(game, newer) == "refused" and "wersja" in newer.text, "serwer w innej wersji")
+        close(game)
+    finally:
+        server.PROTOCOL_VERSION = old
+    for p in [*probes, nobody, newer]:
+        p.close()
+
+
+def test_saved_servers():
+    """0.3.0.18: lista zapamiętanych serwerów w ustawieniach."""
+    old = settings.normalize({"server_address": "83.0.0.1:28000", "last_server": "x:1", "passwords": {"83.0.0.1:28000": "a"}})
+    check(old["servers"] == ["83.0.0.1:28000"] and old["passwords"] == {"83.0.0.1:28000": "a"} and "server_address" not in old,
+          "adres z 0.3.0.17 przechodzi na liste")
+    check(settings.normalize({"servers": [], "server_address": "a:1"})["servers"] == [], "usuniety serwer nie wraca")
+    bad = settings.normalize({"servers": [None, 5, "a", "a:", ":5", "a:0", "a:99999", "<b>:5", "a:b:5", "dobry.pl:5", "dobry.pl:5"]})
+    check(bad["servers"] == ["dobry.pl:5"], f"zepsuta lista serwerow {bad['servers']}")
+    many = settings.normalize({"servers": [f"s{i}:1" for i in range(30)],
+                               "passwords": {f"{n}{i}:1": "h" for n in "sx" for i in range(40)}})["passwords"]
+    check(all(f"s{i}:1" in many for i in range(30)) and len(many) == 60, "hasla serwerow z listy nie znikaja")
+
+
+def test_trust():
+    """0.3.0.17: luneta i cofanie strzału według serwera, nick raz na 5 s."""
+    run = Runner()
+    try:
+        game, p = run.game, run.bear
+        p.owned.add(server.WEAPON_SNIPER)
+        p.ammo[server.WEAPON_SNIPER] = 5
+        run.send(p.x, p.y, w=server.WEAPON_SNIPER, zm=1)
+        first = p.zoom
+        run.send(p.x, p.y, w=server.WEAPON_SNIPER, zm=1)
+        second = p.zoom
+        p.last_fire[server.WEAPON_SNIPER] = run.now
+        run.send(p.x, p.y, w=server.WEAPON_SNIPER, zm=1)
+        check(not first and second and not p.zoom, "luneta: nie od razu ze strzalem i nie w czasie przeladowania")
+
+        other = ("10.0.0.2", 5000)
+        game.handle({**hello(game, other), "name": "Cel"}, other)
+        target = game.players[other]
+        game.history = [(100 + i, {target.id: (10.0 + i * 0.1, 5.0, 0.0, True)}) for i in range(16)]
+        run.out.clear()
+        game.measure_lag(p, run.now)
+        ping = next(m for m, _, _ in run.out if m.get("t") == "ping")
+        run.now += 0.02
+        say(game, {"t": "pong", "n": ping["n"] + 1}, PLAYER)
+        say(game, {"t": "pong", "n": ping["n"]}, PLAYER)
+        check(len(p.lags) == 1 and abs(p.lags[0] - 0.02) < 1e-6, "serwer mierzy opoznienie gracza")
+        near = game.rewind_positions(p, 115 - 4)[target.id][0]
+        old = game.rewind_positions(p, 115 - 9)[target.id][0]
+        check(abs(near - 11.1) < 1e-6 and abs(old - (11.5 - 0.66)) < 1e-6, "cofanie strzalu tylko o zmierzone opoznienie (0,02 s) i zapas")
+
+        for i in range(300):
+            say(game, {"t": "name", "name": f"Nick{i}"}, PLAYER)
+        early, events = p.name, len(game.events)
+        run.now += server.RENAME_EVERY + 0.1
+        game.rename_waiting(p, run.now)
+        check(early == "Nick0" and p.name == "Nick299" and events < 5, "300 zmian nicku naraz: pierwsza od razu, ostatnia po 5 s")
+    finally:
+        run.close()
+
+
+def test_old_log():
+    """0.3.0.17: dziennik serwera (są w nim adresy IP) nie leży dłużej niż dwa razy LOG_DAYS dni."""
+    folder = tempfile.mkdtemp(dir=TEMP)
+    path = os.path.join(folder, "stary.log")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n===== 2020-01-01 10:00:00 Serwer\nstary wpis\n")
+    code = f"import settings; settings.settings_dir = lambda: {folder!r}; import dziennik; dziennik.setup('stary'); dziennik.tidy(7); print('nowy wpis'); dziennik.tidy(7)"
+    subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=30, cwd=os.path.dirname(os.path.abspath(__file__)))
+    old = os.path.join(folder, "stary.1.log")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    ok = os.path.isfile(old) and "nowy wpis" in text and "stary wpis" not in text
+    os.utime(old, (0, 0))
+    subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=30, cwd=os.path.dirname(os.path.abspath(__file__)))
+    check(ok and not os.path.exists(old), "za stary dziennik zaczyna sie od nowa, a poprzedni znika")
+
+
+def test_address():
+    """0.3.0.16: --adres 127.0.0.1 zamyka serwer na sieć: słucha tylko u siebie i się nie rozgłasza."""
+    port = free_port()
+    with contextlib.redirect_stdout(io.StringIO()):
+        game = server.GameServer(port, mapa.builtin_map(), MODE_CTF, address="127.0.0.1")
+        game.send_beacon(0.0)
+    check(game.sock.getsockname() == ("127.0.0.1", port) and not game.beacon_targets, "--adres 127.0.0.1: tylko ten komputer")
+    close(game)
+    game = new_server()
+    game.send_beacon(0.0)
+    check(game.sock.getsockname()[0] == "0.0.0.0" and "255.255.255.255" in game.beacon_targets, "bez --adres: cala siec")
+    close(game)
+
+
+def test_packages():
+    """0.3.0.16: serwer rozpakowany z paczki (same jej pliki, bez reszty repozytorium) startuje i wpuszcza gracza."""
+    root = os.path.dirname(os.path.abspath(__file__))
+    script = os.path.join(root, "serwer", "buduj_paczki.py")
+    if not os.path.isfile(script):
+        print("[--]   paczki serwera: pominiete (brak folderu serwer)")
+        return
+    spec = importlib.util.spec_from_file_location("buduj_paczki", script)
+    packer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(packer)
+    for system, (_folder, newline) in packer.SYSTEMS.items():
+        target = os.path.join(TEMP, "paczka-" + system)
+        os.makedirs(target)
+        with zipfile.ZipFile(packer.build(system, "test", target)) as z:
+            names = z.namelist()
+            good = all((b"\r\n" in z.read(n)) == (newline == "\r\n") for n in names)
+            z.extractall(target)
+        good = good and not any(n.endswith(("client.py", "serwer_okno.py", ".png", ".wav")) for n in names)
+        code, got = stop_console_server(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGTERM), ("--konsola", "--adres", "127.0.0.1"),
+                                        script=os.path.join(target, packer.FOLDER, "server.py"))
+        check(good and code == 0 and "restart" in got, f"paczka serwera {system}: {len(names)} plikow, serwer startuje (kod {code})")
+
+
+def test_closed_at_first():
+    """0.3.0.17: serwer z paczki jest zamknięty, dopóki właściciel sam nie ustawi adresu; aktualizacja tego nie zmienia."""
+    folder = tempfile.mkdtemp(dir=TEMP)
+    results = []
+    for i, text in enumerate((None, 'boty "3"\n', 'boty "3"\nadres ""\n', 'adres "10.0.0.7"\n', "adres\n")):
+        path = os.path.join(folder, f"{i}.cfg")
+        if text is not None:
+            write_file(path, text.encode("utf-16" if i == 1 else "utf-8"))
+        ServerConfig(path).closed_at_first()
+        cfg = ServerConfig(path).closed_at_first().read()
+        results.append((cfg["adres"], cfg["boty"]))
+    check(results == [("127.0.0.1", 6), ("127.0.0.1", 3), ("", 3), ("10.0.0.7", 6), ("", 6)], f"paczka: na poczatku zamkniety, potem wybor wlasciciela {results}")
+
+
+ADMIN, SECRET = "szef", "tajne-haslo-ąę-123"
+
+
+def admin_error(*args, **data):
+    """Opis błędu, z jakim kończy się polecenie administratora ("" = udało się)."""
+    try:
+        zarzadzanie.call(*args, **data)
+    except zarzadzanie.AdminError as exc:
+        return str(exc)
+    return ""
+
+
+def test_admin_login():
+    """Kto nie zna hasła, nic nie zrobi; podstawiony serwer nie dostaje polecenia; po kilku złych hasłach jest przerwa."""
+    done, logs = [], []
+    port = free_port()
+    admin = zarzadzanie.AdminServer(port, "127.0.0.1", ADMIN, SECRET, lambda *args: done.append(args) or {"ok": 1}, logs.append)
+    here = ("127.0.0.1", port)
+    ok = zarzadzanie.call(*here, ADMIN, SECRET, "stan") == {"ok": 1} and len(done) == 1
+    # inny serwer na tym samym komputerze nie zna hasła; przekazanie dowodu dalej też nic nie daje (inny certyfikat)
+    fake_port = free_port()
+    fake = zarzadzanie.AdminServer(fake_port, "127.0.0.1", ADMIN, "zupelnie-inne-haslo", lambda *args: done.append(args) or {}, logs.append)
+    fake._check_login = lambda sock, ip: relay(sock, here)
+    text = admin_error("127.0.0.1", fake_port, ADMIN, SECRET, "restart")
+    check(ok and len(done) == 1 and "Zły login" in text, f"administrator: dowod przekazany przez podstawiony serwer nie dziala ({text[:40]})")
+    fake._check_login = lambda sock, ip: (zarzadzanie.send_message(sock, {"t": "miski-admin", "v": 1, "gra": "", "sol": "00", "liczba": "00"}),
+                                          zarzadzanie.receive_message(sock, 4096), zarzadzanie.send_message(sock, {"dowod": "ą"}), True)[-1]
+    text = admin_error("127.0.0.1", fake_port, ADMIN, SECRET, "restart")
+    check(len(done) == 1 and "nie jest Twój serwer" in text, "administrator: serwer, ktory nie zna hasla, nie dostaje polecenia")
+    fake.close()
+    # smieci zamiast TLS i zawieszone polaczenia nie blokuja administratora z innego adresu
+    for data in (b"GET / HTTP/1.0\r\n\r\n", b"", b"\x16\x03\x01" + b"\xff" * 500):
+        with socket.create_connection(here, timeout=3) as sock:
+            sock.sendall(data)
+    time.sleep(0.3)
+    admin.wrong.clear()                              # przekazany dowód też był złym hasłem
+    texts = [admin_error(*here, *who, "stan") for who in ((ADMIN, "zle-haslo-zle-haslo"), ("inny", SECRET)) * 3]
+    check(all("Zły login" in t for t in texts[:5]) and "minut" in texts[4] and "przerwał" in texts[5] and admin_error(*here, ADMIN, SECRET, "stan")
+          and len(done) == 1 and not any(SECRET in line for line in logs), "administrator: po 5 zlych haslach przerwa, hasla nie ma w dzienniku")
+    admin.wrong["127.0.0.1"][1] -= zarzadzanie.LOGIN_PAUSE + 1
+    check(admin_error(*here, ADMIN, SECRET, "stan") == "" and admin.open == [], "administrator: po przerwie znowu wchodzi, polaczenia zamkniete")
+    admin.close()
+    problems = [zarzadzanie.login_problem(*pair) for pair in (("", ""), ("a", ""), ("", SECRET), ("a", "krotkie"), ("a", zarzadzanie.HIDDEN_PASSWORD), (ADMIN, SECRET))]
+    check(problems[0] is None and problems[-1] == "" and all(problems[1:-1]), "administrator: bez loginu albo z krotkim haslem wylaczone")
+    hidden = zarzadzanie.hide_admin_password(f'admin_haslo "{SECRET}"\n// admin_haslo={SECRET}\n  ADMIN_HASLO\t{SECRET}\n#; admin_haslo"{SECRET}" // x\nhaslo "gra"')
+    check(SECRET not in hidden and hidden.endswith('haslo "gra"'), "administrator: pobrany serwer.cfg nie ma hasla administratora")
+
+
+def relay(sock, target):
+    """Podstawiony serwer: przekazuje logowanie administratora prawdziwemu serwerowi."""
+    context = zarzadzanie.ssl.SSLContext(zarzadzanie.ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, zarzadzanie.ssl.CERT_NONE
+    with context.wrap_socket(socket.create_connection(target, timeout=5)) as real:
+        zarzadzanie.send_message(sock, zarzadzanie.receive_message(real, 4096))
+        zarzadzanie.send_message(real, zarzadzanie.receive_message(sock, 4096))
+        answer = zarzadzanie.receive_message(real, 4096)
+    zarzadzanie.send_message(sock, answer)
+    return "blad" not in answer
+
+
+@contextlib.contextmanager
+def console_server(text):
+    """Prawdziwy serwer w konsoli z takim serwer.cfg i własnym folderem na wszystko. Daje (port, folder)."""
+    port, folder = free_port(), tempfile.mkdtemp(dir=TEMP)
+    path = os.path.join(folder, "serwer.cfg")
+    write_file(path, f'// moj serwer\nport "{port}"\nadres "127.0.0.1"\n{text}')
+    env = {**os.environ, "APPDATA": folder, "XDG_CONFIG_HOME": folder, "MISKI_MAPY": os.path.join(folder, "mapy"), "PYTHONUTF8": "1"}
+    with open(os.path.join(folder, "wyjscie.txt"), "wb") as out:
+        process = subprocess.Popen([sys.executable, os.path.abspath(server.__file__), "--konsola", "--cfg", path], env=env,
+                                   stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+    try:
+        yield port, folder
+    finally:
+        process.terminate()
+        process.wait(10)
+
+
+def wait_for(test, seconds=20):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        with contextlib.suppress(zarzadzanie.AdminError):
+            result = test()
+            if result:
+                return result
+        time.sleep(0.2)
+    return None
+
+
+def test_remote():
+    """Cała droga na prawdziwym serwerze: ustawienia, mapy i restart, bez utraty dostępu."""
+    with console_server(f'admin_login "{ADMIN}"\nadmin_haslo "{SECRET}"\nhaslo "dla-graczy"\nboty "4"\n') as (port, folder):
+        def ask(command, **data):
+            return zarzadzanie.call("127.0.0.1", port, ADMIN, SECRET, command, **data)
+
+        def fails(command, **data):
+            return admin_error("127.0.0.1", port, ADMIN, SECRET, command, **data)
+        path = os.path.join(folder, "serwer.cfg")
+        first = wait_for(lambda: ask("stan"))
+        if not first:
+            with open(os.path.join(folder, "wyjscie.txt"), encoding="utf-8") as f:
+                check(False, "zdalny serwer nie wstal: " + f.read()[-600:])
+            return
+        text = ask("ustawienia")["tekst"]
+        check("// moj serwer" in text and SECRET not in text and 'haslo "dla-graczy"' in text, "zdalnie: pobrany serwer.cfg")
+        # mapy: dobra, zepsuta, z podstępną nazwą, podmiana
+        good = json.dumps({**mapa.builtin_map().to_dict(), "name": "Zdalna"}, ensure_ascii=False)
+        got = ask("wgraj_mape", nazwa="..\\..\\../Moja Łąka.json", tekst=good)
+        again = ask("wgraj_mape", nazwa="moja_laka.json", tekst=good)
+        check(got["klucz"] == again["klucz"] == "moje/moja_laka.json" and not got["podmieniona"] and again["podmieniona"]
+              and os.listdir(os.path.join(folder, "mapy")) == ["moja_laka.json"], f"zdalnie: wgrana mapa {got['klucz']}")
+        no_modes = json.dumps({**mapa.builtin_map().to_dict(), "modes": []})
+        bad = [fails("wgraj_mape", nazwa="x.json", tekst=t) for t in ("", "[]", "{}", "[" * 100000, no_modes, "x" * (zarzadzanie.MAP_LIMIT + 1))]
+        bad += [fails("usun_mape", klucz=k) for k in ("../serwer.cfg", path, "moje/../../serwer.cfg", "")] + [fails("usun_mape"), fails("cos"), fails(["a"])]
+        check(all(bad) and not any("Błąd na serwerze" in b for b in bad) and os.path.isfile(path), f"zdalnie: zle mapy i polecenia odrzucone {[b[:25] for b in bad if 'Błąd' in b]}")
+        # mapa z gry znika z listy, jej plik zostaje; można ją przywrócić
+        ask("usun_mape", klucz="domki_64_64.json")
+        gone = ask("mapy")
+        ask("przywroc_mapy")
+        back = ask("mapy")
+        check("domki_64_64.json" not in [m["klucz"] for m in gone["mapy"]] and gone["ukryte"] == ["domki_64_64.json"]
+              and "domki_64_64.json" in [m["klucz"] for m in back["mapy"]] and not back["ukryte"], "zdalnie: usuniecie i przywrocenie mapy z gry")
+        # ustawienia z domu: inny port, adres i dane administratora nie mogą odciąć administratora; brak linii haslo = hasło zostaje
+        answer = ask("wgraj_ustawienia", tekst='\ufeff// z domu\r\nport "5"\r\nadres "10.1.1.1"\r\nadmin_login ""\r\nadmin_haslo "(ukryte)"\r\n'
+                                               'mapa "moje/moja_laka.json"\r\ntryb "dm"\r\nboty "2"\r\npoziom "abc"\r\n')
+        cfg = ServerConfig(path).read()
+        check((cfg["port"], cfg["adres"], cfg["admin_login"], cfg["admin_haslo"], cfg["haslo"], cfg["boty"]) == (port, "127.0.0.1", ADMIN, SECRET, "dla-graczy", 2)
+              and "boty: 4 → 2" in answer["zmiany"] and len(answer["uwagi"]) == 1 and "poziom" in answer["uwagi"][0]
+              and os.path.isfile(path + ".poprzedni") and not os.path.exists(path + ".nowy"), f"zdalnie: wgrany serwer.cfg {answer}")
+        check(fails("wgraj_ustawienia", tekst="{}") and fails("wgraj_ustawienia", tekst="x" * 70000) and fails("wgraj_ustawienia")
+              and ServerConfig(path).read() == cfg, "zdalnie: zly serwer.cfg niczego nie zmienia")
+        answer = ask("wgraj_ustawienia", tekst='haslo ""\nmapa "moje/nie_ma.json"')
+        check("haslo: usunięte" in answer["zmiany"] and len(answer["uwagi"]) == 2, "zdalnie: uwaga o braku mapy i hasla")
+        ask("wgraj_ustawienia", tekst='mapa "moje/moja_laka.json"')
+        # restart z graczem w środku
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gamer:
+            gamer.settimeout(3)
+            token = sha = ""
+            types, asked, busy = [], None, ""
+            end = time.monotonic() + 15
+            while "restart" not in types and time.monotonic() < end:
+                gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha, "k": token,
+                                     "pw": password_proof(password_key("dla-graczy"), token)}), ("127.0.0.1", port))
+                msg = decode(gamer.recv(65536)) or {}
+                sha, token = msg.get("sha", sha), msg.get("k", token)
+                types.append(msg.get("t"))
+                if "welcome" in types and asked is None:
+                    asked = ask("restart")["za"]
+                    busy = fails("restart")
+        second = wait_for(lambda: (lambda s: s["start"] != first["start"] and s)(ask("stan")))
+        check(asked == 5 and busy and "restart" in types and second and second["mapa"] == "Zdalna" and second["boty"] == 2 and not second["restart"],
+              f"zdalnie: restart z nowymi ustawieniami {second}, gracz zawiadomiony")
+        third = ask("restart")["za"] == 1 and wait_for(lambda: (lambda s: s["start"] != second["start"] and s)(ask("stan")))
+        check(bool(third), "zdalnie: drugi restart, bez graczy")
+        with open(os.path.join(folder, "wyjscie.txt"), encoding="utf-8") as f:
+            log = f.read()
+        check("Traceback" not in log and SECRET not in log and "dla-graczy" not in log and "usunięta mapa domki_64_64.json" in log,
+              "zdalnie: dziennik bez bledow i bez hasel")
+    # bez danych administratora port TCP jest zamkniety
+    with console_server("") as (port, folder):
+        wait_for(lambda: ServerProbe and os.path.exists(os.path.join(folder, "serwer.log")) and "Mapa:" in open(os.path.join(folder, "serwer.log"), encoding="utf-8").read())
+        check("Nie da się połączyć" in admin_error("127.0.0.1", port, ADMIN, SECRET, "stan"), "bez admin_login i admin_haslo port TCP jest zamkniety")
+
+
+REMOTE_WINDOW = """
+import json, os, sys, time
+import customtkinter as ctk
+import mapa, okno_zarzadzania
+from tkinter import filedialog, messagebox
+port, password, folder = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+errors, asked = [], []
+messagebox.askyesno = lambda *a, **k: asked.append(a) or True
+messagebox.askyesnocancel = lambda *a, **k: asked.append(a) or True
+root = ctk.CTk()
+window = okno_zarzadzania.RemoteWindow(root, os.path.join(folder, "serwer.cfg"))
+def wait(seconds, until=lambda: False):
+    end = time.time() + seconds
+    while time.time() < end and not until():
+        window.update()
+        time.sleep(0.02)
+def ready():
+    wait(0.1)
+    wait(60, lambda: not window.busy)
+    wait(0.2)
+    return window.note.get("1.0", "end")
+def expect(text, *words):
+    if not all(w in text for w in words):
+        errors.append((words, text))
+if window.restart_btn.cget("state") != "disabled":
+    errors.append("restart bez polaczenia")
+for name, value in (("adres", "127.0.0.1"), ("port", str(port)), ("login", "szef"), ("haslo", "zle-haslo-zle")):
+    window.entries[name].delete(0, "end")
+    window.entries[name].insert(0, value)
+window.connect_btn.invoke()
+expect(ready(), "Zły login")
+window.entries["haslo"].delete(0, "end")
+window.entries["haslo"].insert(0, password)
+window.connect_btn.invoke()
+expect(ready(), "Połączono")
+expect(window.cfg_text(), 'boty "4"', "(ukryte)")
+path = os.path.join(folder, "z domu.json")
+with open(path, "w", encoding="utf-8") as f:
+    json.dump({**mapa.builtin_map().to_dict(), "name": "Z domu"}, f)
+bad = os.path.join(folder, "zla.json")
+with open(bad, "w") as f:
+    f.write("{}")
+filedialog.askopenfilenames = lambda **k: (bad, path)
+window.add_btn.invoke()
+expect(ready(), "NIE wgrano zla.json", "Wgrana: Z domu")
+count = len(window.map_buttons)
+window.map_buttons[0].invoke()
+expect(ready(), "Usunięto")
+if len(window.map_buttons) != count - 1 or window.back_btn.cget("state") != "normal":
+    errors.append("lista map po usunieciu")
+window.back_btn.invoke()
+expect(ready(), "znowu")
+mine = os.path.join(folder, "moj.cfg")
+with open(mine, "w", encoding="cp1250") as f:
+    f.write('// żółw\\nport "1"\\nboty "3"\\nmapa "moje/z_domu.json"\\ntryb "dm"\\nhaslo ""\\n')
+filedialog.askopenfilename = lambda **k: mine
+window.open_cfg()
+expect(window.cfg_text(), "żółw")
+window.restart_btn.invoke()              # pyta o niewgrane zmiany, wgrywa i uruchamia od nowa
+expect(ready(), "działa po restarcie", "bez hasła do gry")
+expect(window.status.cget("text"), "Z domu", "botów 3")
+expect(window.cfg_text(), 'port "%d"' % port, "żółw")
+if len(sys.argv) > 4:
+    window.lift(); wait(0.5)
+    import subprocess; subprocess.run(["import", "-window", "root", sys.argv[4]])
+saved = open(okno_zarzadzania.memory_path(), encoding="utf-8").read()
+if password in saved or "szef" not in saved:
+    errors.append("zapamietane dane: " + saved)
+root.destroy()
+print("OKNO", errors)
+"""
+
+
+def test_remote_window(picture=()):
+    if sys.platform.startswith("linux") and not server.has_screen() or importlib.util.find_spec("customtkinter") is None:
+        print("[--]   okno zarzadzania: pominiete (brak ekranu albo customtkinter)")
+        return
+    with console_server(f'admin_login "{ADMIN}"\nadmin_haslo "{SECRET}"\nboty "4"\n') as (port, folder):
+        wait_for(lambda: zarzadzanie.call("127.0.0.1", port, ADMIN, SECRET, "stan"))
+        out = subprocess.run([sys.executable, "-c", REMOTE_WINDOW, str(port), SECRET, tempfile.mkdtemp(dir=TEMP), *picture], capture_output=True, timeout=120,
+                             encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                             cwd=os.path.dirname(os.path.abspath(__file__)))
+        result = next((line for line in out.stdout.splitlines() if line.startswith("OKNO")), out.stderr[-900:])
+        check(result == "OKNO []", "okno zarzadzania: logowanie, mapy, serwer.cfg, restart" + ("" if result == "OKNO []" else ": " + result))
 
 
 def test_no_screen():
@@ -412,7 +1098,8 @@ def flood(name, data, ports=1, seconds=3.0):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gamer, contextlib.redirect_stderr(io.StringIO()):
         gamer.setblocking(False)
         thread.start()
-        gamer.sendto(encode(hello(game)), addr)
+        token = join(game, gamer)
+        gamer.setblocking(False)
         time.sleep(0.3)
         me = next(iter(game.humans()))
         process = subprocess.Popen([sys.executable, "-c", FLOOD, str(game.port), str(seconds + 1), str(ports), data.hex()])
@@ -424,7 +1111,7 @@ def flood(name, data, ports=1, seconds=3.0):
         accepted, last = 0, me.input_seq
         while time.monotonic() - start < seconds - 0.5:
             sent += 1
-            gamer.sendto(input_text(q=str(first + sent), sp=str(me.spawn_id), shot="0"), addr)
+            gamer.sendto(input_text(token, q=str(first + sent), sp=str(me.spawn_id), shot="0"), addr)
             time.sleep(1.0 / TICK_RATE)
             if me.input_seq != last:
                 accepted, last = accepted + 1, me.input_seq
@@ -447,6 +1134,7 @@ def test_flood():
     flood("smieci", b'{"t":"x","a":1111}')
     flood("spakowane 250 KB", zlib.compress(b'"' + b"a" * 250000 + b'"', 9))
     flood("z wielu portow", b'{"t":"x","a":1111}', ports=200)
+    flood("prosby o wejscie z wielu portow", encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Obcy", "map": "0" * 64, "sid": "0" * 16}), ports=200)
 
 
 def test_limits():
@@ -490,7 +1178,7 @@ def change_map(source, prepare=None, voters=True):
             player.last_seen = time.time()
             player.waiting_map = not voters
             if game.vote is not None:                # głos na ostatnią możliwość: przy głosowaniu na mapę to nowa mapa
-                game.handle({"t": "vote", "id": game.vote.id, "i": len(game.vote.values) - 1}, PLAYER)
+                say(game, {"t": "vote", "id": game.vote.id, "i": len(game.vote.values) - 1}, PLAYER)
             start = time.perf_counter()
             game.step()
             longest = max(longest, time.perf_counter() - start)
@@ -545,7 +1233,7 @@ def test_return_after_map_change():
             bear = game.players[PLAYER]
             bear.last_seen -= silence
             back = (PLAYER[0], PLAYER[1] + 1)
-            game.handle({**hello(game), "sid": sid}, back)
+            game.handle({**hello(game, back), "sid": sid}, back)
             same = game.players.get(back) is bear and PLAYER not in game.players
             check(same and not bear.waiting_map and bear.alive,
                   f"powrot po awarii w czasie zmiany mapy ({mode}, {'ta sama gra' if sid == 'test' else 'nowa gra'}): mis wraca do gry")
@@ -804,7 +1492,7 @@ def test_skill():
     game.send = lambda data, addr: True
     addresses = [("127.0.0.1", 41000 + i) for i in range(4)]
     for i, address in enumerate(addresses):
-        game.handle({**hello(game), "name": f"Gracz{'ABCD'[i]}", "sid": f"{i:016x}"}, address)
+        game.handle({**hello(game, address), "name": f"Gracz{'ABCD'[i]}", "sid": f"{i:016x}"}, address)
     players = [game.players[a] for a in addresses]
     for p, team in zip(players, (0, 0, 1, 1)):
         p.team = team                                # dwaj najlepsi (A i B) razem
@@ -818,7 +1506,7 @@ def test_skill():
         changes.append(before != [p.team for p in players])
     check(changes == [False] * 4 + [True] and players[0].team != players[1].team, "co 5 meczow najlepsi trafiaja do roznych druzyn")
     team = players[0].team
-    game.handle({"t": "team", "i": 1 - team}, addresses[0])
+    say(game, {"t": "team", "i": 1 - team}, addresses[0])
     check(players[0].team == team, "przy wyrownywaniu gracz nie zmienia druzyny")
     close(game)
     again = PlayerStats(path)
@@ -858,7 +1546,7 @@ class RoundGame:
 
     def join(self):
         address = ("127.0.0.1", 42000 + self.count)
-        self.game.handle({**hello(self.game), "name": f"Gracz{'ABCDEF'[self.count]}", "sid": f"{self.count:016x}"}, address)
+        self.game.handle({**hello(self.game, address), "name": f"Gracz{'ABCDEF'[self.count]}", "sid": f"{self.count:016x}"}, address)
         self.count += 1
         return self.game.players[address]
 
@@ -1127,6 +1815,7 @@ import sys, time
 import serwer_okno, server
 from serwer_cfg import ServerConfig
 
+NEW_PORT = int(sys.argv[2])
 errors = []
 
 def use(window):
@@ -1178,6 +1867,36 @@ def use(window):
     window.load_map_list()                         # odświeżenie listy nie gubi wyboru
     if window.chosen_cfg()["mapy_losowane"] != window.vote_checks[0][0]:
         errors.append("zly wybor map do losowania")
+    window.password.insert(0, "Miód 7")            # 0.3.0.17: hasło serwera
+    if window.chosen_cfg()["haslo"] != "Miód 7":
+        errors.append("haslo z okna nie trafia do ustawien")
+    window.password.delete(0, "end")
+    old_port, new_port = window.args.port, NEW_PORT      # 0.3.0.17: nowy port działa od razu po [Restart]
+    window.set_port("27961")
+    window.on_restart()
+    if window.countdown or "27961" not in window.note.cget("text"):
+        errors.append("okno przyjmuje port wyszukiwania")
+    told = []
+    real_close = window.game.close
+    window.game.close = lambda port=None: (told.append(port), real_close(port))
+    window.set_port(new_port)
+    window.check_all_maps(True)
+    window.on_restart()
+    wait(12, lambda: window.args.port == new_port)
+    if window.game is None or window.game.sock.getsockname()[1] != new_port or str(new_port) not in window.address.cget("text"):
+        errors.append("nowy port nie dziala po restarcie")
+    if told != [new_port]:
+        errors.append("gracze nie wiedza o nowym porcie")
+    if 'port "' + str(new_port) + '"' not in open(window.args.config.path, encoding="utf-8").read():
+        errors.append("nowy port nie trafil do serwer.cfg")
+    if server.port_problem(old_port) or not server.acquire_single_instance(new_port):
+        errors.append("stary port nie jest wolny")
+    window.set_port(5)
+    window.port.master.winfo_children()[-1].invoke()             # przycisk „Domyślny”
+    if window.chosen_cfg()["port"] != 27960:
+        errors.append("przywracanie domyslnego portu nie dziala")
+    window.set_port(new_port)
+    window.check_all_maps(False)
     small = next(c for k, m, c in window.vote_checks if "bomb" not in m)
     window.check_all_maps(False)
     small.toggle()
@@ -1242,7 +1961,7 @@ def test_window():
         print("[--]   okno serwera: pominiete (brak customtkinter)")
         return
     try:
-        out = subprocess.run([sys.executable, "-c", WINDOW, str(free_port())], capture_output=True, timeout=60,
+        out = subprocess.run([sys.executable, "-c", WINDOW, str(free_port()), str(free_port())], capture_output=True, timeout=60,
                              encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                              cwd=os.path.dirname(os.path.abspath(__file__)))
         result = next((line for line in out.stdout.splitlines() if line.startswith("OKNO")), out.stderr[-600:])
@@ -1276,6 +1995,21 @@ def main():
         test_folders()
         test_window()
         test_stop()
+        test_token()
+        test_room()
+        test_password()
+        test_movement()
+        test_ports()
+        test_probe()
+        test_saved_servers()
+        test_trust()
+        test_old_log()
+        test_address()
+        test_packages()
+        test_closed_at_first()
+        test_admin_login()
+        test_remote()
+        test_remote_window()
         test_no_screen()
         test_flood()
     finally:

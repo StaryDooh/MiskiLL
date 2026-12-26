@@ -15,12 +15,13 @@ Historia zmian: [CHANGELOG.md](CHANGELOG.md).
 - beczułki z miodkiem, które dodają misiowi zdrowia,
 - 11 map, część z jednym albo dwoma piętrami, i **edytor map** w przeglądarce; nową mapę gracze dostają od serwera sami,
 - okno serwera: tryb i pasująca do niego mapa, boty i ich poziom, podział na drużyny, blokowanie graczy,
-- gra sama znajduje serwer w sieci lokalnej; instalator dla Windows.
+- gra sama znajduje serwery w sieci lokalnej i pamięta serwery z internetu; instalator dla Windows.
 
 ## Instalator (dla graczy)
 
-Prosta instrukcja dla graczy (także dla dzieci) jest w pliku **`Instrukcja.txt`** – po instalacji
-w menu Start: Miśki LL → Instrukcja.
+Prosta instrukcja dla graczy (także dla dzieci) jest w pliku **[`Instrukcja_MiskiLL.pdf`](Instrukcja_MiskiLL.pdf)** – po
+instalacji w menu Start: Miśki LL → Instrukcja. Ta sama treść do czytania na GitHubie:
+[`Instrukcja_MiskiLL.md`](Instrukcja_MiskiLL.md). Jest w niej też uruchomienie własnego serwera na VPS.
 
 Najprościej: uruchom **`MiskiLL-Instalator-<wersja>.exe`**. Instalator:
 
@@ -72,6 +73,17 @@ Narzędzia autora (PyInstaller, Pillow dla `tekstury.py`) są w `requirements-na
 Ursina jest potrzebna tylko klientowi. Serwer potrzebuje CustomTkintera (okno serwera); bez niego
 (albo z opcją `--konsola`) działa w konsoli na samym standardowym Pythonie.
 
+### Sam serwer (Linux, Windows Server)
+
+Na wynajętym komputerze (VPS) nie trzeba instalować gry. `python serwer/buduj_paczki.py` robi dwie małe paczki z samym
+serwerem i mapami: `MiskiLL-Serwer-Linux-<wersja>.zip` i `MiskiLL-Serwer-Windows-<wersja>.zip`. W każdej jest `CZYTAJ.txt`
+z instrukcją instalacji i aktualizacji. Potrzebny jest tylko Python 3.11 lub nowszy.
+
+`python zmierz_serwer.py` (jest też w paczkach) sprawdza w ok. 2 minuty, czy komputer wystarczy na serwer.
+
+Serwer z paczki przyjmuje na początku połączenia tylko z tego samego komputera (`adres "127.0.0.1"` w `serwer.cfg`).
+Jak otworzyć go na internet, jest w `CZYTAJ.txt`. Zalecane jest wtedy hasło.
+
 ## Wersja .exe bez instalatora (Windows, bez instalowania Pythona)
 
 `Buduj_Instalator.bat` (wyżej) przy okazji zostawia gotową grę w katalogu `dist\`:
@@ -84,6 +96,8 @@ Ten katalog można też po prostu skopiować na inny komputer i uruchomić `Misk
 **Dziennik:** gra i serwer w wersji .exe nie mają okna konsoli. Komunikaty i błędy zapisują się
 w `%APPDATA%\MiskiLL\gra.log` i `serwer.log` (ze źródeł – także w konsoli). Plik większy niż 1 MB staje się
 `gra.1.log` (starszy jest kasowany), więc na dysku leżą najwyżej ok. 2 MB na program (`dziennik.py`).
+W dzienniku serwera są adresy IP graczy, więc nie publikuj go. Po 7 dniach zaczyna się od nowa, a poprzedni znika po
+następnych 7.
 Gdy gra .exe zakończy się błędem, okienko podaje ścieżkę do dziennika.
 Gra zapisuje tam też wiersze `EKRAN […]` (DPI, monitory, rozmiar okna) – przy kłopotach z pełnym
 ekranem warto przysłać `gra.log`.
@@ -107,6 +121,8 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    dziennik i adres komputera. Ustawienia są w pliku `serwer.cfg` (niżej: „Plik ustawień
    serwera”).
    Ustawienia się przewijają, a [Restart] jest zawsze widoczny pod nimi.
+   **Hasło** (puste = bez hasła) i **port** też ustawia się w oknie. Przycisk **Domyślny (27960)** przywraca port. Po [Restart]
+   gracze, którzy właśnie grają, sami przechodzą na nowy port.
    **Mapy do losowania:** na końcu ustawień zaznacza się mapy, z których losuje głosowanie po rundzie (albo opcja
    `--mapy-losowane "domki_64_64.json, moje/plik.json"`, w `serwer.cfg`: `mapy_losowane`). Gdy zaznaczone są wszystkie, losowane będą
    też mapy dodane później. Okno ostrzega, gdy żadna zaznaczona mapa nie ma któregoś trybu.
@@ -170,6 +186,8 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --druzyny wybor     # drużyny wybierają gracze (auto = dobiera serwer)
    python server.py --wyrownywanie 10   # co 10 meczów (5–20) drużyny o podobnej skuteczności graczy (0 = nie)
    python server.py --bezczynnosc 60   # wyrzucaj stojących bez ruchu po 60 s (domyślnie 30, 0 = nigdy)
+   python server.py --adres 127.0.0.1   # tylko gry z tego komputera (domyślnie z całej sieci)
+   python server.py --port 28000   # inny port UDP na to uruchomienie (na stałe: serwer.cfg albo okno serwera)
    python server.py --konsola      # bez okna (pyta o ustawienia: Enter = jak ostatnio, Z = zmień)
    python server.py --otworz-mapy  # tylko otwórz folder „Moje mapy” (założy go) – skrót z menu Start
    python server.py --edytor       # tylko otwórz edytor map w przeglądarce (najpierw założy „Moje mapy”)
@@ -188,15 +206,20 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python client.py --okno      # w oknie
    ```
    Przy pierwszym uruchomieniu otworzy się menu: wpisz nazwę misia i kliknij „Wróć do gry”.
-   Klient sam szuka serwerów w LAN (ok. 2–3 sekundy) i łączy się z ostatnio wybranym albo pierwszym
-   w tej samej wersji. Gdy w sieci jest kilka serwerów, **lista jest w menu Esc** (komputer, mapa, tryb,
-   liczba misiów; serwer w innej wersji jest oznaczony) – kliknięcie przełącza grę na inny serwer.
-   Gdy przy starcie nie ma żadnego serwera, gra szuka dalej i sama połączy się z pierwszym, który się pojawi.
-   Jeśli to nie pomoże, podaj adres ręcznie:
-   `python client.py --host 192.168.1.20` (albo nazwa komputera z serwerem, np. `--host pokoj-tata`).
+   Po logo pokazuje się **karta wyboru serwera**:
+   - **Sieć lokalna** – serwery w domu (komputer, mapa, tryb, liczba misiów). Pojawiają się same, a kliknięcie łączy z serwerem.
+     Serwer w innej wersji jest ciemnoczerwony.
+   - **Internet** – u góry „Dodaj nowy serwer”: IP (albo nazwa), port (zwykle 27960) i hasło, jeśli serwer je ma. **Sprawdź** pyta serwer,
+     a gdy wszystko jest w porządku, zmienia się w zielone **Dodaj**. Niżej są zapamiętane serwery (do 30): jasnozielony odpowiada,
+     jasnoczerwony nie. Kliknięcie wiersza albo **Połącz** wchodzi do gry, są też **Modyfikuj** i **Usuń** (kliknij dwa razy).
+
+   Kartę otwiera też menu Esc → **Zmień serwer**. Gdy z serwerem nie da się połączyć, gra sama do niej wraca.
+   Od razu na wybrany serwer, bez karty (z wiersza poleceń albo w skrócie): `python client.py --host 192.168.1.20 --port 28000 --haslo HASŁO` (albo nazwa komputera z serwerem, np. `--host pokoj-tata`).
    Gra przyjmuje pakiety tylko od tego serwera – inny komputer w sieci nie podrzuci fałszywego stanu gry.
    Uszkodzony pakiet (np. od serwera z innej wersji) gra pomija i działa dalej.
-3. Firewall musi przepuszczać **UDP 27960** (gra) i **UDP 27961** (wyszukiwanie serwera).
+   **Hasło serwera:** gra pyta o nie przy wejściu i zapamiętuje je dla tego adresu w `ustawienia.json` (zwykłym tekstem).
+   Hasło w skrócie widzi każdy, kto używa tego komputera.
+3. Firewall musi przepuszczać **UDP 27960** (gra; po zmianie portu – nowy port) i **UDP 27961** (wyszukiwanie serwera).
    Windows zwykle zapyta o to przy pierwszym uruchomieniu – zezwól dla sieci prywatnej.
 
 ### Plik ustawień serwera – `serwer.cfg`
@@ -210,7 +233,11 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
 
 | Ustawienie | Wartości | Na początku | Co robi |
 |---|---|---|---|
-| `port` | 1–65535 | 27960 | port UDP serwera |
+| `port` | 1–65535, bez 27961 | 27960 | port UDP serwera (na 27961 gra szuka serwerów w sieci domowej) |
+| `adres` | adres IP tego komputera | puste | na którym adresie serwer przyjmuje graczy; puste = na każdym, `127.0.0.1` = tylko gry z tego komputera |
+| `haslo` | do 40 znaków | puste | hasło do serwera (puste = bez hasła) |
+| `limit_graczy` | 1–32 | 16 | ilu ludzi może grać naraz |
+| `limit_z_adresu` | 1–32 | 4 | ilu ludzi może grać naraz z jednego adresu IP (gier z komputera serwera to nie dotyczy) |
 | `mapa` | plik z folderu `mapy`, `moje/…`, `pobrane/…` albo pełna ścieżka | `lesna_polana_32_21.json` | mapa na start |
 | `mapy_losowane` | nazwy plików map po przecinku | puste | mapy, z których losuje głosowanie po rundzie (puste = wszystkie) |
 | `tryb` | `ctf`, `tdm`, `dm`, `bomb` | `ctf` | flagi, walka drużynowa, każdy na każdego albo podkładanie bomby |
@@ -226,8 +253,10 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
 | `poziom` | 1–100 | 30 | celność botów w procentach |
 | `przedrostek` | `tak`, `nie` | `tak` | „Bot-” przed imionami botów |
 | `bezczynnosc` | 0–3600 | 30 | po ilu sekundach bez ruchu gracz wylatuje (0 = nigdy) |
+| `admin_login` | do 40 znaków | puste | zdalne zarządzanie serwerem bez okna: login administratora (puste = wyłączone) |
+| `admin_haslo` | 12–40 znaków | puste | hasło administratora, inne niż hasło do gry |
 
-- Po ręcznej zmianie uruchom serwer ponownie; w oknie wystarczy **[Restart]** (tylko `port` wymaga zamknięcia okna).
+- Po ręcznej zmianie uruchom serwer ponownie; w oknie wystarczy **[Restart]**. Ustawienie domyślne wraca, gdy skasujesz jego linię.
 - [Restart] zapisuje do pliku tylko to, co zmieniono w oknie. Komentarze i ręczne zmiany zostają. Gdy to samo
   ustawienie zmieniono w oknie i w pliku, wygrywa okno.
 - Pomyłka w pliku nie zatrzymuje serwera: w dzienniku jest ostrzeżenie z numerem linii, a serwer bierze wartość
@@ -238,6 +267,21 @@ Zwykły plik tekstowy: jedno ustawienie w linii, komentarze po `//`. Serwer twor
   (usługa w systemie) startuje od razu, bez pytań.
 - Listy blokad (`zablokowane.json`, `zablokowane_ip.json`) są osobno, w folderze ustawień.
 - Wyniki graczy (`statystyki.json`) leżą obok `serwer.cfg`. Skasowanie tego pliku przy wyłączonym serwerze zeruje statystyki.
+
+### Zdalne zarządzanie serwerem (np. na VPS)
+
+Przycisk **„Serwer w internecie…”** w oknie serwera otwiera zarządzanie serwerem na innym komputerze: zmiana i wgranie `serwer.cfg`,
+restart z nowymi ustawieniami, wgrywanie i kasowanie map. Jak je włączyć krok po kroku, jest w `Instrukcja_MiskiLL.md` („Zarządzaj
+serwerem z domu”).
+
+- Działa z serwerem bez okna (`--konsola`), który ma w `serwer.cfg` ustawione `admin_login` i `admin_haslo`, na porcie **TCP** o tym samym
+  numerze co port gry. Bez nich port TCP jest zamknięty.
+- Połączenie szyfruje TLS 1.3. Hasło nie idzie przez sieć: obie strony dowodzą sobie, że je znają, a dowód jest związany z certyfikatem
+  połączenia, więc podstawiony serwer nic nie zyska. Po 5 złych hasłach z jednego adresu IP jest 15 minut przerwy.
+- `port`, `adres`, `admin_login` i `admin_haslo` zmienia się tylko na serwerze. Zdalny restart ich nie wczytuje, a we wgranym pliku są
+  pomijane. Ustawienia, których w pliku brakuje, zostają bez zmian. Poprzedni plik zostaje jako `serwer.cfg.poprzedni`.
+- Restart odbywa się wewnątrz programu. Gdy z nowymi ustawieniami nie da się wystartować, serwer gra dalej ze starymi.
+- Wgrane mapy trafiają do „Moich map” serwera. Skasowana mapa z gry zostaje na dysku, a serwer jej nie używa (`mapy_ukryte.json`).
 
 ## Edytor map
 
@@ -388,7 +432,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | Spacja | skok |
 | E (przytrzymaj) | podłożenie albo rozbrojenie bomby (przy ulu) |
 | Tab (przytrzymaj) | tabela wyników |
-| Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, serwery w sieci, wyjście) |
+| Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, zmiana serwera, wyjście) |
 | F11 | pełny ekran / okno |
 
 ## Ustawienia
@@ -621,16 +665,19 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 24). Gra i serwer mu
 - `server.py` – serwer: gracze, strzały, trafienia, HP, śmierć, odrodzenie, głosowanie (zasady trybów są w `tryby.py`).
 - `tryby.py` – zasady wszystkich trybów gry: punkty, flagi, rundy, bomba, koniec meczu.
 - `siec.py` – wyszukiwanie serwerów w LAN: beacon serwera (co 1 s na 255.255.255.255 i adres rozgłoszeniowy
-  każdej karty sieciowej; z wersją gry i protokołu, nazwą komputera, mapą, trybem) i lista serwerów w grze.
+  każdej karty sieciowej; z wersją gry i protokołu, nazwą komputera, mapą, trybem) i lista serwerów w grze; sprawdzanie serwerów z internetu (`ServerProbe`).
 - `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze, blokowanie nicków i dziennik.
 - `serwer_cfg.py` – plik ustawień serwera `serwer.cfg`: lista ustawień z zakresami i opisami, czytanie, zapis samych zmian.
+- `zarzadzanie.py` – zdalne zarządzanie: połączenie, logowanie i polecenia (strona serwera i administratora); `certyfikat.py` – jednorazowy
+  certyfikat TLS; `okno_zarzadzania.py` – okno „Serwer w internecie”.
 - `statystyki.py` – wyniki graczy (`statystyki.json`, ostatnie 20 meczów na nick), skuteczność i podział na równe drużyny.
 - `settings.py` – zapis i odczyt ustawień gracza.
 - `dziennik.py` – dziennik gry i serwera w pliku (`gra.log`, `serwer.log`) z ograniczeniem rozmiaru.
 - `mapa.py` – pliki map: wczytywanie, zapis, lista, sprawdzanie, schowek map pobranych z serwerów; `mapy/` – mapy.
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, ruch misiów (chód, bieg, skok), strzelanie, HUD, feed zabójstw.
-- `ekran_startowy.py` – ekran z logo autora (`tekstury/logo.png`) w czasie szukania serwera i wczytywania gry.
+- `ekran_startowy.py` – ekran z logo autora (`tekstury/logo.png`) w czasie wczytywania gry.
+- `karta_serwerow.py` – karta wyboru serwera: zakładki „Sieć lokalna” i „Internet”.
 - `modele.py` – modele broni i misiów z prostych brył (stałe wylotów luf bez Ursiny, modele po `modele.init()`).
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
 - `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.
@@ -640,10 +687,13 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 24). Gra i serwer mu
 - `sprawdz_biblioteki.py` – sprawdza wersje zainstalowanych bibliotek według `requirements*.txt` (nic nie instaluje).
 - `sprawdz_edytor.py` – porównuje sprawdzanie map w edytorze (JS, przez Node.js) i w grze.
 - `sprawdz_serwer.py` – wysyła do serwera zepsute i losowe pakiety i sprawdza, czy gra toczy się dalej (`python sprawdz_serwer.py`).
+- `zmierz_serwer.py` – mierzy z udawanymi graczami, czy komputer wystarczy na serwer (czas ticka, zmiana mapy).
+- `serwer/` – paczki z samym serwerem: `buduj_paczki.py`, a w `linux/` i `windows/` instalacja i instrukcja dla danego systemu.
 - `sprawdz_wersje.py` – sprawdza, czy numer wersji jest ten sam w `common.py`, `wersja.txt`, `edytor_map.html` i `CHANGELOG.md`.
 - `sprawdz_nazwy.py` – sprawdza, czy pliki gry nie sięgają po nazwy, których w innych plikach już nie ma (woła go też `Buduj_Instalator.bat`).
 - `LICENSE`, `Licencja.txt` – licencja MIT (oryginał i polska wersja z listą licencji bibliotek).
-- `Instrukcja.txt` – prosta instrukcja dla graczy (UTF-8 z BOM, CRLF – dla Notatnika).
+- `Instrukcja_MiskiLL.md`, `Instrukcja_MiskiLL.pdf` – instrukcja dla graczy i do serwera na VPS. PDF jest kopią pliku .md
+  i to on trafia do instalatora.
 - `CHANGELOG.md` – historia wersji.
 - `Buduj_Instalator.bat` – jeden skrypt: buduje pliki .exe (PyInstaller) i instalator (`MiskiLL.iss`, Inno Setup 7 lub 6).
   Przepis PyInstallera (`MiskiLL.spec`) jest zapisany na końcu tego skryptu – skrypt tworzy z niego plik `.spec`
@@ -659,8 +709,9 @@ albo `d` (deski). `modes` to tryby gry (`dm`, `tdm`, `ctf`, `bomb`). Liczby (obr
 
 ## Założenia i ograniczenia
 
-- **Ruch liczy klient**, a serwer tylko pilnuje, żeby miś nie teleportował się ani nie wchodził w ściany.
-  Dzięki temu ruch jest płynny bez kodu przewidywania; w LAN ze znajomymi to wystarcza.
+- **Ruch liczy klient**, a serwer pilnuje, żeby miś był tylko tam, dokąd mógł dobiec. Gdy gra podaje inne miejsce, serwer
+  odsyła jej poprawną pozycję. Po całkowitej przerwie w sieci dłuższej niż ok. 1 s gracz może się więc cofnąć.
+  Dzięki temu ruch jest płynny bez kodu przewidywania.
   Strzały, trafienia i życie liczy wyłącznie serwer.
 - Punkt za przechwycenie wymaga własnej flagi w bazie (jak w klasycznym CTF).
 - Mapa ma parter i najwyżej dwa piętra (piętro 1 i piętro 2).
@@ -672,7 +723,11 @@ albo `d` (deski). `modes` to tryby gry (`dm`, `tdm`, `ctf`, `bomb`). Liczby (obr
 - Misie są złożone z kul (bez gotowego modelu 3D); kończyny animuje kod, bez szkieletu i plików animacji.
 - Prosty shader oświetlenia (`basic_lighting_shader`), bo ładniejszy shader z cieniami
   wywracał się na programowym OpenGL; na zwykłych kartach można go później włączyć.
-- Kod sieciowy nie ma szyfrowania ani logowania – tylko do zaufanej sieci lokalnej.
+- **Zabezpieczenia:** serwer wpuszcza grę dopiero, gdy powtórzy losowy znacznik wysłany na jej adres, a potem wymaga go w każdym
+  pakiecie. Hasło nie jest wysyłane wprost, tylko jako skrót; po 5 złych hasłach adres czeka 30 s. Lunetę i cofanie strzału
+  ogranicza serwer.
+- **Czego nie ma:** pakiety nie są szyfrowane. Kto podsłucha sieć, widzi grę i może próbować odgadnąć słabe hasło, więc wybierz
+  długie i nieużywane nigdzie indziej. Serwer nie rozpozna gry, która sama celuje albo biega do 25% za szybko.
 
 ## Licencja
 

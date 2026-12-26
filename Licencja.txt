@@ -69,6 +69,8 @@ na swojej licencji (licencja MIT gry ich nie zmienia):
 - Pillow (obsługa obrazów) - licencja MIT-CMU (HPND)
 - screeninfo, sswg - licencja MIT
 - pyperclip - licencja BSD
+- Open Sans Bold (czcionka nagłówków) - licencja Apache 2.0,
+  (c) Google; tekst licencji: tekstury\OpenSans-licencja.txt
 - PyInstaller (pakowanie do .exe) - GPL 2.0 z wyjątkiem pozwalającym
   rozpowszechniać zbudowane nim programy na dowolnej licencji
 - Instalator utworzono programem Inno Setup (c) Jordan Russell
