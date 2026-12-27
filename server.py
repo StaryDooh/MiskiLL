@@ -36,6 +36,7 @@ Założenia:
   wychodzi, bot wraca na jego miejsce.
 """
 import argparse
+import contextlib
 import functools
 import hmac
 import ipaddress
@@ -59,26 +60,27 @@ from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_l
 from common import (
     BEAR_HEIGHT, BEAR_SPACING, BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, MAX_PER_ADDRESS, MAX_PLAYERS, DISCOVERY_PORT, EYE_HEIGHT, 
     GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
-    TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_TDM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
+    TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_SHORT, MODE_TDM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
     FRAG_LIMIT, ROUND_MODES, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, TEAMPLAY_MODES, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
     HEALTH_CHAR, HEALTH_PICKUP, ITEM_RESPAWN, ITEM_TOUCH, ITEM_WEAPONS, AMMO_PICKUP, AMMO_MAX, DROP_LIFE, SHOTGUN_RANGE,
     WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_BAZOOKA,
     BAZOOKA_SPEED, BAZOOKA_RADIUS, BAZOOKA_DAMAGE,
     BAZOOKA_FRAGMENTS, BAZOOKA_FRAG_DAMAGE, BAZOOKA_FRAG_RANGE, BAZOOKA_RANGE,
-    WEAPON_SNIPER, MapPackage, clock, decode, encode, encode_packed, enlarge_buffers, quiet_udp_errors, shot_to_list, pellet_damage, pellet_offsets,
+    WEAPON_SNIPER, MapPackage, chat_text, clock, decode, encode, encode_packed, enlarge_buffers, quiet_udp_errors, shot_to_list, pellet_damage, pellet_offsets,
     ray_circle_distance, read_json, write_json, WEAPON_STATS,
 )
 import dziennik
 import mapa
 import settings
 import zarzadzanie
-from serwer_cfg import BY_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
+from serwer_cfg import BY_NAME, FILE_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
 from statystyki import FILE_NAME as STATS_FILE, PlayerStats, split_teams
 from tryby import RULES, count_word
 from siec import beacon_message, broadcast_addresses, computer_name, local_addresses, local_ip, new_server_id, password_key, password_proof
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
 IP_BAN_MESSAGE = "Ten komputer ma zakaz gry na tym serwerze!"   # widzi gracz z zablokowanym adresem IP
+KICK_MESSAGE = "Administrator wyrzucił Cię z gry."   # widzi gracz wyrzucony komendą kick
 IDLE_MESSAGE = "Twój miś za długo stał bez ruchu."   # widzi gracz wyrzucony za bezczynność
 IDLE_MOVE = 0.05          # tyle kratek trzeba przejść (albo podskoczyć), żeby liczyło się jako ruch
 NET_ERROR_LOG_EVERY = 10.0   # 0.1.0.0: błąd gniazda wpisujemy do dziennika najwyżej co tyle sekund
@@ -102,13 +104,15 @@ FIX_REPEAT = 0.15          # co tyle sekund powtarzamy poprawkę pozycji, aż gr
 WRONG_PASSWORDS = 5        # po tylu różnych złych hasłach z jednego adresu IP...
 PASSWORD_PAUSE = 30.0      # ...tyle sekund przerwy
 PASSWORD_MEMORY = 600.0    # po tylu sekundach bez pomyłki złe hasła idą w niepamięć
+CHAT_BURST, CHAT_WINDOW = 4, 8.0   # 0.3.0.27: gracz może wysłać najwyżej tyle wiadomości w tylu sekundach
+CHAT_REPEAT = (0, 4, 10, 20)       # w których tickach od przyjęcia serwer wysyła wiadomość (UDP gubi pakiety; gra pokaże ją raz)
 RENAME_EVERY = 5.0         # nick można zmienić raz na tyle sekund (późniejsza prośba czeka)
 BAN_LOG_EVERY = 30.0       # próba wejścia zablokowanego gracza trafia do dziennika najwyżej co tyle sekund
 LOG_DAYS = 7              # tyle dni ma najwyżej jeden plik dziennika serwera (są w nim adresy IP graczy; plików jest dwa)
 TIDY_EVERY = 600.0        # co tyle sekund sprawdzamy, czy dziennik nie jest za stary
 PING_EVERY = 1.0           # co tyle sekund mierzymy opóźnienie każdego gracza
 # 0.0.6.18: kompensacja opóźnienia strzałów ludzi (rewind_positions)
-REWIND_MAX = 9             # najdalej tyle ticków wstecz (0,3 s) – starszy obraz nie liczy się
+REWIND_MAX = 12            # najdalej tyle ticków wstecz (0,4 s); do 0.3.0.28 było 9, za mało przy opóźnieniu 200 ms
 REWIND_SPARE = 6           # 0.3.0.17: ...i nie dalej niż opóźnienie gracza + tyle ticków (3 na płynny obraz w grze, 3 na nierówne pakiety)
 REWIND_HISTORY = 16        # ile ostatnich ticków pozycji pamiętamy
 MAX_CATCH_UP = 5           # najwięcej zaległych ticków liczonych naraz (potem jeden wspólny stan do graczy)
@@ -403,6 +407,8 @@ class Player:
         self.next_ping = 0.0
         self.renamed_at = -RENAME_EVERY   # ostatnia zmiana nicku...
         self.new_name = None        # ...i nick, który czeka na swoją kolej
+        self.chat_times = deque(maxlen=CHAT_BURST)   # kiedy przyjęto ostatnie wiadomości gracza (0.3.0.27)...
+        self.chat_done = deque(maxlen=8)             # ...i (numer, czy przyjęta): powtórka dostaje tę samą odpowiedź
         self.last_active = clock()  # kiedy gracz ostatnio chodził, obracał się albo strzelał
         self.idle_ref = None        # (x, y, z, a, p) z chwili ostatniej aktywności
         self.session = ""           # losowy identyfikator uruchomienia gry (z "hello"); boty i stare gry – pusty
@@ -689,13 +695,15 @@ class GameServer:
                  map_source=vote_candidates, bot_prefix=True, team_choice=False,
                  team_frag_limit=TEAM_FRAG_LIMIT, skill_every=0, stats=None, rounds_limit=ROUNDS_LIMIT, bots_alone=BOTS_ALONE,
                  bomb_fuse=BOMB_FUSE, vote_maps=None, address="", password="", max_players=MAX_PLAYERS,
-                 max_per_address=MAX_PER_ADDRESS):
+                 max_per_address=MAX_PER_ADDRESS, name="", announce=True):
         self.port = port
+        self.name = name                           # 0.3.0.24: nazwa na liście serwerów w grze ("" = bez nazwy)
         self.secret = secrets.token_bytes(16)      # 0.3.0.17: z niego powstają znaczniki graczy (token)
         self.password_key = password_key(password)   # b"" = serwer bez hasła
         self.wrong_passwords = {}  # IP -> [ile różnych złych haseł, ostatni zły skrót, kiedy, do kiedy przerwa]
         self.max_players, self.max_per_address = max_players, max_per_address
         self.only_here = is_loopback(address)      # 0.3.0.16: serwer tylko dla gier z tego komputera
+        self.announce = bool(announce)             # 0.3.0.28: czy ogłaszać się w sieci lokalnej (rozglaszaj w serwer.cfg)
         self.bot_prefix = bool(bot_prefix)   # 0.0.6.37: czy boty mają przedrostek „Bot-” („Bot-Gumiś” albo „Gumiś”)
         # 0.1.1.0, tryby drużynowe: True – drużynę wybiera gracz (w granicach równych drużyn), False – autobalans bez pytania
         # 0.2.3.0: co tyle meczów wyrównanie drużyn według skuteczności (0 = nie); wtedy gracze nie wybierają drużyn
@@ -736,6 +744,8 @@ class GameServer:
         self.players = {}          # addr -> Player
         self.next_id = 1
         self.events = []           # [(czas, tekst)] – feed zdarzeń
+        self.chats = []            # [pakiet, ticki, w których go wysłać] – wiadomości graczy (0.3.0.27)
+        self.chat_id = secrets.randbelow(10 ** 8)     # losowy początek: po restarcie serwera numery się nie powtórzą
         self.events_resend = Resend(DROPS_REPEAT)     # 0.1.0.1: kiedy wysłać listę "ev"
         self.shots = []            # [[ile stanów jeszcze, czas, lista]] – strzały do narysowania przez gry (0.1.0.1)
         self.shot_number = 0       # numer każdego strzału (pole "n") – gry nie rysują drugi raz tego samego
@@ -1330,6 +1340,18 @@ class GameServer:
         else:
             self.start_next_round(mode)
 
+    def change_map(self, choice, mode):
+        """Komendy map i mode (0.3.0.25): kończy rundę bez wyniku i bez głosowania. Nową mapę (MapFile) wczytuje osobny wątek;
+        obecna zaczyna grę od nowa od razu."""
+        self.vote = self.next_map = None
+        self.add_event(f"Administrator zmienia grę: {choice.name}, {MODE_NAMES[mode].lower()}")
+        if choice.sha == self.map_package.sha:
+            self.start_next_round(mode)
+            return
+        self.round_over, self.winner, self.round_text = True, -1, f"Następna mapa: {choice.name}"
+        self.round_ended = clock()
+        self.phase, self.prepare_job = "load", (Background(load_next_map, choice, mode), choice, mode)
+
     def start_next_round(self, mode):
         """Nowa runda po głosowaniu, na mapie, która już jest gotowa."""
         if mode != self.mode:
@@ -1398,13 +1420,13 @@ class GameServer:
         proof = msg.get("pw")
         wrong = self.wrong_passwords.get(addr[0])
         if wrong is not None and now < wrong[3]:
-            self.send(encode({"t": "reject", "pw": "wait", "s": math.ceil(wrong[3] - now)}), addr)
+            self.send(encode(self.signed({"t": "reject", "pw": "wait", "s": math.ceil(wrong[3] - now)})), addr)
             return False
         if self.password_fits(msg):
             self.wrong_passwords.pop(addr[0], None)
             return True
         if not isinstance(proof, str) or not proof:
-            self.send(encode({"t": "reject", "pw": "ask"}), addr)
+            self.send(encode(self.signed({"t": "reject", "pw": "ask"})), addr)
             return False
         if wrong is None:
             self.wrong_passwords = {ip: w for ip, w in self.wrong_passwords.items() if now - w[2] < PASSWORD_MEMORY}
@@ -1418,9 +1440,9 @@ class GameServer:
         if wrong[0] >= WRONG_PASSWORDS:
             wrong[0], wrong[1], wrong[3] = 0, "", now + PASSWORD_PAUSE
             self.log(f"{WRONG_PASSWORDS} złych haseł z adresu {addr[0]} – przerwa {int(PASSWORD_PAUSE)} s")
-            self.send(encode({"t": "reject", "pw": "wait", "s": int(PASSWORD_PAUSE)}), addr)
+            self.send(encode(self.signed({"t": "reject", "pw": "wait", "s": int(PASSWORD_PAUSE)})), addr)
         else:
-            self.send(encode({"t": "reject", "pw": "wrong"}), addr)
+            self.send(encode(self.signed({"t": "reject", "pw": "wrong"})), addr)
         return False
 
     def no_room(self, addr):
@@ -1432,6 +1454,10 @@ class GameServer:
         if not is_loopback(addr[0]) and sum(p.addr[0] == addr[0] for p in humans) >= self.max_per_address:
             return f"Z Twojego domu (adresu IP) gra już {self.max_per_address} graczy i więcej się nie zmieści."
         return ""
+
+    def signed(self, msg):
+        """Wiadomość z nazwą serwera (0.3.0.24). Starsze gry tego pola nie znają i je pomijają."""
+        return {**msg, "srv": self.name} if self.name else msg
 
     def log_banned(self, addr, text):
         now = clock()
@@ -1445,6 +1471,7 @@ class GameServer:
         t = msg.get("t")
         key = msg.get("k")
         if t == "hello" and msg.get("v") != PROTOCOL_VERSION:
+            # gra czyta z tego tekstu numer wersji (siec.rejected_version), więc nie zmieniać go bez potrzeby
             self.answer_stranger({"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}, size or len(encode(msg)), addr)
             return
         if not isinstance(key, str) or not hmac.compare_digest(key.encode("utf-8", "replace"), self.token(addr).encode()):
@@ -1471,18 +1498,18 @@ class GameServer:
                 ghost = self.find_ghost(addr, wanted, session)
                 full = self.no_room(addr) if ghost is None else ""
                 if full:                             # przed pobieraniem mapy, żeby nie czekać na darmo
-                    self.send(encode({"t": "reject", "why": full, "full": 1}), addr)
+                    self.send(encode(self.signed({"t": "reject", "why": full, "full": 1})), addr)
                     return
                 if msg.get("map") != self.map_package.sha:
                     # klient nie ma jeszcze naszej mapy: podajemy nazwę i skrót, resztę pobierze sam
                     # ("mapget"); do gry wejdzie dopiero z mapą – nikt nie strzela do pobierającego
-                    self.send(encode(self.map_package.info()), addr)
+                    self.send(encode(self.signed(self.map_package.info())), addr)
                     return
                 p = ghost
                 if p is not None:                    # ta sama gra albo gra uruchomiona ponownie po awarii
                     self.take_over(p, addr, wanted, session)
-                    self.send(encode({"t": "welcome", "id": p.id, "m": self.mode,
-                                             "map": self.map_package.sha}), addr)
+                    self.send(encode(self.signed({"t": "welcome", "id": p.id, "m": self.mode,
+                                             "map": self.map_package.sha})), addr)
                     return
                 name = self.free_name(wanted)        # bez „Bot-”, zajęty nick dostaje numer
                 p = Player(self.next_id, name, addr, self.choose_team(), self.map.spawn_points[0])
@@ -1499,10 +1526,10 @@ class GameServer:
                 p.last_seen = clock()
                 if msg.get("map") != self.map_package.sha:
                     # po głosowaniu serwer ma nową mapę: gracz pobiera ją jak przy wejściu na serwer
-                    self.send(encode(self.map_package.info()), addr)
+                    self.send(encode(self.signed(self.map_package.info())), addr)
                     return
                 self.map_ready(p)
-            self.send(encode({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha}), addr)
+            self.send(encode(self.signed({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha})), addr)
         elif t == "mapget":
             if p is not None:
                 p.last_seen = clock()                 # pobiera nową mapę po głosowaniu – nie wyrzucamy
@@ -1537,9 +1564,41 @@ class GameServer:
             if isinstance(wanted, int) and not isinstance(wanted, bool) and wanted in (-1, TEAM_BROWN, TEAM_POLAR):
                 p.last_seen = clock()
                 self.pick_team(p, wanted)
+        elif t == "chat":
+            p.last_seen = clock()
+            self.take_chat(p, msg, clock())
         elif t == "bye":
             self.remove(addr, f"{p.name} wychodzi")
             self.sync_bots()
+
+    def take_chat(self, p, msg, now):
+        """Wiadomość gracza do wszystkich (0.3.0.27). Gra powtarza ją, aż dostanie odpowiedź: "ok" 1 = przyjęta,
+        0 = za dużo wiadomości naraz. Treść nie trafia do dziennika."""
+        number, text = msg.get("n"), msg.get("x")
+        if not isinstance(number, int) or isinstance(number, bool) or not isinstance(text, str):
+            return
+        text = chat_text(text)
+        if not text:
+            return
+        accepted = dict(p.chat_done).get(number)
+        if accepted is None:
+            accepted = len(p.chat_times) < CHAT_BURST or now - p.chat_times[0] >= CHAT_WINDOW
+            p.chat_done.append((number, accepted))
+            if accepted:
+                p.chat_times.append(now)
+                p.last_active = now                # kto pisze, ten nie jest bezczynny
+                self.chat_id += 1
+                self.chats.append((encode({"t": "chat", "id": self.chat_id, "who": p.name, "tm": p.team, "x": text}),
+                                   [self.tick + 1 + later for later in CHAT_REPEAT]))
+        self.send(encode({"t": "chat", "n": number, "ok": 1 if accepted else 0}), p.addr)
+
+    def send_chats(self):
+        for data, ticks in self.chats:
+            if self.tick >= ticks[0]:
+                ticks.pop(0)
+                for p in self.humans():
+                    self.send(data, p.addr)
+        self.chats = [chat for chat in self.chats if chat[1]]
 
     def rename_waiting(self, p, now):
         """Zmienia nick, o który prosił gracz, jeśli od poprzedniej zmiany minęło RENAME_EVERY s."""
@@ -1570,7 +1629,7 @@ class GameServer:
         Prośba o starą mapę (np. po [Restart] z inną mapą) dostaje w odpowiedzi opis nowej."""
         pack = self.map_package
         if msg.get("sha") != pack.sha:
-            self.send(encode(pack.info()), addr)
+            self.send(encode(self.signed(pack.info())), addr)
             return
         wanted = msg.get("i")
         if not isinstance(wanted, list):
@@ -1645,6 +1704,15 @@ class GameServer:
         self.send_ban(p.addr)
         if p.addr in self.players:
             self.remove(p.addr, f"{p.name} wylatuje z gry (zablokowany nick)")
+        self.sync_bots()
+
+    def kick_by_admin(self, p):
+        """Komenda kick (0.3.0.25): gracz wylatuje i sam decyduje, czy wrócić. To nie blokada. Gra 0.3.0.17 (jeszcze bez
+        wyboru serwera) rozumie tylko „idle”, więc ono idzie na końcu: nowsze gry wyszły już wtedy z serwera."""
+        for extra in ({"kick": 1}, {"kick": 1}, {"idle": 1}):      # UDP może zgubić pakiet
+            self.send(encode({"t": "reject", "why": KICK_MESSAGE, **extra}), p.addr)
+        if p.addr in self.players:
+            self.remove(p.addr, f"{p.name} wylatuje z gry (wyrzucony przez administratora)")
         self.sync_bots()
 
     def kick_idle(self, p):
@@ -1795,7 +1863,7 @@ class GameServer:
         if render_tick is None:
             return None
         t = render_tick
-        if t > newest + 0.5 or t < newest - REWIND_MAX:
+        if t > newest + 0.5 or t < newest - REWIND_HISTORY:
             return None                             # dziwny numer (np. po restarcie serwera)
         # 0.3.0.17: nie dalej, niż wynika ze zmierzonego opóźnienia tego gracza
         limit = min(REWIND_MAX, max(shooter.lags) * TICK_RATE + REWIND_SPARE) if shooter.lags else REWIND_MAX
@@ -2327,6 +2395,7 @@ class GameServer:
         return full, shots, parts, best
 
     def broadcast_state(self):
+        self.send_chats()
         state = self.state_message()
         for addr, p in list(self.players.items()):
             if p.is_bot:
@@ -2336,13 +2405,13 @@ class GameServer:
                 self.send_teams(p)
 
     def send_beacon(self, now):
-        if self.only_here:                   # nikt z sieci i tak nie może wejść
+        if self.only_here or not self.announce:     # nikt z sieci i tak nie może wejść albo właściciel tego nie chce
             return
         if now >= self.next_targets:         # karty sieciowe mogą się zmienić (Wi-Fi, VPN) – co 15 s od nowa
             self.beacon_targets = broadcast_addresses()
             self.next_targets = now + 15.0
         data = encode(beacon_message(self.server_id, self.port, len(self.players), self.mode,
-                                     self.map.name, self.host_name, bool(self.password_key)))
+                                     self.map.name, self.host_name, bool(self.password_key), self.name))
         for target in self.beacon_targets:
             try:
                 self.beacon.sendto(data, (target, DISCOVERY_PORT))
@@ -2354,6 +2423,8 @@ class GameServer:
         mode = MODE_NAMES[self.mode].lower() + (" (brunatne kontra polarne)" if self.teamplay else "")
         end = " Ctrl+C kończy." if console else ""
         self.log(f"Serwer Miśki LL {GAME_VERSION}{' (wersja testowa)' if TEST_BUILD else ''}, tryb: {mode}, UDP {self.port}.{end}")
+        if self.name:
+            self.log(f"Nazwa serwera: {self.name}")
         self.log(f"Mapa: {self.map.name} ({self.map.width}x{self.map.height}{', pięter nad parterem: ' + str(len(self.map.stories) - 1) if self.map.has_upper else ''}, "
                  f"skrót {self.map_package.sha[:8]})")
         self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "
@@ -2366,8 +2437,10 @@ class GameServer:
         if self.only_here:
             self.log("Serwer przyjmuje połączenia TYLKO z tego komputera (ustawienie adres): z sieci i z internetu nikt nie wejdzie.")
         elif ip:
-            self.log(f"Adres tego komputera w sieci: {ip}  (gdyby gra nie znalazła serwera sama, "
-                     f"uruchom ją z opcją --host {ip})")
+            self.log(f"Adres tego komputera w sieci: {ip}  " + (f"(gdyby gra nie znalazła serwera sama, uruchom ją z opcją --host {ip})" if self.announce
+                                                                 else "(gra sama serwera nie znajdzie, trzeba podać jej adres)"))
+        if not self.announce and not self.only_here:
+            self.log("Serwer nie ogłasza się w sieci lokalnej (ustawienie rozglaszaj).")
         self.log(f"Miejsca dla ludzi: {self.max_players}, z jednego adresu IP: {self.max_per_address}; hasło: "
                  + ("ustawione" if self.password_key else "nie ma"))
         prepare_map(self.map)         # drogi botów i sprawdzenie mapy liczymy od razu, a nie w pierwszym ticku gry
@@ -2405,6 +2478,8 @@ class GameServer:
                     self.packet_error(addr)
         now = clock()
         self.update_pause(now)
+        if self.paused and self.phase == "load":
+            self.update_round_end(now)               # mapa zmieniona komendą, gdy nikt nie gra (0.3.0.25)
         if not self.paused and now >= self.next_tick:
             # zaległe ticki (po chwilowym przestoju komputera) liczymy od razu jeden po drugim,
             # ale stan wysyłamy raz – gracze nie dostają serii paczek naraz
@@ -2509,6 +2584,13 @@ def interactive():
     return bool(sys.stdin) and sys.stdin.isatty()
 
 
+def wait_for_enter():
+    """Zostawia okno konsoli z komunikatem, aż ktoś naciśnie Enter (bez klawiatury od razu wraca)."""
+    if interactive():
+        with contextlib.suppress(EOFError, KeyboardInterrupt):     # na Windows „NUL” też udaje klawiaturę
+            input("Naciśnij Enter, aby zamknąć okno.")
+
+
 def ask(prompt, default):
     """input() z wartością domyślną pod Enterem; Ctrl+C / koniec wejścia = domyślna."""
     try:
@@ -2531,24 +2613,13 @@ def map_choices(mode=None):
 def chosen_maps(text):
     """Ustawienie mapy_losowane -> (zbiór kluczy map albo None = wszystkie, ostrzeżenia do dziennika).
     Nazwy, których nie ma, są pomijane; gdy nie zostanie żadna, losujemy ze wszystkich map."""
-    parts = text.split(",")
     if not text.strip(" ,"):
         return None, []
     playable = [mapa.map_key(path) for path, _ in mapa.list_maps() if mapa.modes_of(path)]
     known = {**{key.casefold(): key for key in playable}, **{key: key for key in playable}}   # Windows nie rozróżnia wielkości liter
-    keys, unknown, i = set(), [], 0
-    while i < len(parts):
-        # nazwa pliku też może mieć w sobie przecinek – najpierw próbujemy kilku kawałków razem
-        end = next((j for j in range(len(parts), i + 1, -1) if ",".join(parts[i:j]).strip() in known), i + 1)
-        name = ",".join(parts[i:end]).strip()
-        i = end
-        if not name:
-            continue
-        key = known.get(name) or known.get((mapa.canonical_key(name) or "").casefold())
-        if key:
-            keys.add(key)
-        else:
-            unknown.append(name)
+    keys, unknown = mapa.listed_maps(text, lambda name: known.get(name),
+                                     lambda name: known.get((mapa.canonical_key(name) or "").casefold()))
+    keys = set(keys)
     warnings = [f"mapy_losowane: nie ma mapy „{name}” albo nie da się na niej grać – pomijam" for name in unknown]
     if not keys:
         warnings.append("mapy_losowane: nie została żadna mapa – głosowanie losuje ze wszystkich map")
@@ -2663,8 +2734,9 @@ def initial_config(args):
     if cfg["druzyny"] == TEAMS_CHOICE and cfg["wyrownywanie"]:
         warnings.append("Wyrównywanie drużyn według skuteczności jest włączone, więc gracze nie wybierają drużyn "
                         "(druzyny „wybor” działa tylko z wyrownywanie „0”).")
-    if args.przedrostek is not None:
-        cfg["przedrostek"] = args.przedrostek == "tak"
+    for name, value in (("przedrostek", args.przedrostek), ("rozglaszaj", args.rozglaszaj)):
+        if value is not None:
+            cfg[name] = value == "tak"
     key = mapa.canonical_key(cfg["mapa"])
     if key is not None:
         cfg["mapa"] = key
@@ -2768,6 +2840,10 @@ class RemoteHost:
     def log(self, text):
         print(time.strftime("[%H:%M:%S] ") + text, flush=True)
 
+    def command(self, line):
+        """Komenda wpisana w oknie „Serwer w internecie” (0.3.0.25)."""
+        return console_command(self, line, remote=True)
+
     @staticmethod
     def vote_problems(text):
         return chosen_maps(text)[1]
@@ -2782,7 +2858,8 @@ class RemoteHost:
                           team_choice=cfg["druzyny"] == TEAMS_CHOICE, team_frag_limit=cfg["fragi_druzyn"],
                           skill_every=cfg["wyrownywanie"], stats=self.stats, rounds_limit=cfg["rundy"],
                           bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"], vote_maps=vote_maps, address=cfg["adres"],
-                          password=cfg["haslo"], max_players=cfg["limit_graczy"], max_per_address=cfg["limit_z_adresu"])
+                          password=cfg["haslo"], max_players=cfg["limit_graczy"], max_per_address=cfg["limit_z_adresu"],
+                          name=cfg["nazwa"], announce=cfg["rozglaszaj"])
         with self.lock:
             self.game, self.started, self.pending = game, time.time(), None
 
@@ -2862,10 +2939,15 @@ def main():
     ap = argparse.ArgumentParser(description="Serwer Miśki LL")
     ap.add_argument("--cfg", default=None, metavar="PLIK",
                     help="plik ustawień serwera (domyślnie serwer.cfg w folderze ustawień; powstanie, jeśli go nie ma)")
+    ap.add_argument("--dane", default=None, metavar="FOLDER",
+                    help="folder na wszystko, co zapisuje serwer: serwer.cfg, blokady, wyniki graczy i dziennik (powstanie, jeśli go nie ma); "
+                         "własny folder dla każdego z serwerów na tym komputerze")
     ap.add_argument("--port", type=int, default=None, help=f"port UDP serwera (domyślnie {GAME_PORT})")
     ap.add_argument("--adres", type=local_address, default=None, metavar="IP",
                     help="na którym adresie tego komputera słuchać (domyślnie jak w serwer.cfg, czyli na wszystkich); "
                          "127.0.0.1 = tylko gry z tego komputera, z sieci i z internetu nikt nie wejdzie")
+    ap.add_argument("--rozglaszaj", choices=["tak", "nie"], default=None,
+                    help="czy serwer ma się ogłaszać w sieci lokalnej, żeby gry znalazły go same")
     ap.add_argument("--mode", choices=[MODE_CTF, MODE_TDM, MODE_DM, MODE_BOMB], default=None,
                     help="ctf = przechwytywanie flagi (domyślnie), tdm = walka drużynowa bez flag, dm = każdy na każdego, "
                          "bomb = podkładanie bomby")
@@ -2902,6 +2984,14 @@ def main():
     ap.add_argument("--edytor", action="store_true",
                     help="tylko otwórz edytor map w przeglądarce (najpierw założy folder „Moje mapy”)")
     args = ap.parse_args()
+    if args.dane is not None:                      # 0.3.0.28: przed wszystkim innym, bo od tego zależy, skąd czytamy i gdzie piszemy
+        try:
+            settings.use_data_dir(args.dane)
+        except OSError as exc:
+            text = f"Serwer nie może używać folderu z opcji --dane: {args.dane}\n({exc})"
+            (print if args.konsola else show_message)(text)     # w usłudze nikt nie zamknąłby okienka
+            sys.exit(1)
+        args.cfg = args.cfg or os.path.join(settings.settings_dir(), FILE_NAME)      # przygotowany folder = jak --cfg: konsola o nic nie pyta
     folder = mapa.ensure_user_maps_dir()           # „Moje mapy” zakłada program, nie instalator (0.0.4.0)
     if args.otworz_mapy or args.edytor:
         sys.exit(open_shortcut_target(args.edytor, folder))
@@ -2928,17 +3018,21 @@ def main():
             print(f"Nie udało się otworzyć okna serwera ({error}), więc uruchamiam serwer w konsoli.")
     if not have_lock and not acquire_single_instance(args.port):
         print(already_running_text(args.port).replace("\n\n", "\n"))
-        if interactive():
-            input("Naciśnij Enter, aby zamknąć okno.")
+        wait_for_enter()
         sys.exit(1)
     print(f"Plik ustawień serwera: {args.config.path}")
     for text in warnings:
         print("UWAGA – " + text)
+    try:
+        open_game_socket(args.port, cfg["adres"]).close()
+    except OSError as exc:                         # np. drugi serwer z innym folderem --dane, ale na tym samym porcie
+        print(f"Portu {args.port} nie da się użyć ({exc}). Zajmuje go inny program (może drugi serwer) albo system na niego nie pozwala.")
+        wait_for_enter()
+        sys.exit(1)
     cfg = configure(args, cfg)
     game_map = first_map(args, cfg)
     if game_map is None:
-        if interactive():
-            input("Naciśnij Enter, aby zamknąć okno.")
+        wait_for_enter()
         sys.exit(1)
     args.adres = cfg["adres"]                      # port i adres zostają takie do końca programu, także po zdalnym restarcie
     # 0.2.1.2: każde zatrzymanie (Ctrl+C, SIGTERM, zamknięcie okna konsoli) kończy pętlę serwera zwyczajnie,
@@ -3001,67 +3095,199 @@ def console_closing(event, stop, closed):
     return True
 
 
-CONSOLE_HELP = ("Komendy: lista – gracze;  zablokuj <nr albo nick>;  odblokuj <nick>;  "
-                "zablokowane – lista blokad;\n         zablokujip <nr albo adres IP>;  odblokujip <adres IP>;  "
-                "zablokowaneip – lista blokad IP;  pomoc")
+# --- komendy administratora (0.3.0.25) -------------------------------------
+# Nazwy jak w innych strzelankach. Te same komendy działają w konsoli serwera i w oknie „Serwer w internecie”.
+CONSOLE_HELP = """Komendy:
+  status                    co się dzieje na serwerze i lista graczy z numerami
+  kick <nr albo nick>       wyrzuca gracza z gry (może wrócić)
+  ban <nr albo nick>        blokuje nick na stałe
+  banip <nr albo adres IP>  blokuje adres IP na stałe
+  unban <nick albo IP>      zdejmuje blokadę
+  banlist                   zablokowane nicki i adresy IP
+  maps [tryb]               lista map z numerami
+  map <nr albo mapa> [tryb] zmienia mapę od razu, do następnego głosowania albo restartu
+  mode <tryb>               zmienia tryb gry na tej samej mapie: ctf, tdm, dm, bomb
+  restart                   czyta serwer.cfg i uruchamia serwer od nowa
+  quit                      wyłącza serwer
+  help                      ta lista
+Nick z samych cyfr wpisuj w cudzysłowie: kick "5"."""
+
+COMMAND_NAMES = {name: command for command, names in {
+    "status": "status users players lista gracze",
+    "kick": "kick wyrzuc wyrzuć",
+    "ban": "ban banid zablokuj",
+    "banip": "banip addip zablokujip",
+    "unban": "unban removeid odblokuj",
+    "unbanip": "unbanip removeip odblokujip",
+    "banlist": "banlist bans",
+    "listid": "listid zablokowane",
+    "listip": "listip zablokowaneip",
+    "maps": "maps mapy",
+    "map": "map changelevel mapa",
+    "mode": "mode gamemode tryb",
+    "restart": "restart",
+    "quit": "quit exit koniec",
+    "help": "help ? pomoc",
+}.items() for name in names.split()}
 
 
-def console_command(game, line):
-    """Jedna komenda wpisana w konsoli serwera (tryb --konsola). Zwraca tekst odpowiedzi."""
-    cmd, _, arg = line.strip().partition(" ")
-    cmd, arg = cmd.casefold(), arg.strip()
-    if cmd in ("lista", "gracze"):
-        humans = game.humans()
-        if not humans:
-            return "Nie ma graczy (same boty)."
-        return "\n".join(f"  {p.id}. {p.name}  ({p.addr[0]})  fragi {p.score}, zgony {p.deaths}" for p in humans)
-    if cmd == "zablokuj" and arg:
-        quoted = len(arg) >= 2 and arg[0] == arg[-1] == '"'
-        if quoted:                                # zablokuj "5" – nick z samych cyfr
-            arg = arg[1:-1].strip()
-            if not arg:
-                return CONSOLE_HELP
-        target = next((p for p in game.humans() if not quoted and arg.isdigit() and p.id == int(arg)), None)
-        if target is None and arg.isdigit() and not quoted:
-            # 0.0.6.41: sam numer to numer gracza – nie blokujemy po cichu nicku „5”
-            return (f"Nie ma gracza nr {arg} (numery pokazuje komenda „lista”). "
-                    f"Nick z samych cyfr zablokujesz tak: zablokuj \"{arg}\"")
-        name = target.name if target else arg
-        game.ban(name)
-        return f"Zablokowano nick „{name}” (także podobne: z kropką, cyfrą, inną wielkością liter)."
-    if cmd == "odblokuj" and arg:
-        if arg not in game.banned:
-            return f"Nick „{arg}” nie jest zablokowany."
-        game.banned.remove(arg)
-        return f"Odblokowano nick „{arg}”."
-    if cmd == "zablokujip" and arg:
-        target = next((p for p in game.humans() if arg.isdigit() and p.id == int(arg)), None)
-        ip, nick = (target.addr[0], target.name) if target else (arg, "")
-        net = parse_ip(ip)
+def command_mode(text):
+    """Tryb gry wpisany w komendzie: ctf, tdm, dm, bomb albo polska nazwa. Nieznany = AdminError."""
+    key = text.strip().casefold()
+    for mode in MODE_NAMES:
+        if key in (mode, MODE_NAMES[mode].casefold(), MODE_SHORT[mode].casefold()):
+            return mode
+    raise zarzadzanie.AdminError(f"Nie ma trybu „{text.strip()}”. Tryby: " + ", ".join(f"{m} ({MODE_NAMES[m].lower()})" for m in MODE_NAMES) + ".")
+
+
+def command_map(text):
+    """Mapa wpisana w komendzie (numer z maps, nazwa, plik albo początek nazwy): (MapFile, tryby). Nieznana = AdminError."""
+    entries = mapa.map_entries()
+    text = text.strip().strip('"').strip()
+    if text.isdecimal() and 1 <= int(text) <= len(entries):
+        found = [entries[int(text) - 1]]
+    else:
+        key, plain = text.casefold(), mapa.slug(text)
+        names = [(entry, (mapa.map_key(entry[0]).casefold(), entry[1].casefold()), mapa.slug(entry[1])) for entry in entries]
+        found = ([e for e, exact, _ in names if key in exact or key + ".json" in exact] or [e for e, _, name in names if name == plain]
+                 or [e for e, _, name in names if text and name.startswith(plain)])
+    if not found:
+        raise zarzadzanie.AdminError(f"Nie ma mapy „{text}”. Listę map pokazuje komenda maps.")
+    if len({entry[2] for entry in found}) > 1:
+        raise zarzadzanie.AdminError(f"Do „{text}” pasuje kilka map: " + ", ".join(mapa.map_key(e[0]) for e in found[:6]) + ". Wpisz dokładniej.")
+    path, name, sha, modes = found[0]
+    return MapFile(path, name, sha), modes
+
+
+def command_player(game, arg):
+    """Gracz o tym numerze albo nicku; None = nie ma takiego nicku. Zły numer = AdminError. Nick w cudzysłowie to zawsze nick."""
+    quoted = len(arg) >= 2 and arg[0] == arg[-1] == '"'
+    name = arg[1:-1].strip() if quoted else arg
+    if not name:
+        raise zarzadzanie.AdminError("Po komendzie wpisz numer gracza albo nick. Numery pokazuje komenda status.")
+    if arg.isdecimal():
+        target = next((p for p in game.humans() if p.id == int(arg)), None)
+        if target is None:                        # 0.0.6.41: sam numer to numer gracza, więc nie szukamy nicku „5”
+            raise zarzadzanie.AdminError(f"Nie ma gracza nr {arg}. Numery pokazuje komenda status. Nick z samych cyfr wpisz w cudzysłowie: \"{arg}\".")
+        return target, target.name
+    return next((p for p in game.humans() if same_name_key(p.name) == same_name_key(name)), None), name
+
+
+def player_lines(game):
+    return "\n".join(f"  {p.id}. {p.name}  ({p.addr[0]})  fragi {p.score}, zgony {p.deaths}" for p in game.humans()) or "  Nie ma graczy (same boty)."
+
+
+def ban_lines(game, nicks=True, ips=True):
+    lines = (["Zablokowane nicki:"] + (["  " + name for name in game.banned.names] or ["  (brak)"]) if nicks else [])
+    lines += (["Zablokowane adresy IP:"] + ([f"  {e['ip']}  {e['nick']}  {e['data']}".rstrip() for e in game.banned_ips.entries] or ["  (brak)"]) if ips else [])
+    return "\n".join(lines)
+
+
+def game_command(game, command, arg):
+    """Komenda, która dotyczy trwającej gry. Zwraca odpowiedź; AdminError = nie udało się."""
+    problem = zarzadzanie.AdminError
+    if command == "status":
+        people = game.humans()
+        return (f"{game.name or 'Serwer Miśki LL'}, wersja {GAME_VERSION}\nMapa: {game.map.name}, tryb: {MODE_NAMES[game.mode].lower()} ({game.mode})\n"
+                f"Ludzie: {len(people)}, boty: {len(game.players) - len(people)}\n" + player_lines(game))
+    if command == "banlist":
+        return ban_lines(game)
+    if command in ("listid", "listip"):
+        return ban_lines(game, nicks=command == "listid", ips=command == "listip")
+    if command == "maps":
+        mode = command_mode(arg) if arg else None
+        lines = [f"  {i}. {name}  [{mapa.map_key(path)}]  {', '.join(modes) or 'nie da się na niej grać'}"
+                 for i, (path, name, _sha, modes) in enumerate(mapa.map_entries(), 1) if mode is None or mode in modes]
+        return "\n".join(["Mapy:"] + lines) if lines else "Nie ma takich map."
+    if not arg:
+        raise problem(f"Komenda {command} wymaga dopisania, czego dotyczy. Przykłady pokazuje komenda help.")
+    if command == "map":
+        name, _, last = arg.rpartition(" ")
+        mode = game.mode
+        if name and last.casefold() in MODE_NAMES:      # map domki tdm
+            arg, mode = name, last.casefold()
+        choice, modes = command_map(arg)
+        if not modes:
+            raise problem(f"Na mapie „{choice.name}” nie da się grać.")
+        if mode not in modes:
+            raise problem(f"Mapa „{choice.name}” nie ma trybu {mode}. Dopisz tryb, który ma: map {arg} {modes[0]}  (ma: {', '.join(modes)}).")
+    if command == "mode":
+        mode = command_mode(arg)
+        if mode not in mapa.playable_modes(game.map):
+            raise problem(f"Mapa „{game.map.name}” nie ma trybu {mode}. Wybierz też mapę: map <mapa> {mode}. Pasujące mapy pokazuje komenda maps {mode}.")
+        choice = MapFile("", game.map.name, game.map_package.sha)
+    if command in ("map", "mode"):
+        if game.phase == "load":
+            raise problem("Serwer właśnie zmienia mapę. Spróbuj za chwilę.")
+        game.change_map(choice, mode)
+        return f"Zmieniam grę: {choice.name}, {MODE_NAMES[mode].lower()}. Ustawienia w serwer.cfg zostają bez zmian."
+    net = parse_ip(arg)
+    if command == "unban":
+        nick = arg[1:-1].strip() if len(arg) > 2 and arg[0] == arg[-1] == '"' else arg
+        if nick in game.banned:
+            game.banned.remove(nick)
+            game.log(f"Nick „{nick}” odblokowany")
+            return f"Odblokowano nick „{nick}”."
         if net is None:
-            return f"„{arg}” to nie jest numer gracza ani adres IP (np. 192.168.1.23)."
-        if blocks_own_ip(net):
-            return f"{ip_label(net)} to adres tego komputera – nie blokuję (gra tutaj też by nie weszła)."
-        label = game.ban_ip(ip, nick)
-        return f"Zablokowano adres IP {label}" + (f" (gracz „{nick}”)." if nick else ".")
-    if cmd == "odblokujip" and arg:
-        net = parse_ip(arg)
+            raise problem(f"Nick „{nick}” nie jest zablokowany.")
+        command = "unbanip"
+    if command == "unbanip":
         if net is None or net not in game.banned_ips.nets:
-            return f"Adres „{arg}” nie jest zablokowany."
+            raise problem(f"Adres „{arg}” nie jest zablokowany.")
         game.unban_ip(arg)
         return f"Odblokowano adres IP {ip_label(net)}."
-    if cmd == "zablokowaneip":
-        return "\n".join(f"  {e['ip']}  {e['nick']}  {e['data']}".rstrip() for e in game.banned_ips.entries) \
-            or "Nie ma zablokowanych adresów IP."
-    if cmd == "zablokowane":
-        return "\n".join("  " + n for n in game.banned.names) or "Nie ma zablokowanych nicków."
-    return CONSOLE_HELP
+    if command == "banip" or (command == "ban" and net is not None):
+        ip, _, nick = arg.partition(" ")            # banip 203.0.113.7 Zły Miś – nick to dopisek do listy
+        nick = settings.clean_name(nick)
+        if arg.isdecimal():
+            target, nick = command_player(game, arg)
+            ip = target.addr[0]
+        net = parse_ip(ip)
+        if net is None:
+            raise problem(f"„{arg}” to nie jest numer gracza ani adres IP (np. 192.168.1.23).")
+        if blocks_own_ip(net):
+            raise problem(f"{ip_label(net)} to adres komputera z serwerem, więc nie da się go zablokować.")
+        label = game.ban_ip(ip, nick)
+        return f"Zablokowano adres IP {label}" + (f" (gracz „{nick}”)." if nick else ".")
+    target, name = command_player(game, arg)
+    if command == "kick":
+        if target is None:
+            raise problem(f"Nie ma gracza „{name}”. Listę graczy pokazuje komenda status.")
+        game.kick_by_admin(target)
+        return f"Wyrzucono: {target.name}. Może wrócić; na stałe blokują komendy ban i banip."
+    name = target.name if target else settings.clean_name(name)
+    if not name_key(name):
+        raise problem("Tego nicku nie da się zablokować.")
+    game.ban(name)
+    return f"Zablokowano nick „{name}” (także podobne: z kropką, cyfrą, inną wielkością liter)."
+
+
+def console_command(host, line, remote=False):
+    """Jedna komenda z konsoli albo (remote) z okna „Serwer w internecie”. Zwraca tekst odpowiedzi; AdminError = nie udało się."""
+    word, _, arg = line.strip().partition(" ")
+    command, arg = COMMAND_NAMES.get(word.casefold()), arg.strip()
+    if command is None:
+        raise zarzadzanie.AdminError(f"Nie ma komendy „{word}”. Listę komend pokazuje help.")
+    if command == "help":
+        return CONSOLE_HELP
+    if command == "quit":
+        if remote:                                # nikt nie włączyłby go potem z domu
+            raise zarzadzanie.AdminError("Serwera nie da się wyłączyć z domu, bo z domu nie da się go potem włączyć. "
+                                         "Zrób to na komputerze z serwerem (Linux: sudo systemctl stop miski-ll).")
+        host.stop.set()
+        return "Wyłączam serwer."
+    if command in ("restart", "map", "mode") and host.restarting:
+        raise zarzadzanie.AdminError("Serwer właśnie uruchamia się ponownie. Spróbuj za chwilę.")
+    if command == "restart":
+        return f"Serwer uruchomi się ponownie za {host.restart()} s, z ustawieniami z serwer.cfg."
+    with host.lock:
+        return game_command(host.game, command, arg)
 
 
 def console_commands(host):
     """Wątek czytający komendy z konsoli (serwer bez okna)."""
     time.sleep(0.5)                               # najpierw powitanie serwera, potem podpowiedź
-    print(CONSOLE_HELP, flush=True)
+    print("Komendy (kick, ban, map, restart, quit i inne) pokazuje help.", flush=True)
     while True:
         try:
             line = input()
@@ -3069,9 +3295,10 @@ def console_commands(host):
             return
         if not line.strip():
             continue
-        with host.lock:
-            answer = console_command(host.game, line)
-        print(answer, flush=True)
+        try:
+            print(console_command(host, line), flush=True)
+        except zarzadzanie.AdminError as exc:
+            print(exc, flush=True)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ import difflib
 import ipaddress
 import os
 import re
+import secrets
+import string
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
@@ -37,6 +39,11 @@ def clean_address(text):
         return (str(ipaddress.IPv4Address(text)) if text else ""), None
     except ValueError:
         return "127.0.0.1", "to nie jest adres IPv4; przyjmuję 127.0.0.1, czyli tylko gry z tego komputera"
+
+
+def random_name():
+    """Nazwa serwera, któremu nikt jej nie nadał: 8 przypadkowych dużych i małych liter."""
+    return "".join(secrets.choice(string.ascii_letters) for _ in range(8))
 
 
 class Setting:
@@ -97,10 +104,15 @@ class Setting:
 
 
 SETTINGS = [
+    Setting("nazwa", "", [f"Nazwa serwera, którą gracze widzą na liście serwerów (najwyżej {settings.SERVER_NAME_LIMIT} znaki, bez cudzysłowu i znaków < >).",
+                          "Puste = serwer przy starcie wylosuje nazwę z 8 liter i wpisze ją tutaj."],
+            clean=lambda text: (settings.clean_server_name(text), None)),
     Setting("port", GAME_PORT, [f"Port UDP, na którym działa serwer: 1–65535, zwykle {GAME_PORT} (nie {DISCOVERY_PORT} – tam gra szuka serwerów w sieci domowej).",
                                 "Na serwerze z zaporą trzeba ten port otworzyć dla UDP."], 1, 65535, forbidden=DISCOVERY_PORT),
     Setting("adres", "", ["Na którym adresie IP tego komputera serwer przyjmuje graczy: puste = na każdym,",
                           "127.0.0.1 = tylko gry z tego komputera (z sieci i z internetu nikt nie wejdzie)."], clean=clean_address),
+    Setting("rozglaszaj", True, ["Czy serwer co sekundę ogłasza się w sieci lokalnej, żeby gry w domu znalazły go same: tak albo nie.",
+                                 "Na serwerze w internecie (VPS) wpisz nie: gracze i tak łączą się po adresie."]),
     Setting("haslo", "", [f"Hasło do serwera (najwyżej {settings.PASSWORD_LIMIT} znaków, bez cudzysłowu); puste = serwer bez hasła.",
                           "Gra zapyta o nie przy wejściu. Nie używaj tu hasła, które masz gdzieś indziej."],
             clean=lambda text: (settings.clean_password(text), None)),
@@ -230,18 +242,22 @@ class ServerConfig:
 
     def read(self):
         """Ustawienia z pliku; brakujące – domyślne. Rzuca OSError, gdy pliku nie da się przeczytać."""
+        return self._values(self._read()[0])
+
+    def _values(self, lines):
         self.warnings = []
-        found = self._parse(self._read()[0])
+        found = self._parse(lines)
         self.values = {s.name: found[s.name][0] if s.name in found else s.default for s in SETTINGS}
         return dict(self.values)
 
     def load(self):
         """Start serwera: czyta plik, a gdy go nie ma – tworzy (z serwer.json starszej wersji albo początkowy).
-        Ustawienia, których w pliku brakuje (np. nowe w tej wersji), dopisuje na końcu."""
+        Ustawienia, których w pliku brakuje (np. nowe w tej wersji), dopisuje na końcu. Serwer bez nazwy dostaje losową;
+        jest zapisana w pliku, więc po restarcie zostaje ta sama."""
         self.warnings, self.created = [], False
         if not os.path.exists(self.path):
             old = self._old_json() if self.is_default else None
-            values = {**DEFAULTS, **(old or {})}
+            values = {**DEFAULTS, **(old or {}), "nazwa": random_name()}
             self.values = dict(values)
             self.created = old is None
             if self._write(self.template(values)) and old is not None:
@@ -251,8 +267,10 @@ class ServerConfig:
             values = self.read()
         except OSError as exc:
             self.warnings.append(f"Nie da się przeczytać {self.path} ({exc}) – gram z ustawieniami początkowymi.")
-            return dict(DEFAULTS)
-        self.save({}, add_missing=True)
+            return {**DEFAULTS, "nazwa": random_name()}
+        if not values["nazwa"]:
+            values["nazwa"] = self.values["nazwa"] = random_name()
+        self.save({"nazwa": values["nazwa"]}, add_missing=True)
         return values
 
     # --- zapis --------------------------------------------------------------
@@ -268,11 +286,13 @@ class ServerConfig:
 
     def closed_at_first(self):
         """Paczki z samym serwerem (0.3.0.17): dopóki w pliku nie ma ustawienia „adres”, serwer przyjmuje tylko gry z tego
-        komputera. Otwarcie na internet to decyzja właściciela, a nie skutek instalacji albo aktualizacji."""
-        chosen = os.path.exists(self.path) and "adres" in self._parse(self._read()[0])
+        komputera. Otwarcie na internet to decyzja właściciela, a nie skutek instalacji albo aktualizacji.
+        Tak samo „rozglaszaj” (0.3.0.28): paczki są na VPS, więc dopóki go w pliku nie ma, serwer się nie ogłasza."""
+        chosen = self._parse(self._read()[0]) if os.path.exists(self.path) else {}
         self.load()
-        if not chosen:
-            self.save({"adres": "127.0.0.1"})
+        first = {name: value for name, value in (("adres", "127.0.0.1"), ("rozglaszaj", False)) if name not in chosen}
+        if first:
+            self.save(first)
         return self
 
     def save(self, changes, add_missing=False):
@@ -282,13 +302,20 @@ class ServerConfig:
         kept, self.warnings = self.warnings, []      # ostrzeżenia z tego czytania już były przy load()/read()
         try:
             lines, encoding, eol = self._read()
-            found = self._parse(lines)
+            before = list(lines)
+            self._change(lines, changes, add_missing)
         except OSError as exc:
             print("Nie udało się zapisać ustawień serwera:", exc)
             return False
         finally:
             self.warnings = kept
-        before = list(lines)
+        if lines == before:
+            return True
+        return self._write("\n".join(lines), encoding, eol)
+
+    def _change(self, lines, changes, add_missing=False):
+        """Wpisuje zmienione wartości do listy linii pliku; pozostałych linii nie rusza."""
+        found = self._parse(lines)
         for s in SETTINGS:
             if s.name in found:
                 value, i = found[s.name]
@@ -303,9 +330,6 @@ class ServerConfig:
                 while lines and not lines[-1].strip():
                     lines.pop()
                 lines += self._block(s, changes.get(s.name, s.default)) + [""]
-        if lines == before:
-            return True
-        return self._write("\n".join(lines), encoding, eol)
 
     def _write(self, text, encoding="utf-8", eol=os.linesep):
         """Zapis w kodowaniu i z końcami linii, jakie miał plik."""
@@ -320,6 +344,24 @@ class ServerConfig:
         except OSError as exc:
             print("Nie udało się zapisać ustawień serwera:", exc)
             return False
+
+    # --- sam tekst, bez pliku (konfigurator w oknie „Serwer w internecie”, 0.3.0.22) ---
+    @classmethod
+    def parse_text(cls, text):
+        """(ustawienia, nazwy ustawień, które są w tekście, ostrzeżenia)."""
+        config, lines = cls(FILE_NAME), text.split("\n")
+        present = set(config._parse(lines))
+        return config._values(lines), present, config.warnings
+
+    @classmethod
+    def change_text(cls, text, changes):
+        """Tekst z wpisanymi zmianami; pusty zamienia się w cały plik z opisami."""
+        config = cls(FILE_NAME)
+        if not text.strip():
+            return config.template({**DEFAULTS, **changes})
+        lines = text.split("\n")
+        config._change(lines, changes)
+        return "\n".join(lines)
 
     # --- serwer.json (do 0.1.1.0) ---------------------------------------------
     @staticmethod

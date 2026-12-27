@@ -42,7 +42,7 @@ import mapa
 import okno_zarzadzania
 import server
 import settings
-from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX
+from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX, random_name
 
 # „Żadna mapa wybrana do losowania nie ma trybu …” (0.3.0.9)
 MODE_OF = {MODE_CTF: "flag", MODE_TDM: "walki drużynowej", MODE_DM: "„każdy na każdego”", MODE_BOMB: "podkładania bomby"}
@@ -165,19 +165,22 @@ class ServerWindow(ctk.CTk):
         self.fuse_label, self.fuse = self.bomb_slider(0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
         self.alone_label, self.alone = self.bomb_slider(2, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
 
-        # 0.3.0.17: hasło serwera i port (hasło widoczne, bo trzeba je podać graczom)
+        # 0.3.0.24: nazwa serwera; 0.3.0.17: hasło serwera i port (hasło widoczne, bo trzeba je podać graczom)
         password_box = ctk.CTkFrame(form, fg_color="transparent")
         password_box.grid(row=12, column=0, columnspan=2, sticky="ew", padx=8, pady=(14, 0))
         password_box.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(password_box, text="Hasło:").grid(row=0, column=0, padx=(0, 8))
+        ctk.CTkLabel(password_box, text="Nazwa:").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.name = ctk.CTkEntry(password_box, placeholder_text="puste = losowa")
+        self.name.grid(row=0, column=1, columnspan=2, sticky="ew")
+        ctk.CTkLabel(password_box, text="Hasło:").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
         self.password = ctk.CTkEntry(password_box, placeholder_text="puste = bez hasła")
-        self.password.grid(row=0, column=1, columnspan=2, sticky="ew")
+        self.password.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(8, 0))
         # port serwera i powrót do domyślnego
-        ctk.CTkLabel(password_box, text="Port:").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
+        ctk.CTkLabel(password_box, text="Port:").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
         self.port = ctk.CTkEntry(password_box, width=80)
-        self.port.grid(row=1, column=1, sticky="ew", pady=(8, 0))
+        self.port.grid(row=2, column=1, sticky="ew", pady=(8, 0))
         ctk.CTkButton(password_box, text=f"Domyślny ({server.GAME_PORT})", width=130, fg_color="gray35", hover_color="gray25",
-                      command=lambda: self.set_port(server.GAME_PORT)).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
+                      command=lambda: self.set_port(server.GAME_PORT)).grid(row=2, column=2, padx=(8, 0), pady=(8, 0))
 
         # 0.0.6.37: przedrostek „Bot-” przed imionami botów (włączony – „Bot-Gumiś”, wyłączony – „Gumiś”)
         self.prefix = ctk.CTkCheckBox(form, text="Przedrostek „Bot-” przed imionami botów")
@@ -360,6 +363,11 @@ class ServerWindow(ctk.CTk):
         self.port.delete(0, "end")
         self.port.insert(0, str(port))
 
+    def show_name(self, name):
+        self.name.delete(0, "end")
+        if name:                                    # pusty wpis zasłoniłby podpowiedź
+            self.name.insert(0, name)
+
     def show_cfg(self, cfg):
         every = cfg.get("wyrownywanie", 0)
         teams = server.TEAMS_AUTO if every else cfg.get("druzyny", server.TEAMS_AUTO)     # wyrównywanie = zawsze autobalans
@@ -378,6 +386,7 @@ class ServerWindow(ctk.CTk):
         self.level.set(cfg["poziom"])
         self.fuse.set(cfg["wybuch"])
         self.alone.set(cfg["boty_same"])
+        self.show_name(cfg["nazwa"])
         self.password.delete(0, "end")
         if cfg["haslo"]:                            # pusty wpis zasłoniłby podpowiedź
             self.password.insert(0, cfg["haslo"])
@@ -438,7 +447,7 @@ class ServerWindow(ctk.CTk):
                 "wybuch": round(self.fuse.get()), "boty_same": round(self.alone.get()),
                 "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
                 "druzyny": TEAM_LABELS[self.teams_btn.get()], "wyrownywanie": self.skill_every(),
-                "haslo": settings.clean_password(self.password.get()),
+                "nazwa": settings.clean_server_name(self.name.get()), "haslo": settings.clean_password(self.password.get()),
                 "port": BY_NAME["port"].parse(self.port.get().strip() or str(server.GAME_PORT))[0]}
 
     def say(self, text, error=False):
@@ -506,7 +515,7 @@ class ServerWindow(ctk.CTk):
                                      team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE,
                                      skill_every=cfg["wyrownywanie"], stats=self.stats, vote_maps=vote_maps,
                                      address=cfg["adres"], password=cfg["haslo"], max_players=cfg["limit_graczy"],
-                                     max_per_address=cfg["limit_z_adresu"])
+                                     max_per_address=cfg["limit_z_adresu"], name=cfg["nazwa"], announce=cfg["rozglaszaj"])
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -585,10 +594,13 @@ class ServerWindow(ctk.CTk):
             self.say(error, error=True)
             self.write_log(error)
             return
+        if not cfg["nazwa"]:                        # puste pole albo pusta nazwa w pliku = nowa losowa
+            cfg["nazwa"] = changed["nazwa"] = random_name()
         if edited:                                  # pokaż w oknie to, co wpisano w pliku
             self.cfg, running = cfg, self.cfg
             self.show_cfg(cfg)
             self.cfg = running
+        self.show_name(cfg["nazwa"])
         self.pending = (cfg, game_map, (changed, fresh, self.chosen_cfg()))
         self.countdown = RESTART_DELAY if self.game is not None else 1
         self.restart_btn.configure(state="disabled")
@@ -747,41 +759,22 @@ class ServerWindow(ctk.CTk):
         return "break"                              # bez zaznaczania tekstu
 
     def ask_block(self, name, ip):
-        """Pyta, co zablokować graczowi: nick, adres IP czy jedno i drugie."""
+        """Pyta, czy gracza wyrzucić, czy zablokować mu nick, adres IP albo jedno i drugie."""
         own = server.blocks_own_ip(server.parse_ip(ip)) if server.parse_ip(ip) else True
-        win = ctk.CTkToplevel(self)
-        win.title("Zablokować gracza?")
-        win.resizable(False, False)
-        win.transient(self)
-        text = (f"Gracz „{name}”, adres IP {ip}\n\n"
-                f"• Nick – gracz wyleci i zobaczy „{server.BAN_MESSAGE}”.\n"
-                f"   Wróci dopiero pod inną nazwą.\n"
-                f"• IP – wyleci i nie wejdzie z tego komputera pod żadną nazwą\n"
-                f"   (zobaczy „{server.IP_BAN_MESSAGE}”).\n"
-                f"   Dla graczy, którzy notorycznie łamią zasady.\n\n"
-                f"Odblokować można przyciskami „Zablokowane nicki” i „Zablokowane IP”.")
-        if own:
-            text += "\n\nTen gracz gra na tym komputerze – jego IP nie da się zablokować."
-        ctk.CTkLabel(win, text=text, justify="left", anchor="w").grid(row=0, column=0, columnspan=4,
-                                                                    sticky="ew", padx=16, pady=(16, 10))
 
-        def choose(nick, addr):
-            win.destroy()
+        def act(nick, addr):
             if nick:
                 self.ban(name)
             if addr:
                 self.ban_ip(ip, name)
+        okno_zarzadzania.ask_player(self, name, ip, "Ten gracz gra na tym komputerze, więc jego IP nie da się zablokować." if own else "", act, no_ip=own,
+                                    kick=lambda: self.kick(name, ip))
 
-        buttons = [("Zablokuj nick", True, False), ("Zablokuj IP", False, True), ("Nick i IP", True, True)]
-        for col, (label, nick, addr) in enumerate(buttons):
-            ctk.CTkButton(win, text=label, width=120, fg_color="#a02c2c", hover_color="#7a1f1f",
-                          state="disabled" if addr and own else "normal",
-                          command=lambda n=nick, a=addr: choose(n, a)).grid(row=1, column=col, padx=(16 if col == 0
-                                                                                              else 4, 4), pady=(0, 16))
-        ctk.CTkButton(win, text="Anuluj", width=90, fg_color="gray35", hover_color="gray25",
-                      command=win.destroy).grid(row=1, column=3, padx=(4, 16), pady=(0, 16))
-        win.bind("<Escape>", lambda _e: win.destroy())
-        win.after(100, lambda: (win.lift(), win.focus_force(), win.grab_set()))
+    def kick(self, name, ip):
+        """Wyrzuca gracza bez blokady (0.3.0.25). Mógł już wyjść, więc szukamy go od nowa."""
+        with self.lock:
+            for p in [p for p in (self.game.humans() if self.game is not None else []) if (p.name, p.addr[0]) == (name, ip)]:
+                self.game.kick_by_admin(p)
 
     def ban(self, name):
         with self.lock:

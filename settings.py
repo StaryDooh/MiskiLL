@@ -7,6 +7,7 @@ leży w "Program Files" albo na pendrivie) i każdy użytkownik ma swoje ustawie
 """
 import os
 import sys
+import tempfile
 import unicodedata
 
 from common import read_json, write_json
@@ -22,6 +23,7 @@ DEFAULTS = {
                                # mniejsza (obraz 3D na pełnym ekranie) – zapisanych ustawień to nie zmienia
     "servers": [],           # 0.3.0.18: zapamiętane serwery z internetu, każdy jako "adres:port"
     "passwords": {},         # 0.3.0.17: hasła serwerów: "adres:port" -> hasło (zwykłym tekstem)
+    "skip_version": "",      # 0.4.0.0: wersja gry, której gracz nie chce („Pomiń tę wersję”); o następnej gra znowu powie
 }
 PASSWORD_LIMIT = 40
 ADDRESS_LIMIT = 100          # adres serwera wpisany w grze (bez portu)
@@ -29,6 +31,7 @@ SAVED_SERVERS = 30           # tyle serwerów mieści lista zapamiętanych
 SAVED_PASSWORDS = 30         # tyle haseł innych serwerów (z sieci lokalnej) pamięta gra (najstarsze znikają)
 FOV_MIN, FOV_MAX = 70, 120
 NAME_LIMIT = 16
+SERVER_NAME_LIMIT = 24       # nazwa serwera (nazwa w serwer.cfg)
 SENS_MIN, SENS_MAX = 0.1, 10.0
 DEG_PER_PIXEL = 0.03         # przy czułości 1.0 (do 0.0.0.7 było 0.1 – za szybko)
 
@@ -63,7 +66,24 @@ def moved_dir(old, new):
     return _moved[old, new]
 
 
+_data_dir = None             # folder z opcji --dane serwera (0.3.0.28); None = zwykły folder ustawień
+
+
+def use_data_dir(folder):
+    """0.3.0.28: od tej chwili ustawienia, blokady i dziennik są w tym folderze. Wołać na samym początku programu, zanim
+    cokolwiek je przeczyta. Zwraca pełną ścieżkę; folderu nie da się założyć albo nie można w nim pisać = OSError."""
+    global _data_dir
+    folder = os.path.abspath(os.path.expanduser(folder))
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryFile(dir=folder):
+        pass
+    _data_dir = folder
+    return folder
+
+
 def settings_dir():
+    if _data_dir is not None:
+        return _data_dir
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
         return os.path.join(base, "MiskiLL")
@@ -87,6 +107,11 @@ def clean_password(text):
     niedrukowalnych i cudzysłowu (w serwer.cfg zamyka wartość); „ą” z dwóch znaków = „ą” z jednego."""
     text = unicodedata.normalize("NFC", str(text))
     return "".join(ch for ch in text if ch.isprintable() and ch != '"').strip()[:PASSWORD_LIMIT].strip()
+
+
+def clean_server_name(text):
+    """Nazwa serwera w jednej postaci w serwer.cfg, w oknie serwera i w grze: jak hasło, ale też bez < > (znaczniki Ursiny)."""
+    return clean_password("".join(ch for ch in str(text) if ch not in "<>"))[:SERVER_NAME_LIMIT].strip()
 
 
 def good_server(key):
@@ -114,6 +139,7 @@ def normalize(data):
         out["fov"] = DEFAULTS["fov"]
     if parse_resolution(out["resolution"]) is None:
         out["resolution"] = ""
+    out["skip_version"] = str(out["skip_version"])[:24]
     servers = out["servers"] if isinstance(out["servers"], list) else []
     if isinstance(data, dict) and "servers" not in data:
         servers = [data.get("server_address")]          # 0.3.0.17 pamiętała tylko ostatni wpisany adres

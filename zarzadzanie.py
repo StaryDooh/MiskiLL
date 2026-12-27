@@ -29,12 +29,13 @@ import certyfikat
 import mapa
 import settings
 from common import GAME_VERSION, MODE_NAMES, GameMap, parse_json, write_file
-from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, SETTINGS, ServerConfig
+from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, SETTINGS, ServerConfig, random_name
 
 ADMIN_VERSION = 1
 HELLO_LIMIT = 4096              # najdłuższa wiadomość od kogoś, kto jeszcze nie podał hasła
 MESSAGE_LIMIT = 2 * 1024 * 1024
 CFG_LIMIT = 64 * 1024           # znaków w serwer.cfg
+COMMAND_LIMIT = 200             # znaków w komendzie
 MAP_LIMIT = 512 * 1024          # znaków w pliku mapy (największa mapa z gry ma ok. 40 tys.)
 MAPS_MAX = 200                  # tyle własnych map mieści serwer
 LOGIN_TIME = 10.0               # tyle sekund na zalogowanie...
@@ -274,14 +275,14 @@ def hide_admin_password(text):
 
 class Commands:
     """Polecenia administratora. host (server.RemoteHost) daje: config_path, game, lock, log(tekst), restarting,
-    restart() -> za ile sekund, started (kiedy ruszyła ta gra), vote_problems(mapy_losowane) -> ostrzeżenia."""
+    restart() -> za ile sekund, command(linia) -> odpowiedź na komendę konsoli, started (kiedy ruszyła ta gra), vote_problems(mapy_losowane) -> ostrzeżenia."""
 
     def __init__(self, host):
         self.host = host
         self.busy = threading.Lock()                # polecenia wykonują się po kolei
         self.known = {"stan": self.status, "ustawienia": self.get_cfg, "wgraj_ustawienia": self.put_cfg, "mapy": self.maps,
                       "wgraj_mape": self.put_map, "usun_mape": self.delete_map, "przywroc_mapy": self.restore_maps,
-                      "restart": self.restart}
+                      "restart": self.restart, "gracze": self.players, "komenda": self.console}
 
     def __call__(self, command, data, who):
         work = self.known.get(command) if isinstance(command, str) else None
@@ -320,6 +321,24 @@ class Commands:
         self._log(who, "restart serwera")
         return {"za": delay}
 
+    # --- gracze i komendy (0.3.0.25) ------------------------------------------
+    def players(self, _data, who):
+        """Lista graczy i blokad. „ja” = gracz ma ten sam adres IP co administrator, np. gra w tym samym domu."""
+        with self.host.lock:
+            game = self.host.game
+            people = [{"nr": p.id, "nick": p.name, "ip": p.addr[0], "fragi": p.score, "zgony": p.deaths, "ja": p.addr[0] == who}
+                      for p in game.humans()]
+            nicks, ips = list(game.banned.names), [dict(entry) for entry in game.banned_ips.entries]
+        return {"stan": self.status(None, who), "gracze": people, "nicki": nicks, "ip": ips}
+
+    def console(self, data, who):
+        """Komenda taka jak w konsoli serwera (kick, ban, map…)."""
+        line = "".join(ch for ch in self._text(data, "linia", 1024) if ch.isprintable()).strip()[:COMMAND_LIMIT]
+        if not line:
+            raise AdminError("Wpisz komendę, np. status. Listę komend pokazuje help.")
+        self._log(who, f"komenda „{line}”")
+        return {"odpowiedz": self.host.command(line)}
+
     # --- serwer.cfg ----------------------------------------------------------
     def get_cfg(self, _data, _who):
         config = ServerConfig(self.host.config_path)
@@ -344,6 +363,8 @@ class Commands:
             new.warnings = []
             values = new.read()
             kept = {s.name: before[s.name] for s in SETTINGS if s.name in PROTECTED or s.name not in found}
+            if not kept.get("nazwa", values["nazwa"]):      # pusta nazwa = losowa, od razu w pliku
+                kept["nazwa"] = random_name()
             if not new.save(kept):
                 raise AdminError("Nie udało się zapisać pliku na serwerze (brak miejsca albo uprawnień). Nic nie zmieniono.")
             with open(draft, "rb") as f:

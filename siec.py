@@ -1,7 +1,7 @@
 """Wyszukiwanie serwerów Miśki LL w sieci lokalnej (LAN).
 
 Serwer co sekundę rozgłasza krótką wiadomość „beacon” na porcie DISCOVERY_PORT:
-    {"t": "miski-ll", "id": losowy znacznik serwera, "port": port gry, "h": nazwa komputera,
+    {"t": "miski-ll", "id": losowy znacznik serwera, "port": port gry, "h": nazwa komputera, "srv": nazwa serwera,
      "map": nazwa mapy, "m": tryb, "n": liczba misiów, "v": wersja gry, "pv": wersja protokołu,
      "pw": 1, gdy serwer ma hasło}
 Wysyła ją na 255.255.255.255 ORAZ na adres rozgłoszeniowy każdej karty sieciowej (np. 192.168.1.255),
@@ -12,6 +12,7 @@ Serwery z internetu się nie rozgłaszają: gra pyta każdy zapamiętany adres o
 """
 import hashlib
 import hmac
+import re
 import secrets
 import socket
 import struct
@@ -19,7 +20,8 @@ import sys
 import threading
 import time
 
-from common import DISCOVERY_PORT, GAME_PORT, GAME_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode, encode, quiet_udp_errors
+import settings
+from common import DISCOVERY_PORT, GAME_PAGE, GAME_PORT, GAME_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode, encode, quiet_udp_errors
 
 BEACON_TYPE = "miski-ll"
 READ_PACKETS = 256          # 0.3.0.13: najwięcej pakietów odebranych przez grę za jednym razem...
@@ -157,9 +159,10 @@ def new_server_id():
     return secrets.token_hex(4)
 
 
-def beacon_message(server_id, port, players, mode, map_name, host_name, password=False):
+def beacon_message(server_id, port, players, mode, map_name, host_name, password=False, name=""):
     return {"t": BEACON_TYPE, "id": server_id, "port": port, "h": host_name, "map": map_name, "m": mode,
-            "n": players, "v": GAME_VERSION, "pv": PROTOCOL_VERSION, "pw": 1 if password else 0}
+            "n": players, "v": GAME_VERSION, "pv": PROTOCOL_VERSION, "pw": 1 if password else 0,
+            "srv": name}
 
 
 # --- hasło serwera (0.3.0.17) ----------------------------------------------
@@ -193,6 +196,7 @@ def parse_beacon(msg, addr, now):
         "key": str(msg.get("id") or f"{addr[0]}:{port}")[:32],
         "ip": addr[0], "port": port,
         "host": clean_text(msg.get("h") or "", 32),
+        "name": settings.clean_server_name(msg.get("srv") or ""),   # "" = serwer sprzed 0.3.0.24
         "map": clean_text(msg.get("map") or "", 40) or "?",
         "mode": clean_text(msg.get("m") or "", 8),   # 0.0.6.38: bez < > (znaczniki Ursiny na liście)
         "players": max(0, min(players, 999)),
@@ -204,8 +208,10 @@ def parse_beacon(msg, addr, now):
 
 
 def server_label(info):
-    """Krótki opis serwera do menu, np. „POKOJ-TATA – Leśna Polana – flagi – 5 misiów”."""
+    """Krótki opis serwera do menu, np. „Miodowa Dolina (POKOJ-TATA) – Leśna Polana – flagi – 5 misiów”."""
     who = info["host"] or info["ip"]
+    if info["name"]:
+        who = f"{info['name']} ({who})"          # nazwy mogą się powtórzyć, więc komputer zostaje widoczny
     mode = MODE_SHORT.get(info["mode"], info["mode"])
     n = info["players"]
     bears = "miś" if n == 1 else ("misie" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "misiów")
@@ -215,6 +221,31 @@ def server_label(info):
     if not info["ok"]:
         text += f"  (wersja {info['version']} – inna niż Twoja gra)"
     return text
+
+
+PLAYER_IS_OLD = "Pobierz nową wersję gry:"            # po tym zdaniu karta poznaje, że to gracz ma za starą grę
+
+
+def version_note(server_version):
+    """Co zrobić, gdy serwer ma inną wersję niż ta gra (0.3.0.29). Drugi wiersz to adres strony z grą."""
+    try:
+        theirs, mine = ([int(n) for n in v.split(".")] for v in (server_version, GAME_VERSION))
+    except ValueError:                         # serwer nie podał numeru
+        theirs = mine = []
+    if theirs > mine:
+        text = f"Serwer ma nowszą wersję ({server_version}), a Twoja gra to {GAME_VERSION}. {PLAYER_IS_OLD}"
+    elif theirs < mine:
+        text = f"Serwer ma za starą wersję ({server_version}), a Twoja gra to {GAME_VERSION}. Właściciel serwera musi pobrać nową:"
+    else:
+        text = f"Serwer ma inną wersję niż Twoja gra ({GAME_VERSION}). Najnowsza jest tutaj:"
+    return f"{text}\n{GAME_PAGE}"
+
+
+def rejected_version(why):
+    """version_note, gdy serwer odmówił z powodu wersji, inaczej "". Tak samo odpowiadają też serwery sprzed 0.3.0.29: w odmowie
+    jest tylko numer, bo obcemu serwer nie wysyła więcej, niż od niego dostał (answer_stranger)."""
+    found = re.match(r"Inna wersja gry(?: \(serwer ([0-9.]{1,20})\))?", str(why or ""))
+    return version_note(found[1] or "") if found else ""
 
 
 def received(sock, size):
@@ -266,8 +297,8 @@ class ServerFinder:
         return len(self.servers) >= MAX_SERVERS or sum(s["ip"] == ip for s in self.servers.values()) >= MAX_SERVERS_IP
 
     def list(self):
-        """Najpierw serwery zgodne z wersją gry, potem po nazwie komputera i porcie (lista w menu nie skacze)."""
-        return sorted(self.servers.values(), key=lambda s: (not s["ok"], s["host"] or s["ip"], s["port"], s["key"]))
+        """Najpierw serwery zgodne z wersją gry, potem po nazwie serwera, komputera i porcie (lista w menu nie skacze)."""
+        return sorted(self.servers.values(), key=lambda s: (not s["ok"], s["name"], s["host"] or s["ip"], s["port"], s["key"]))
 
     def close(self):
         if self.sock is not None:
@@ -313,19 +344,51 @@ def resolve_server(host, port):
     return None
 
 
+class AddressSearch:
+    """Zamienia adres serwera na numer IP (0.3.0.29). Numer ma od razu, a nazwy szuka w osobnym wątku, co RETRY sekund, aż
+    znajdzie: system potrafi szukać jej kilka sekund i obraz gry by stanął.
+
+    addr: (IP, port), gdy już znany, inaczej None. failed: szukanie choć raz się nie udało."""
+    RETRY = 3.0
+
+    def __init__(self, host, port):
+        self.host, self.port = host, port
+        self.addr, self.failed = None, False
+        self.stop = threading.Event()
+        try:
+            socket.inet_pton(socket.AF_INET, host)
+        except (OSError, UnicodeError, ValueError):
+            threading.Thread(target=self._search, daemon=True).start()
+        else:
+            self.addr = resolve_server(host, port)      # numer IP: bez pytania sieci
+
+    def _search(self):
+        while not self.stop.is_set():
+            self.addr = resolve_server(self.host, self.port)
+            if self.addr is not None:
+                return
+            self.failed = True
+            self.stop.wait(self.RETRY)
+
+    def close(self):
+        self.stop.set()
+
+
 class ServerProbe:
     """Pyta serwer pod znanym adresem, czy działa i czy hasło pasuje (0.3.0.18). Do gry nie wchodzi: wita się tak, jakby nie
     miała jego mapy, więc serwer po sprawdzeniu hasła podaje tylko jej nazwę. Działa też z serwerem 0.3.0.17.
 
     state: "wait" (jeszcze nie wiadomo), "ok", "password" (działa, ale hasło nie pasuje), "refused" (działa, ale nie wpuści),
-    "off" (nie odpowiada). text: opis dla gracza."""
+    "off" (nie odpowiada). text: opis dla gracza. name: nazwa serwera, "" = jeszcze nieznana albo serwer sprzed 0.3.0.24."""
     RETRY = 0.5                                # pakiety giną, więc pytanie powtarzamy co tyle sekund...
     PATIENCE = 3.0                             # ...aż do tylu sekund bez rozstrzygnięcia
     FIND_NAME = 10.0                           # tyle najwyżej czekamy na zamianę nazwy na numer IP
 
-    def __init__(self, host, port, password=""):
+    def __init__(self, host, port, password="", protocol=PROTOCOL_VERSION):
+        """protocol: udaje grę z takim protokołem (0.4.0.0: czy po aktualizacji gry serwer dalej ją wpuści)."""
+        self.protocol = protocol
         self.host, self.port, self.key_name = host, port, f"{host}:{port}"
-        self.state, self.text = "wait", ""
+        self.state, self.text, self.name = "wait", "", ""
         self.addr = None                       # (IP, port), gdy już znany
         self.key, self.token = b"", ""
         self.busy, self.ready = True, False
@@ -388,7 +451,7 @@ class ServerProbe:
             self._done("off", "nie odpowiada")
         elif now >= self.next_send:
             self.next_send = now + self.RETRY
-            hello = {"t": "hello", "v": PROTOCOL_VERSION, "name": "", "map": "", "sid": self.sid}
+            hello = {"t": "hello", "v": self.protocol, "name": "", "map": "", "sid": self.sid}
             if self.token:
                 hello["k"] = self.token
                 if self.key:
@@ -400,6 +463,8 @@ class ServerProbe:
 
     def _answer(self, msg):
         t = msg.get("t")
+        if t == "map" or "srv" in msg:
+            self.name = settings.clean_server_name(msg.get("srv") or "")
         if t == "token":
             token = str(msg.get("k") or "")[:64]
             if token != self.token:
