@@ -4,7 +4,8 @@ Gra w wersji .exe nie ma już okna konsoli (dzieciom wyglądało jak błąd) –
 ślady wyjątków), trafia do pliku. Gdy konsola jest (uruchomienie ze źródeł), tekst idzie i tam, i do pliku.
 
 Plik nie rośnie bez końca: gdy przekroczy MAX_BYTES, staje się <nazwa>.1.log (poprzedni .1.log jest kasowany),
-a dziennik zaczyna się od nowa – na dysku leży więc najwyżej ok. 2 × MAX_BYTES na program.
+a dziennik zaczyna się od nowa – na dysku leży więc najwyżej ok. 2 × MAX_BYTES na program. Liczy się prawdziwy rozmiar
+pliku, więc limit działa też wtedy, gdy do tego samego dziennika piszą dwa programy (0.3.0.28).
 Tak samo za stary plik, jeśli program tego pilnuje (tidy, 0.3.0.17) – robi to serwer, bo zapisuje adresy IP graczy.
 """
 import faulthandler
@@ -58,13 +59,18 @@ class _LogFile:
     def _rotate(self):
         """Za duży plik: zostaje jako .1.log (starszy .1.log znika), piszemy do nowego."""
         old = _older_path(self.path)
+        try:                           # drugi program piszący do tego dziennika mógł już go zamienić – wtedy tylko otwieramy nowy
+            moved = not os.path.samestat(os.fstat(self.file.fileno()), os.stat(self.path))
+        except OSError:
+            moved = False
         faulthandler.disable()         # pisze wprost do pliku, który zaraz zamkniemy; _open włączy go od nowa
         try:
             self.file.close()
         except OSError:
             pass
         try:
-            os.replace(self.path, old)
+            if not moved:
+                os.replace(self.path, old)
         except OSError:                # np. plik otwarty przez drugą kopię programu – wtedy po prostu od nowa
             try:
                 open(self.path, "w", encoding="utf-8").close()
@@ -81,6 +87,7 @@ class _LogFile:
                 self.size += len(text.encode("utf-8", "replace"))
                 if text.endswith("\n"):
                     self.file.flush()
+                    self.size = os.fstat(self.file.fileno()).st_size
                 if self.size > self.max_bytes:
                     self._rotate()
             except (OSError, ValueError):

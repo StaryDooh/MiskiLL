@@ -7,12 +7,12 @@ import os
 import sys
 
 DATA = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "MiskiLL-Serwer")
-os.environ["APPDATA"] = DATA                       # blokady, dziennik i statystyki: DATA\MiskiLL
-os.environ["MISKI_MAPY"] = os.path.join(DATA, "MiskiLL", "mapy")   # własne mapy, także wgrane zdalnie
+FOLDER = os.path.join(DATA, "MiskiLL")             # ustawienia, blokady, wyniki graczy i dziennik
+os.environ["MISKI_MAPY"] = os.path.join(FOLDER, "mapy")   # własne mapy, także wgrane zdalnie
 sys.stdin = open(os.devnull, encoding="utf-8")     # nikt nie siedzi przy klawiaturze
-CONFIG = os.path.join(DATA, "MiskiLL", "serwer.cfg")
+CONFIG = os.path.join(FOLDER, "serwer.cfg")
 
-sys.argv = ["server.py", "--konsola", "--cfg", CONFIG]
+sys.argv = ["server.py", "--konsola", "--dane", FOLDER]
 
 import server  # noqa: E402
 from serwer_cfg import ServerConfig  # noqa: E402

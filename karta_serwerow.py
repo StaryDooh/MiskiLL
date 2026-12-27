@@ -7,20 +7,24 @@ Importuje Ursinę, więc client.py wczytuje ten plik dopiero w run_game.
 import functools
 import math
 import os
+import threading
+import webbrowser
 
 from panda3d.core import Filename, FontPool, getModelPath
 from ursina import Button, Entity, InputField, Text, camera, color
 from ursina.shaders import unlit_shader
 
 import settings
-from common import GAME_PORT, GAME_VERSION, clean_text, clock
-from siec import ServerProbe, parse_address, server_label, split_key
+from common import GAME_PAGE, GAME_PORT, clean_text, clock
+from okno_aktualizacji import UpdatePanel
+from siec import PLAYER_IS_OLD, ServerProbe, parse_address, rejected_version, server_label, split_key, version_note
 
 LOCAL, INTERNET = 0, 1
 LOCAL_ROWS, SAVED_ROWS = 8, 6       # tyle serwerów mieści się na jednej stronie listy
-NAME_SHOWN, ROW_SHOWN = 32, 64       # tyle liter adresu i całego wiersza mieści się na liście zapamiętanych
+NAME_SHOWN, NAME_SHORT, ROW_SHOWN = 32, 22, 64       # tyle liter adresu (drugie: gdy obok jest nazwa serwera) i całego wiersza mieści się na liście zapamiętanych
 CHECK_EVERY = 5.0                   # co tyle sekund sprawdzamy zapamiętane serwery (gdy widać zakładkę „Internet”)
 BOLD_FONT = "OpenSans-Bold.ttf"
+CHECK_AGAIN = 60.0                  # serwer ma nowszą wersję, a gra o niej nie wie: pytamy GitHuba najwyżej co tyle sekund
 SURE_TIME = 3.0                     # „Usuń” trzeba kliknąć drugi raz w tym czasie
 
 GREEN, RED, GREY = color.rgb32(60, 130, 60), color.rgb32(170, 45, 40), color.rgb32(75, 75, 75)
@@ -69,11 +73,15 @@ def show(value, *entities):
 
 
 class ServerCard(Entity):
-    """game: Game z client.py; finder: ServerFinder; cfg: ustawienia (servers, passwords); here: folder gry."""
+    """game: Game z client.py; finder: ServerFinder; cfg: ustawienia (servers, passwords); here: folder gry;
+    updater: aktualizacja.Updater; my_addresses: adresy tego komputera."""
 
-    def __init__(self, game, finder, cfg, is_current, here):
+    def __init__(self, game, finder, cfg, is_current, here, updater, my_addresses):
         super().__init__(parent=camera.ui, z=-5, enabled=False)
         self.game, self.finder, self.cfg, self.is_current = game, finder, cfg, is_current
+        self.here, self.updater, self.my_addresses = here, updater, my_addresses
+        self.update_panel, self.update_shown = None, False      # okno nowej wersji samo otwiera się raz na uruchomienie gry
+        self.next_update_check = 0.0
         self.tab, self.page = LOCAL, 0
         self.shown = []                 # serwery w widocznych wierszach obecnej zakładki
         self.probes = {}                # "adres:port" -> (ServerProbe, hasło) zapamiętanych serwerów
@@ -88,6 +96,8 @@ class ServerCard(Entity):
         Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.93), scale=(1.31, 0.97), z=1)
         Text("Miśki LL – wybierz serwer", parent=self, y=0.44, origin=(0, 0), scale=1.9)
         self.note = Text("", parent=self, y=0.385, origin=(0, 0), scale=1.05, color=color.rgb32(255, 170, 120))
+        self.page_btn = self.button("Otwórz stronę", 0.52, 0.44, 0.22, 0.045, self.page_clicked, back=BLUE, size=0.85)
+        self.update_btn = self.button("", -0.5, 0.44, 0.26, 0.045, self.open_update, back=GREEN, size=0.8)
         self.tabs = [self.button(text, x, 0.325, 0.61, 0.06, functools.partial(self.open_tab, i), size=1.15)
                      for i, (text, x) in enumerate((("Sieć lokalna", -0.312), ("Internet", 0.312)))]
 
@@ -152,6 +162,81 @@ class ServerCard(Entity):
         write(self.note, "")
         self.refresh()
 
+    @staticmethod
+    def open_page():
+        """Strona z nową wersją gry w przeglądarce; w tle, bo jej uruchomienie potrafi potrwać."""
+        threading.Thread(target=webbrowser.open, args=("https://" + GAME_PAGE,), daemon=True).start()
+
+    # --- nowa wersja gry (0.4.0.0) ---
+    def player_is_old(self):
+        return PLAYER_IS_OLD in getattr(self.note, "written", "")
+
+    def page_clicked(self):
+        """Przycisk obok komunikatu o innej wersji: gdy to gra jest za stara i gra umie się zaktualizować, robi to od razu."""
+        if self.player_is_old() and self.updater.news is not None:
+            self.open_update()
+        else:
+            self.open_page()
+
+    def open_update(self):
+        if self.updater.news is None:
+            return
+        if self.update_panel is None:
+            self.update_panel = UpdatePanel(self, self.updater)
+        for f in (self.address, self.port, self.password):
+            f.active = False
+        self.update_shown = True
+        self.update_panel.open()
+
+    def refresh_update(self):
+        """Czy okno nowej wersji jest otwarte? Samo otwiera się tylko raz, przed grą i nie w trakcie wpisywania adresu."""
+        news, now = self.updater.news, clock()
+        show(news is not None, self.update_btn)
+        if news is None:
+            if self.player_is_old() and now >= self.next_update_check:
+                self.next_update_check = now + CHECK_AGAIN
+                self.updater.check()
+            return False
+        write(self.update_btn, f"Nowa wersja {news['version']}")
+        busy = self.game.world is not None or self.probe is not None or self.address.text or self.address.active
+        if not self.update_shown and not busy and news["version"] != self.cfg["skip_version"]:
+            self.open_update()
+        if self.update_panel is None or not self.update_panel.enabled:
+            return False
+        self.update_panel.refresh()
+        return True
+
+    def close_update(self):
+        """Esc: zamyka okno nowej wersji. Zwraca, czy było otwarte (pobierania Esc nie przerywa, od tego jest przycisk)."""
+        if self.update_panel is None or not self.update_panel.enabled:
+            return False
+        if self.updater.state != "download":
+            self.update_panel.close()
+        return True
+
+    def saved_servers(self):
+        """[(adres, port, nazwa)] zapamiętanych serwerów, na których można dziś grać (o ile już wiadomo)."""
+        out = []
+        for key in self.cfg["servers"]:
+            probe = self.probes[key][0] if key in self.probes else None
+            if self.is_own({"ip": split_key(key)[0]}):
+                continue                               # serwer na tym komputerze aktualizuje się razem z grą
+            if probe is None or not rejected_version(probe.text):
+                out.append((*split_key(key), (probe.name if probe else "") or key))
+        return out
+
+    def is_own(self, info):
+        return info["ip"].startswith("127.") or info["ip"] in self.my_addresses
+
+    def own_server(self):
+        return any(self.is_own(info) for info in self.finder.list())
+
+    def other_lan_servers(self):
+        """[(nazwa, protokół)] serwerów z sieci lokalnej, na których można dziś grać. Serwer na tym komputerze
+        aktualizuje się razem z grą, więc go tu nie ma."""
+        return [(info["name"] or info["host"] or info["ip"], info["pv"]) for info in self.finder.list()
+                if info["ok"] and not self.is_own(info)]
+
     def turn(self, step):
         self.page += step
         self.sure = ("", 0.0)
@@ -159,12 +244,16 @@ class ServerCard(Entity):
 
     def refresh(self):
         """Wołane w każdej klatce, gdy kartę widać: napisy i kolory zmieniają się tylko, gdy trzeba."""
+        if self.refresh_update():
+            return
         for i, tab in enumerate(self.tabs):
             paint(tab, GREEN if i == self.tab else GREY)
         show(self.tab == LOCAL, self.local)
         show(self.tab == INTERNET, self.internet)
         show(self.game.world is not None, self.back_btn)
         show(self.game.world is None, self.backdrop)
+        show(GAME_PAGE in getattr(self.note, "written", ""), self.page_btn)
+        write(self.page_btn, "Aktualizuj grę" if self.player_is_old() and self.updater.news is not None else "Otwórz stronę")
         if self.tab == LOCAL:
             self.refresh_local()
         else:
@@ -201,7 +290,7 @@ class ServerCard(Entity):
             return
         info = self.shown[i]
         if not info["ok"]:
-            write(self.note, f"Ten serwer ma wersję {info['version']}, a Twoja gra {GAME_VERSION}. Potrzebna jest ta sama.")
+            write(self.note, version_note(info["version"]))
             return
         self.game.connect_to(info)
 
@@ -240,9 +329,10 @@ class ServerCard(Entity):
         elif self.probe.state == "ok":
             write(self.action, "Zapisz" if self.editing else "Dodaj")
             paint(self.action, GREEN)
-            self.say(f"Serwer działa ({self.probe.text}). Kliknij „{self.action.text}”.", LIGHT_GREEN)
+            self.say(f"Serwer działa ({self.probe.name + ' – ' if self.probe.name else ''}{self.probe.text}). Kliknij „{self.action.text}”.", LIGHT_GREEN)
         else:
             key, text = self.probe.key_name, self.probe.text
+            write(self.note, rejected_version(text))
             self.say(f"Serwer {key} nie odpowiada. Sprawdź adres IP i port." if text == "nie odpowiada" else
                      "Ten serwer wymaga hasła. Wpisz je i sprawdź jeszcze raz." if text == "serwer wymaga hasła" else
                      f"{key}: {text}", LIGHT_RED)
@@ -264,6 +354,7 @@ class ServerCard(Entity):
         if error or not host:
             self.say(error or "Wpisz adres IP serwera.", LIGHT_RED)
             return
+        write(self.note, "")
         self.say(f"Sprawdzam {host}:{port}...", color.white)
         self.probe, self.probe_typed = ServerProbe(host.lower(), port, typed[2]), typed
 
@@ -328,7 +419,10 @@ class ServerCard(Entity):
             probe = self.probes[key][0]
             current = self.is_current({"ip": probe.host, "port": probe.port, "addr": probe.addr})
             text = {"wait": "sprawdzam..."}.get(probe.state, probe.text)
-            name = key if len(key) <= NAME_SHOWN else key[:NAME_SHOWN - 1] + "…"
+            limit = NAME_SHORT if probe.name else NAME_SHOWN
+            name = key if len(key) <= limit else key[:limit - 1] + "…"
+            if probe.name:
+                name = f"{probe.name} ({name})"        # nazwy mogą się powtórzyć, więc adres zostaje widoczny
             write(row[0], clean_text(("Teraz: " if current else "") + f"{name} – {text}", ROW_SHOWN))
             paint(row[0], LIGHT_GREY if probe.state == "wait" else LIGHT_GREEN if probe.available else LIGHT_RED, color.black)
             write(row[3], "Usunąć?" if self.sure[0] == key and clock() < self.sure[1] else "Usuń")
@@ -336,7 +430,7 @@ class ServerCard(Entity):
     def pick_saved(self, i):
         if i < len(self.shown):
             probe = self.probes[self.shown[i]][0]
-            self.game.connect_to({"ip": probe.host, "port": probe.port, "host": "", "addr": probe.addr})
+            self.game.connect_to({"ip": probe.host, "port": probe.port, "name": probe.name, "addr": probe.addr})
 
     def edit(self, i):
         if i < len(self.shown):

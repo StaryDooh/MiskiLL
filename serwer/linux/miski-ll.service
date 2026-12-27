@@ -6,7 +6,7 @@ Wants=network-online.target
 
 [Service]
 # na jakim adresie i porcie serwer przyjmuje graczy: ustawienia adres i port w serwer.cfg (na początku tylko ten komputer)
-ExecStart=@PYTHON@ /opt/miski-ll/server.py --konsola --cfg /var/lib/miski-ll/serwer.cfg
+ExecStart=@PYTHON@ /opt/miski-ll/server.py --konsola --dane /var/lib/miski-ll
 WorkingDirectory=/opt/miski-ll
 User=miski-ll
 Group=miski-ll
@@ -19,6 +19,10 @@ StateDirectoryMode=0750
 UMask=0077
 Environment=HOME=/var/lib/miski-ll XDG_CONFIG_HOME=/var/lib
 Environment=PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1
+
+# dziennik jest w pliku serwer.log (najwyżej ok. 2 MB); do dziennika systemu trafia kopia, najwyżej tyle wierszy na godzinę
+LogRateLimitIntervalSec=1h
+LogRateLimitBurst=2000
 
 # serwer nie potrzebuje niczego więcej z systemu
 NoNewPrivileges=yes

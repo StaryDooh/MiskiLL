@@ -20,6 +20,7 @@ import sys
 import textwrap
 import threading
 
+import aktualizacja
 import dziennik
 import settings
 
@@ -27,7 +28,7 @@ from common import (
     EYE_HEIGHT, FIRE_COOLDOWN, GAME_PORT, GAME_VERSION, GRAVITY,
     BOMB_REACH, HIVES, JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_BOMB, MODE_CTF, MODE_NAMES, ROUND_MODES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
     EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
-    TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, clean_text, decode, encode, enlarge_buffers, quiet_udp_errors,
+    TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, chat_text, clean_text, decode, encode, enlarge_buffers, quiet_udp_errors,
     clock, keep_apart, pellet_offsets,
     SHOTGUN_PELLETS, SHOTGUN_RANGE, TEST_BUILD, WEAPON_NAMES, WEAPON_PISTOL, WEAPON_SHOTGUN,
     RIFLE_BURST, WEAPON_RIFLE, SHOTGUN_CHAR,
@@ -39,7 +40,7 @@ import modele
 from modele import (BAZOOKA_MUZZLE_Z, PISTOL_SCALE, RIFLE_BARREL_Y, RIFLE_MUZZLE_Z,
                     SHOTGUN_BARREL_Y, SHOTGUN_MUZZLE_Z, SMG_BARREL_Y, SMG_MUZZLE_Z, SNIPER_BARREL_Y, SNIPER_MUZZLE_Z)
 from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, scan_maps, share_download
-from siec import ServerFinder, local_addresses, password_key, password_proof, received, resolve_server, same_server, server_label
+from siec import AddressSearch, ServerFinder, ServerProbe, local_addresses, password_key, password_proof, received, rejected_version, same_server, server_label
 
 # Losowy identyfikator tego uruchomienia gry (wysyłany w "hello"). Gdy ta sama gra połączy się
 # z nowego portu, serwer od razu oddaje jej tego samego misia zamiast tworzyć drugiego.
@@ -350,6 +351,8 @@ def main():
     # 0.0.6.41: gra .exe nie ma okna konsoli – komunikaty i błędy idą do %APPDATA%\MiskiLL\gra.log
     dziennik.setup("gra", f"Miśki LL {GAME_VERSION}" + (" (wersja testowa)" if TEST_BUILD else ""))
 
+    updater = aktualizacja.Updater()            # 0.4.0.0: czy na GitHubie jest nowsza wersja; w tle, bez internetu nic się nie dzieje
+    updater.check()
     ensure_user_maps_dir()                      # „Moje mapy” zakłada gra, nie instalator (od 0.0.4.0)
     # spis skrótów map w tle: wejście na serwer nie czeka na przeglądanie folderów map (od 0.0.4.11)
     threading.Thread(target=scan_maps, daemon=True).start()
@@ -362,7 +365,8 @@ def main():
     elif args.fullscreen:
         cfg["fullscreen"] = True
     name = settings.clean_name(args.name) if args.name is not None else cfg["name"]
-    run_game(args.host, args.port, cfg, name, first_run, args.screenshot, finder, settings.clean_password(args.haslo or ""))
+    run_game(args.host, args.port, cfg, name, first_run, args.screenshot, finder, updater,
+             settings.clean_password(args.haslo or ""))
 
 
 # ---------------------------------------------------------------------------
@@ -485,7 +489,7 @@ RESOLUTIONS = [(3840, 2160), (2560, 1440), (2560, 1080), (1920, 1200), (1920, 10
                (1600, 900), (1440, 900), (1366, 768), (1280, 800), (1280, 720), (1024, 768)]
 
 
-def run_game(host, port, cfg, name, first_run, screenshot_path, finder, password=""):
+def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater, password=""):
     """Okno i cała gra. host "auto" = gracz wybiera serwer na karcie (ServerCard)."""
     dpi_scale = enable_dpi_awareness()      # przed Ursiną: ona pyta system o rozmiar monitora
     configure_frozen_panda()
@@ -500,6 +504,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, password
 
     from ekran_startowy import SplashScreen
     from karta_serwerow import ServerCard
+    from czat import KEY as CHAT_KEY, Chat
+    from konsola_gry import KEY as CONSOLE_KEY, GameConsole
     from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, destroy_tree, install_fast_update, shared_model   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
 
     fullscreen = cfg["fullscreen"]
@@ -931,11 +937,12 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, password
     quiet_udp_errors(sock)                 # 0.1.0.0: Windows nie zgłasza ICMP błędami gniazda
     # Adres serwera zamieniamy na IP raz (także gdy gracz podał nazwę komputera). Pakiety
     # przyjmujemy potem tylko z tego adresu – inny komputer w sieci nie podrzuci nam fałszywego stanu.
-    server = resolve_server(host, port) if host else None
-    next_resolve = [0.0]
+    # 0.3.0.29: nazwy szuka osobny wątek, więc obraz nie staje.
+    search = AddressSearch(host, port) if host else None
+    server = search.addr if search else None
 
     # 0.3.0.17: znacznik od serwera (idzie w każdym pakiecie) i hasło tego serwera
-    link = {"token": "", "password": "", "key": b""}
+    link = {"token": "", "password": "", "key": b"", "name": ""}    # name: nazwa serwera z powitania
 
     def server_key():
         return f"{host}:{port}"
@@ -946,18 +953,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, password
     use_password(password or cfg["passwords"].get(server_key(), ""))
 
     def send(msg):
-        nonlocal server
-        if not host:                           # karta wyboru serwera: jeszcze nie ma do kogo wysyłać
+        if server is None:                     # karta wyboru serwera albo nie znamy jeszcze numeru IP (find_server)
             return
-        if server is None:                     # nazwy komputera nie udało się znaleźć – próbujemy co 3 s
-            now = clock()
-            if now < next_resolve[0]:
-                return
-            server = resolve_server(host, port)
-            next_resolve[0] = now + 3.0
-            if server is None:
-                set_text(status_text, f"Nie mogę znaleźć komputera „{host}” w sieci – próbuję dalej...")
-                return
         if link["token"]:
             msg = {**msg, "k": link["token"]}
             if link["key"] and msg["t"] in ("hello", "mapget"):
@@ -967,17 +964,31 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, password
         except OSError:
             pass
 
+    def find_server():
+        """Czy numer IP serwera właśnie się znalazł? Wołane co klatkę, dopóki go nie ma."""
+        nonlocal server
+        server = search.addr
+        if server is not None:
+            set_text(status_text, f"Łączę z {server_key()}...")
+        elif search.failed:
+            set_text(status_text, f"Nie mogę znaleźć komputera „{host}” w sieci – próbuję dalej...")
+        return server is not None
+
     def from_server(addr):
         return server is not None and addr[0] == server[0] and addr[1] == server[1]
 
     def switch_server(info):
         """Przejście na serwer wybrany na karcie: od teraz wysyłamy i słuchamy tylko jego. None = na żaden."""
-        nonlocal host, port, server
+        nonlocal host, port, server, search
         send({"t": "bye"})
+        if search is not None:
+            search.close()
         host, port = (info["ip"], info["port"]) if info else ("", GAME_PORT)
-        server = (info.get("addr") or resolve_server(host, port)) if info else None    # addr: karta już znalazła numer IP
-        next_resolve[0] = 0.0
-        link["token"] = ""
+        server = info.get("addr") if info else None    # karta zwykle już zna numer IP
+        search = AddressSearch(host, port) if info and server is None else None
+        if search is not None:
+            server = search.addr
+        link["token"] = link["name"] = ""
         use_password(cfg["passwords"].get(server_key(), ""))
 
     def follow_port(new_port):
@@ -1003,7 +1014,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, password
         return same_server(info, server, my_addresses)
 
     def server_name():
-        """Nazwa obecnego serwera do napisu u góry: nazwa komputera z listy, a gdy jej brak – adres."""
+        """Nazwa i adres obecnego serwera do menu. Serwer sprzed 0.3.0.24 nazwy nie ma, wtedy nazwa komputera z listy.
+        Napis u góry ekranu pokazuje samą nazwę, bo z adresem zasłaniałby wynik drużyn."""
+        if link["name"]:
+            return f"{link['name']} ({host}:{port})"
         for info in (finder.list() if finder else []):
             if is_current(info) and info["host"]:
                 return f"{info['host']} ({host}:{port})"
@@ -1344,6 +1358,11 @@ void main() { col = texture(scene, uv); }
             self.next_hello = 0.0
             self.password_note = None   # 0.3.0.17: serwer czeka na hasło – napis w okienku; None = nie czeka
             self.password_box = None   # okienko (PasswordBox)
+            self.console = None        # konsola administratora (GameConsole, 0.3.0.26)
+            self.console_at = 0.0
+            self.chat = Chat(send)     # wiadomości do wszystkich graczy (0.3.0.27)
+            # ten sam klawisz według miejsca na klawiaturze: w niektórych układach „`” leży gdzie indziej albo jest „martwy”
+            app.accept("raw-" + CONSOLE_KEY, app.input, [CONSOLE_KEY, True])
             self.fix = 0               # numer ostatniej poprawki pozycji od serwera
             self.lag = None            # opóźnienie do serwera w ms (mierzy serwer)
             self.last_state = 0.0
@@ -1438,6 +1457,7 @@ void main() { col = texture(scene, uv); }
                 if msg.get("map") != self.map_sha or self.ready_map is None:
                     return                         # powitanie do innej mapy (serwer właśnie się zmienił)
                 my_id = clean_id(msg["id"])
+                link["name"] = settings.clean_server_name(msg.get("srv") or "")
                 if self.world is None:
                     self.load_map(self.ready_map)
                 self.my_id = my_id
@@ -1485,8 +1505,12 @@ void main() { col = texture(scene, uv); }
                 self.idle_kicked = str(msg.get("why") or "Twój miś za długo stał bez ruchu.")
                 look.capture(False)                # kursor wolny: gracz kliknie, gdy wróci
                 set_text(status_text, "Wyrzucono z gry za bezczynność.")
+            elif t == "reject" and msg.get("kick"):
+                # komenda kick: wracamy do wyboru serwera; gracz może wejść od nowa
+                self.leave_server(clean_text(msg.get("why") or "Administrator wyrzucił Cię z gry.", 120))
             elif t == "reject":
-                self.leave_server("Serwer odrzucił połączenie: " + clean_text(msg.get("why") or "?", 90))
+                self.leave_server(rejected_version(msg.get("why"))
+                                  or "Serwer odrzucił połączenie: " + clean_text(msg.get("why") or "?", 90))
             elif t == "restart":
                 follow_port(_int(msg.get("port", port), 1, 65535))
                 if self.world is not None:
@@ -1499,10 +1523,25 @@ void main() { col = texture(scene, uv); }
                 self.take_teams(clean_teams(msg))
             elif t == "state":
                 self.apply_state(msg)
+            elif t == "chat" and "n" in msg:
+                self.chat.answered(_int(msg["n"]), bool(msg.get("ok")))
+            elif t == "chat" and self.my_id is not None:
+                team = _team(msg.get("tm"))
+                self.chat.receive(_int(msg["id"]), clean_text(msg["who"], settings.NAME_LIMIT),
+                                  None if team is None else TEAM_TAG_COLORS[team], chat_text(msg["x"]))
+
+        # --- wiadomości do graczy (0.3.0.27) ---
+        def open_chat(self):
+            """Mysz dalej obraca misia, ale klawisze piszą, więc miś stoi i nie strzela."""
+            if host and self.my_id is not None and self.world is not None and look.captured and not self.menu_open() \
+                    and not self.password_open() and not self.choosing():
+                self.chat.open()
 
         # --- hasło serwera (0.3.0.17) ---
         def ask_password(self, msg):
             """Serwer ma hasło: przestajemy pukać, dopóki gracz go nie wpisze."""
+            self.close_console()
+            self.chat.close()
             why = msg["pw"]
             self.password_note = {
                 "wrong": "To nie jest dobre hasło. Spróbuj jeszcze raz.",
@@ -1513,6 +1552,29 @@ void main() { col = texture(scene, uv); }
                 self.password_box = PasswordBox(self)
             self.password_box.show(self.password_note)
             look.capture(False)
+
+        # --- konsola administratora (0.3.0.26) ---
+        def console_open(self):
+            return self.console is not None and self.console.enabled
+
+        def toggle_console(self):
+            if clock() - self.console_at < 0.1:
+                return                             # to samo naciśnięcie, zgłoszone drugi raz (niżej: raw)
+            self.console_at = clock()
+            if self.console_open():
+                self.close_console()
+                look.capture(self.world is not None and not self.choosing())
+                return
+            if not host or self.world is None or self.menu_open() or self.password_open():
+                return
+            if self.console is None:
+                self.console = GameConsole(lambda: (server[0] if server else host, port) if host else None)
+            look.capture(False)                    # miś stoi, a klawisze piszą w konsoli
+            self.console.open()
+
+        def close_console(self):
+            if self.console_open():
+                self.console.close()
 
         def password_open(self):
             return self.password_note is not None
@@ -1558,7 +1620,7 @@ void main() { col = texture(scene, uv); }
                 self.close_card()
                 return
             switch_server(info)
-            self.reset_world(f"Łączę z {server_label(info) if info['host'] else server_key()}...")
+            self.reset_world(f"Łączę z {server_label(info) if 'map' in info else info['name'] or server_key()}...")
             self.banned = False
             self.idle_kicked = ""
             self.close_password()
@@ -1569,6 +1631,8 @@ void main() { col = texture(scene, uv); }
 
         def leave_server(self, note=""):
             """Koniec z tym serwerem (nie odpowiada, nie wpuszcza albo gracz się rozmyślił): wracamy do karty."""
+            if self.console is not None:
+                self.console.forget()
             switch_server(None)
             self.reset_world("")
             self.banned = self.picked = False
@@ -1669,6 +1733,7 @@ void main() { col = texture(scene, uv); }
             self.fix, self.lag = 0, None
             self.download = None       # mapa zostaje w pamięci: jeśli serwer ma tę samą, wejdziemy od razu
             set_text(feed_text, "")        # zdarzenia poprzedniej gry
+            self.chat.reset()
             self.next_hello = clock() + 1.0
             self.last_state = 0.0
             set_text(status_text, text)
@@ -2330,6 +2395,8 @@ void main() { col = texture(scene, uv); }
             """Jedna klatka gry."""
             now = clock()
             dt = min(utime.dt, 0.1)
+            if host and server is None and find_server():
+                self.heard, self.next_hello = now, 0.0     # na odpowiedź czekamy dopiero od teraz
             self.poll_network()
             self.poll_servers(now)
             if self.download is not None and now - self.download_seen > 8.0:
@@ -2349,10 +2416,17 @@ void main() { col = texture(scene, uv); }
                 send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha,
                       "sid": SESSION_ID})
                 self.next_hello = now + 0.5
-            if self.picked and not self.password_open() and now - self.heard > CONNECT_TIME:
+            patience = CONNECT_TIME if server is not None or (search and search.failed) else ServerProbe.FIND_NAME
+            if self.picked and not self.password_open() and now - self.heard > patience:
                 self.leave_server(f"Serwer {server_key()} nie odpowiada." if server is not None
                                   else f"Nie mogę znaleźć komputera „{host}”.")
             self.update_map_bar(now)
+            if self.chat.opened and (self.choosing() or not look.captured):
+                self.chat.close()                      # okienko drużyny, menu itp. mają pierwszeństwo
+            self.chat.update_chat(now, self.world is not None and not self.menu_open() and not self.password_open()
+                                  and not map_bar_bg.enabled)
+            if self.console is not None:
+                self.console.refresh()
             show(self.banned and not self.menu_open(), ban_text)
             if self.password_box is not None:
                 show(self.password_open() and not self.menu_open(), self.password_box)
@@ -2365,7 +2439,7 @@ void main() { col = texture(scene, uv); }
             connected = self.my_id is not None and now - self.last_state < 2.0
             if connected:
                 others = len(self.other_servers())
-                set_text(status_text, (f"Serwer {server_name()}   graczy: {len(self.players)}"
+                set_text(status_text, (f"Serwer {link['name'] or server_name()}   graczy: {len(self.players)}"
                                     + (f"\nopóźnienie: {self.lag} ms" if self.lag is not None else "")
                                     + (f"\nEsc – inne serwery w sieci: {others}" if others else "")))
             elif self.my_id is not None:
@@ -2389,7 +2463,7 @@ void main() { col = texture(scene, uv); }
                 self.a += sx - self.sway_last[0]
                 self.p = max(-1.4, min(1.4, self.p + sy - self.sway_last[1]))
                 self.sway_last = (sx, sy)
-            playing = look.captured
+            playing = look.captured and not self.chat.opened
             watched = self.watched_bear(now)
             self.using = bool(playing and held_keys["e"] and self.work_kind())
             r = self.round()
@@ -2586,8 +2660,8 @@ void main() { col = texture(scene, uv); }
                        "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0, "f": self.fix}
                 if self.using:
                     msg["u"] = 1                     # 0.3.0.0: podkłada albo rozbraja bombę
-                if self.menu_open():
-                    msg["mn"] = 1                    # 0.0.6.40: menu Esc otwarte – serwer czeka 2 min, zanim wyrzuci za bezczynność
+                if self.menu_open() or self.console_open() or self.chat.opened:
+                    msg["mn"] = 1                    # 0.0.6.40: menu Esc (albo konsola, pasek wiadomości) otwarte – serwer czeka 2 min, zanim wyrzuci za bezczynność
                 if self.render_tick is not None:
                     msg["rt"] = round(self.render_tick, 2)   # 0.0.6.25: serwer cofa misie dokładnie do tej chwili
                 send(msg)
@@ -2666,7 +2740,7 @@ void main() { col = texture(scene, uv); }
                 else:
                     set_text(center_text, ("Zmieniasz drużynę!" if self.changing_team else "Twój miś padł!")
                              + f"\nWracasz za {math.ceil(self.respawn_left)} s")
-            elif self.menu_open() or self.password_open():
+            elif self.menu_open() or self.password_open() or self.console_open():
                 set_text(center_text, "")
             elif self.banned:
                 set_text(center_text, "Esc – menu: tam zmienisz nazwę misia")
@@ -2678,7 +2752,7 @@ void main() { col = texture(scene, uv); }
                 set_text(center_text, "Kliknij, by grać\nEsc – menu")
             else:
                 set_text(center_text, "")
-            show(held_keys["tab"] and not self.menu_open(), board_text)
+            show(held_keys["tab"] and not self.menu_open() and not self.console_open(), board_text)
             if board_text.enabled:
                 set_text(board_text, self.scoreboard())
 
@@ -2793,7 +2867,7 @@ void main() { col = texture(scene, uv); }
                 if look.captured:
                     look.capture(False)                    # kursor wolny: drużynę wybiera się myszą albo klawiszem
                 self.picker.refresh(self.teams, max(0.0, self.teams["s"] - (now - self.teams_at)))
-            elif self.picker.enabled and self.my_id is not None and not self.menu_open() \
+            elif self.picker.enabled and self.my_id is not None and not self.menu_open() and not self.console_open() \
                     and (screenshot_path or app.win.getProperties().getForeground()):
                 look.capture(True)                         # wybrane – od razu gramy
             show(asking, self.picker)
@@ -2851,6 +2925,7 @@ void main() { col = texture(scene, uv); }
                     t.enabled = False
 
         def open_menu(self):
+            self.close_console()
             look.capture(False)
             self.show_hud(False)
             if self.card is not None:
@@ -2879,10 +2954,11 @@ void main() { col = texture(scene, uv); }
                 self.menu.enabled = False
                 settings.save(cfg)
                 unsaved["sliders"] = False
+            self.close_console()
             look.capture(False)
             self.show_hud(False)
             if self.card is None:
-                self.card = ServerCard(self, finder, cfg, is_current, here)
+                self.card = ServerCard(self, finder, cfg, is_current, here, updater, my_addresses)
             self.card_note = ""
             self.card.open(note)
 
@@ -2909,6 +2985,15 @@ void main() { col = texture(scene, uv); }
                 send({"t": "name", "name": new_name})
 
         def key_pressed(self, key):
+            if self.chat.opened and key != "f11":
+                self.chat.key(key)                         # litery idą do paska same (text_input)
+                return
+            if key == CONSOLE_KEY or (key == "escape" and self.console_open()):
+                self.toggle_console()
+                return
+            if self.console_open() and key != "f11":
+                self.console.key(key)                      # strzałki, Enter…; litery idą do konsoli same (text_input)
+                return
             if self.password_open() and not self.menu_open() and key not in ("escape", "f11"):
                 return                                     # litery hasła i kliknięcia należą do okienka
             if key == "right mouse down" and look.captured and not self.menu_open() and self.alive \
@@ -2918,7 +3003,8 @@ void main() { col = texture(scene, uv); }
                 if self.settings_open():
                     self.close_menu()
                 elif self.menu_open():
-                    self.close_card()
+                    if not self.card.close_update():
+                        self.close_card()
                 elif self.connecting() and not self.banned:
                     self.leave_server()                # jeszcze nie gramy: z powrotem do listy serwerów
                 else:
@@ -2933,6 +3019,8 @@ void main() { col = texture(scene, uv); }
             elif key == "left mouse down" and not look.captured and not self.menu_open():
                 if not self.connecting() or self.idle_kicked:
                     look.capture(True)
+            elif key == CHAT_KEY:
+                self.open_chat()
             elif key in ("1", "2", "3", "4", "5", "6", "7", "8", "9") and self.vote is not None \
                     and not self.menu_open():
                 self.cast_vote(int(key) - 1)
@@ -3155,8 +3243,10 @@ void main() { col = texture(scene, uv); }
     def start_playing():
         if game.password_open():
             return
+        game.close_console()
         if not host:                            # zwykły start: najpierw wybór serwera
-            game.open_card()
+            if not game.menu_open():            # serwer ze skrótu mógł nas już odrzucić: karta z powodem zostaje
+                game.open_card()
             return
         if game.menu_open():                    # np. serwer odrzucił nazwę misia – menu już czeka
             ask_name["wait"] = False

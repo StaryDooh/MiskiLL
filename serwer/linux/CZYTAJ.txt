@@ -29,6 +29,7 @@ OBSŁUGA
 
 OTWARCIE NA INTERNET
   1. W serwer.cfg ustaw:
+       nazwa "TU WPISZ NAZWĘ"     (widać ją na liście serwerów w grze; na początku są tam losowe litery)
        haslo "TU WPISZ HASŁO"     (zalecane; podaj je tylko graczom i nie używaj hasła z innego miejsca)
        adres ""                   (puste = serwer przyjmuje graczy z internetu)
   2. sudo systemctl restart miski-ll
@@ -43,7 +44,11 @@ INNY PORT
   W serwer.cfg zmień port "27960" na inny (nie 27961), uruchom serwer ponownie i otwórz nowy port w zaporze.
   Domyślny port wraca, gdy wpiszesz 27960 albo skasujesz tę linię. Gracze zmieniają port w grze: „Internet” i „Modyfikuj”.
 
-ZARZĄDZANIE Z DOMU (nieobowiązkowe: ustawienia, restart i mapy z okna serwera na Twoim komputerze)
+SERWER W DOMU
+  Serwer z tej paczki nie ogłasza się w sieci lokalnej (rozglaszaj "nie" w serwer.cfg), bo na VPS to niepotrzebne.
+  Jeśli stoi w domu i gry mają znajdować go same: rozglaszaj "tak", ponowny start i otwarty w zaporze UDP 27960.
+
+ZARZĄDZANIE Z DOMU (nieobowiązkowe: ustawienia, restart, mapy i gracze z okna serwera na Twoim komputerze)
   1. W serwer.cfg ustaw (hasło 12-40 znaków, INNE niż hasło do gry; nie dawaj go graczom):
        admin_login "TU WPISZ LOGIN"
        admin_haslo "TU WPISZ HASŁO ADMINISTRATORA"
@@ -52,11 +57,17 @@ ZARZĄDZANIE Z DOMU (nieobowiązkowe: ustawienia, restart i mapy z okna serwera 
   3. Na swoim komputerze: „Serwer gry”, przycisk „Serwer w internecie…”.
   Portu, adresu i danych administratora nie da się zmienić z domu. Wyłączenie: puste admin_login i admin_haslo.
 
+WYRZUCANIE I BLOKOWANIE GRACZY (najpierw włącz ZARZĄDZANIE Z DOMU)
+  W oknie „Serwer w internecie”: zakładka „Gracze”, przy graczu „Wyrzuć” albo „Zablokuj…”. Blokady zdejmuje zakładka „Blokady”.
+  Na dole okna można też wpisać komendę: status, kick 3, ban 3, banip 3, unban NICK, banlist, map domki tdm, mode dm, help.
+  Te same komendy działają w grze: klawisz ~ (pod Esc) otwiera konsolę, która zapyta o login i hasło administratora.
+
 GDZIE CO JEST
   /var/lib/miski-ll/serwer.cfg         ustawienia (tryb, mapa, boty, port, hasło...); zmiana: sudo nano /var/lib/miski-ll/serwer.cfg
   /var/lib/miski-ll/Documents/MiskiLL/mapy   własne mapy
   /var/lib/miski-ll/serwer.log         dziennik; są w nim adresy IP graczy, więc nie publikuj go (kasuje się sam najpóźniej
-                                       po ok. 14 dniach; journalctl ma własne ustawienia)
+                                       po ok. 14 dniach i zajmuje najwyżej ok. 2 MB; journalctl ma własny limit,
+                                       jego rozmiar pokazuje: journalctl --disk-usage)
   /opt/miski-ll                        program (przy aktualizacji wymieniany w całości)
 
 USUNIĘCIE

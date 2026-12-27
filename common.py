@@ -17,6 +17,7 @@ import sys
 import json
 import math
 import time
+import unicodedata
 import zlib
 from collections import OrderedDict, deque
 
@@ -41,7 +42,9 @@ IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, str
 MAX_PLAYERS = 16              # 0.3.0.17: tylu ludzi naraz wpuszcza serwer (ustawienie limit_graczy)...
 MAX_PER_ADDRESS = 4           # ...i tylu z jednego adresu IP, np. rodzeństwo w jednym domu (limit_z_adresu)
 PROTOCOL_VERSION = 25         # 0.3.0.17: znacznik "k" w każdym pakiecie gracza ("token"), hasło ("pw"), "ping"/"pong", poprawki pozycji ("pos", "f"); 24 = 0.3.0.1–0.3.0.16, 0.3.0.1: bez trybu wyniszczenia; 23 = 0.3.0.0: tryby rundowe ("r", "b" w stanie, "u" w "input"), ule na mapach (format 6); 22 = 0.2.2.0–0.2.3.0, 0.2.2.0: beczułki (kratka '+', format mapy 5); 21 = 0.1.3.2–0.2.1.7, 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
-GAME_VERSION = "0.3.0.21"
+PLAYS_WITH = (PROTOCOL_VERSION,)   # 0.4.0.0: z serwerami o tych protokołach ta gra umie grać; trafia do opisu wydania (aktualizacja.py)
+GAME_VERSION = "0.4.0.0"
+GAME_PAGE = "github.com/StaryDooh/MiskiLL/releases/latest"   # stąd pobiera się nową wersję (z https:// na początku)
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
 # --- Rozgrywka ----------------------------------------------------------
@@ -968,6 +971,17 @@ def clean_text(text, limit):
     """Napis z sieci albo z pliku mapy do pokazania w grze: tylko znaki drukowalne, bez < > (Ursina czyta
     „<red>”, „<scale:…>” itp. jako znaczniki wyglądu) i przycięty do `limit` znaków."""
     return "".join(ch for ch in str(text) if ch.isprintable() and ch not in "<>").strip()[:limit]
+
+
+CHAT_LIMIT = 100           # tyle znaków ma najwyżej wiadomość gracza (0.3.0.27)
+
+
+def chat_text(text):
+    """Wiadomość gracza w jednej postaci na serwerze i w grze: jak clean_text, z pojedynczymi spacjami i bez znaków
+    doczepianych do liter (ich stos zasłaniałby pół ekranu); „ą” z dwóch znaków = „ą” z jednego."""
+    text = unicodedata.normalize("NFC", str(text)[:CHAT_LIMIT * 4])
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return clean_text(" ".join(text.split()), CHAT_LIMIT)
 
 
 class MapDownload:

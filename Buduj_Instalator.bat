@@ -7,7 +7,10 @@ rem     pip tylko dla brakujacych albo zlych wersji),
 rem  2) buduje pliki .exe w trybie katalogu (PyInstaller)
 rem     -> dist\MiskiLL\,
 rem  3) buduje instalator (Inno Setup 7 lub 6, MiskiLL.iss)
-rem     -> MiskiLL-Instalator-<wersja>.exe (w tym folderze).
+rem     -> MiskiLL-Instalator-<wersja>.exe (w tym folderze),
+rem  4) zapisuje MiskiLL-Aktualizacja.json: opis wydania dla
+rem     samoaktualizacji gry. Oba pliki dolacza sie do wydania
+rem     na GitHubie.
 rem
 rem  Plik MiskiLL.spec (przepis dla PyInstallera) NIE lezy w repozytorium:
 rem  jego tresc jest na koncu tego pliku. Skrypt zapisuje go na czas
@@ -70,11 +73,6 @@ if not defined ISCC (
 )
 echo Inno Setup: %ISCC%
 
-if /i "%~1"=="/bezexe" (
-    echo [1/4] [2/4] [3/4] Pomijam budowanie .exe ^(/bezexe^).
-    goto :installer
-)
-
 rem --- 1. Python: najpierw taki, ktory ma juz Ursine ----------------
 set "PY="
 for %%C in ("python" "py -3.14" "py -3.13" "py -3.12" "py -3") do (
@@ -100,6 +98,11 @@ echo [1/4] Uzywam Pythona:
 if errorlevel 1 (
     echo [BLAD] Potrzebny Python 3.12 lub nowszy.
     goto :fail
+)
+
+if /i "%~1"=="/bezexe" (
+    echo [2/4] [3/4] Pomijam budowanie .exe ^(/bezexe^).
+    goto :installer
 )
 
 rem --- 2. Biblioteki: pip tylko dla brakujacych ----------------------
@@ -157,12 +160,21 @@ rem --- 4. Instalator -------------------------------------------------
 echo [4/4] Buduje instalator ...
 "%ISCC%" /Q /DAppVersion=%VER% MiskiLL.iss
 if errorlevel 1 goto :fail
+rem opis wydania dla samoaktualizacji gry (rozmiar i suma kontrolna instalatora, lista zmian)
+%PY% aktualizacja.py --zapisz
+if errorlevel 1 goto :fail
 
 echo.
 echo ================================================================
 echo  GOTOWE
 echo  Instalator:  MiskiLL-Instalator-%VER%.exe
 echo  Gra (katalog): dist\MiskiLL\
+echo  Opis dla gry: MiskiLL-Aktualizacja.json
+echo.
+echo  Do wydania na GitHubie ^(tag v%VER%^) dolacz OBA te pliki, bez zmiany nazw.
+echo  Bez MiskiLL-Aktualizacja.json gry nie zobacza nowej wersji.
+echo  Po publikacji sprawdz wydanie:  python aktualizacja.py --sprawdz
+echo.
 echo  Ten sam instalator instaluje gre od zera i aktualizuje starsza wersje.
 echo ================================================================
 start "" explorer /select,"%~dp0MiskiLL-Instalator-%VER%.exe"

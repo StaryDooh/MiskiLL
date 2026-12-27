@@ -18,6 +18,7 @@ Wszystkie adresy, nazwy i hasła w tej instrukcji to przykłady. Zamieniaj je na
     - [Instalacja (raz, na każdym komputerze)](#instalacja-raz-na-każdym-komputerze)
     - [Włącz serwer (na jednym komputerze)](#włącz-serwer-na-jednym-komputerze)
     - [Włącz grę (na każdym komputerze)](#włącz-grę-na-każdym-komputerze)
+    - [Skrót, który od razu łączy z serwerem](#skrót-który-od-razu-łączy-z-serwerem)
     - [Sterowanie](#sterowanie)
     - [Bronie i zdrowie](#bronie-i-zdrowie)
     - [Zasady gry](#zasady-gry)
@@ -34,6 +35,7 @@ Wszystkie adresy, nazwy i hasła w tej instrukcji to przykłady. Zamieniaj je na
     - [Krok 6. Otwórz port w zaporze](#krok-6-otwórz-port-w-zaporze)
     - [Krok 7. Wejdź do gry](#krok-7-wejdź-do-gry)
     - [Zarządzaj serwerem z domu](#zarządzaj-serwerem-z-domu)
+    - [Konsola i komendy administratora](#konsola-i-komendy-administratora)
     - [Codzienna obsługa](#codzienna-obsługa)
     - [Aktualizacja do nowszej wersji](#aktualizacja-do-nowszej-wersji)
     - [Coś nie działa na VPS](#coś-nie-działa-na-vps)
@@ -49,7 +51,12 @@ Wszystkie adresy, nazwy i hasła w tej instrukcji to przykłady. Zamieniaj je na
 - Zostaw zaznaczone pole **„Zezwól na grę w sieci domowej”**. Bez tego inne komputery nie zobaczą serwera.
 - **Ważne:** na wszystkich komputerach musi być **ta sama wersja gry**. Wersję sprawdzisz w pliku `wersja.txt` albo na pasku okna serwera.
 - Nowszą wersję instalujesz tak samo, na starą. Twoje ustawienia i mapy zostaną.
-- Skąd wziąć nowszą wersję? Menu Start → Miśki LL → **„Aktualizacja”**. Otworzy się strona z najnowszym wydaniem gry. Pobierz plik `MiskiLL-Instalator-….exe` i uruchom go.
+- **Nowsza wersja:** gra sama powie, że jest, i pokaże, co się zmieniło. Potrzebny jest do tego internet.
+  - **„Aktualizuj”**: gra pobierze nową wersję, zamknie się, zainstaluje ją i włączy się znowu. Windows zapyta o zgodę, więc może być potrzebna pomoc kogoś dorosłego.
+  - **„Później”**: gra zapyta przy następnym uruchomieniu.
+  - **„Pomiń tę wersję”**: gra nie będzie już o nią pytać. Gdy zmienisz zdanie, kliknij zielony przycisk „Nowa wersja…” u góry karty z serwerami.
+  - Gra ostrzega, że jakiś **serwer nie jest jeszcze zaktualizowany**? Kliknij „Później” i poczekaj, bo po aktualizacji gry na niego nie wejdziesz.
+- Możesz też zaktualizować grę ręcznie, a wersję starszą niż 0.4.0.0 trzeba tak zaktualizować. Menu Start → Miśki LL → **„Aktualizacja”**. Otworzy się strona z najnowszym wydaniem gry. Pobierz plik `MiskiLL-Instalator-….exe` i uruchom go.
 - Coś w grze nie działa? Menu Start → Miśki LL → **„Zgłoś problem z grą”**. Otworzy się strona, na której można opisać problem. Poproś o pomoc kogoś dorosłego.
 
 ### Włącz serwer (na jednym komputerze)
@@ -85,6 +92,7 @@ Ustawienia można przewijać kółkiem myszy. Na samym dole jest lista **„Mapy
 
 Potem kliknij **[Restart]**. Gracze zobaczą w grze napis, a po 5 sekundach serwer ruszy z nowymi ustawieniami. Gra u graczy sama połączy się ponownie i wczyta nową mapę. Serwer **zapamięta** ustawienia na następny raz.
 
+- **Nazwa:** po niej gracze poznają serwer na liście, np. „Miodowa Dolina” (najwyżej 24 znaki). Puste pole = serwer sam wylosuje nazwę z 8 liter.
 - **Hasło:** wpisz je w oknie serwera, a gra zapyta o nie każdego, kto chce wejść. Puste pole = serwer bez hasła.
 - **Port:** zwykle zostaw `27960`. Zły numer? Kliknij „Domyślny (27960)”.
 - **Dla dorosłych:** przycisk „serwer.cfg” (obok napisu „Ustawienia serwera”) otwiera plik ze wszystkimi ustawieniami. Można je tam zmienić ręcznie, zapisać plik i kliknąć [Restart].
@@ -105,6 +113,8 @@ Przycisk „Zablokowane nicki” pokazuje listę. Możesz tam nick **odblokować
 
 **Ktoś ciągle łamie zasady i wraca pod nowymi nazwami?** Kliknij go na liście i wybierz **„Zablokuj IP”** (albo „Nick i IP”). Wtedy **z tego komputera** nie wejdzie pod żadną nazwą. Zobaczy napis: „Ten komputer ma zakaz gry na tym serwerze!”. Przycisk „Zablokowane IP” pokazuje listę. Możesz tam adres **odblokować** albo dopisać nowy ręcznie (przykład: `192.168.1.23`).
 
+**Chcesz tylko upomnieć gracza?** Kliknij go na liście i wybierz **„Wyrzuć”**. Wyleci z gry, ale może od razu wrócić.
+
 **Nazwy misiów.** Dwa misie nie mogą mieć tej samej nazwy: drugi dostanie numer (np. „Miś 2”). Nazwy „Bot-…” mają tylko boty. Gdy pole „Przedrostek Bot-” w oknie serwera jest odznaczone, boty nazywają się bez „Bot-” (np. „Gumiś” zamiast „Bot-Gumiś”).
 
 ### Włącz grę (na każdym komputerze)
@@ -120,7 +130,7 @@ Przycisk „Zablokowane nicki” pokazuje listę. Możesz tam nick **odblokować
 
 1. Wpisz IP i hasło od gospodarza serwera (port zwykle zostaje).
 2. Kliknij czerwony przycisk **„Sprawdź”**. Gdy zrobi się zielony i pokaże **„Dodaj”**, kliknij go jeszcze raz.
-3. Serwer jest teraz na liście: jasnozielony działa, jasnoczerwony nie. Kliknij go, żeby zagrać.
+3. Serwer jest teraz na liście z nazwą i adresem: jasnozielony działa, jasnoczerwony nie. Kliknij go, żeby zagrać.
 
 Obok są przyciski „Połącz”, „Modyfikuj” i „Usuń”.
 
@@ -129,6 +139,32 @@ Gra pyta o **hasło**? Podał je gospodarz serwera. Wpisz je raz, gra je zapami�
 Grać można też na tym samym komputerze, na którym działa serwer.
 
 **Uwaga:** miś, który stoi bez ruchu przez 30 sekund (nie chodzi, nie obraca się i nie strzela), wylatuje z gry. To nie kara! Wystarczy kliknąć w okno gry i grasz dalej. Gdy masz otwarte menu (klawisz Esc), serwer czeka 2 minuty. Kto nie wpisze nazwy, gra jako „Wstydliwy_1”, „Wstydliwy_2”…
+
+### Skrót, który od razu łączy z serwerem
+
+Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pominie wtedy kartę „wybierz serwer” i od razu się połączy. Działa to z serwerem w domu i w internecie.
+
+1. Na pulpicie kliknij ikonę „Miśki LL” i naciśnij Ctrl+C, a potem Ctrl+V. Powstanie kopia. (Nie masz ikony na pulpicie? Znajdź „Miśki LL” w menu Start, kliknij prawym przyciskiem → „Otwórz lokalizację pliku”, skopiuj skrót i wklej go na pulpit).
+2. Zmień nazwę kopii, na przykład na „Miśki LL – nasz serwer”. Zmieniaj kopię, a nie zwykłą ikonę, bo aktualizacja gry może przywrócić zwykłą ikonę do pierwotnej postaci.
+3. Kliknij kopię prawym przyciskiem → **„Właściwości”** → zakładka „Skrót”.
+4. W polu **„Element docelowy”** przejdź na sam koniec. Niczego nie kasuj. Za `MiskiLL.exe` (i za cudzysłowem, jeśli tam jest) wpisz **spację**, a po niej:
+
+   ```
+   --host 203.0.113.10 --port 27960 --haslo "WPISZ-TU-SWOJE-HASLO"
+   ```
+
+5. Zamień adres i hasło na swoje i kliknij „OK”.
+
+| Co wpisujesz | Co to jest |
+|---|---|
+| `--host` | adres IP albo nazwa komputera z serwerem |
+| `--port` | port serwera. Gdy to `27960`, możesz go pominąć |
+| `--haslo` | hasło do gry, w cudzysłowie. Gdy serwer nie ma hasła, pomiń je |
+
+- **Hasło w skrócie widać zwykłym tekstem.** Nie dawaj takiego skrótu obcym. Gdy raz wejdziesz do gry, gra zapamięta hasło i możesz usunąć ze skrótu część `--haslo "…"`.
+- Wpisuj tu tylko hasło do gry. Nigdy hasła administratora ani hasła do VPS.
+- Gra się nie włącza? Sprawdź, czy przed `--host`, `--port` i `--haslo` są spacje i po dwa minusy.
+- Chcesz zagrać gdzie indziej? Włącz grę zwykłą ikoną albo w grze naciśnij Esc → „Zmień serwer”.
 
 ### Sterowanie
 
@@ -148,13 +184,17 @@ Grać można też na tym samym komputerze, na którym działa serwer.
 | Spacja | skok |
 | E (trzymaj) | podłóż albo rozbrój bombę (przy ulu) |
 | Tab | tabela wyników |
+| T | napisz wiadomość do wszystkich graczy |
 | 1–6 | głosowanie po rundzie (tryb gry, mapa) |
 | Esc | menu: imię, czułość myszy, pole widzenia, rozdzielczość, odwrócenie osi, pełny ekran, zmiana serwera, wyjście z gry |
 | F11 | pełny ekran / okno |
+| ~ (pod Esc) | konsola administratora serwera (dla dorosłych, opis w [części 2](#konsola-i-komendy-administratora)) |
 
 - Za szybko albo za wolno się obracasz? Esc → „czułość myszy”.
 - Misie są za blisko, za duże? Esc → „pole widzenia” (więcej = szerzej).
 - Gra chodzi wolno? Esc → „Rozdzielczość” (klikaj, aż pojawi się właściwa; „natywna” = najlepsza jakość). Gra zapyta „Czy obraz jest dobry?”. Kliknij „Tak, zostaw”. Bez odpowiedzi po 10 sekundach wraca rozdzielczość fabryczna (1280x720).
+
+**Napisz do innych!** Naciśnij **T**, wpisz wiadomość w pasku na dole ekranu i naciśnij **Enter**. Zobaczą ją wszyscy gracze, przez 8 sekund. Rozmyśliłeś się? Naciśnij Esc. Gdy piszesz, Twój miś stoi w miejscu i można go trafić, więc najpierw się schowaj. Wiadomości działają, gdy gra i serwer mają wersję co najmniej 0.3.0.27.
 
 **Nasłuchuj!** Gdy inny miś idzie albo biegnie blisko Ciebie, słychać ciche „człap, człap” jego łap. Im bliżej, tym głośniej. Swoje kroki też usłyszysz, ale jeszcze ciszej.
 
@@ -284,7 +324,8 @@ Sprawdź po kolei:
 2. Czy oba komputery są w **tej samej** sieci Wi-Fi? (Nie w sieci „dla gości” i nie na telefonie jako hotspot z izolacją).
 3. Czy wszędzie jest ta sama wersja gry?
 4. Zapora Windows: na komputerze z serwerem otwórz Ustawienia → Sieć i Internet → Wi-Fi (albo Ethernet) → kliknij swoją sieć → wybierz **„Sieć prywatna”**. W sieci „publicznej” Windows blokuje grę. Albo zainstaluj grę jeszcze raz (dla wszystkich użytkowników) i zaznacz też pole „Zezwalaj na grę w sieciach publicznych”. Wtedy typ sieci nie ma znaczenia.
-5. Ostatnia deska ratunku: podaj adres serwera ręcznie.
+5. Czy w pliku `serwer.cfg` jest `rozglaszaj "tak"`? Z `nie` gra sama serwera nie znajdzie.
+6. Ostatnia deska ratunku: podaj adres serwera ręcznie.
     - Na karcie „wybierz serwer” kliknij zakładkę „Internet”. (Jesteś już w grze? Esc → „Zmień serwer”).
     - W pole IP wpisz adres z okna serwera, na przykład `192.168.1.15` (można też wpisać nazwę komputera z serwerem).
     - W polu Port ma być port z okna serwera, zwykle `27960`.
@@ -327,7 +368,7 @@ Potrzebujesz:
 - **VPS z systemem Ubuntu Server 24.04** i własnym adresem IPv4. Serwer sprawdzono na VPS z 2 rdzeniami i 2 GB pamięci.
 - **Danych od dostawcy VPS**: adresu IP, nazwy użytkownika (zwykle `root` albo `ubuntu`) oraz hasła albo klucza SSH.
 - **Komputera z Windows 10 lub 11.** Na Macu i Linuksie polecenia są takie same, tylko zamiast PowerShella otwórz Terminal.
-- **Gry Miśki LL w tej samej wersji co serwer.** Inna wersja nie wejdzie do gry.
+- **Gry Miśki LL**, najlepiej w tej samej wersji co serwer. Jeśli wersje do siebie nie pasują, gra to powie i poda, skąd pobrać nową.
 
 W poleceniach są przykłady. Zawsze zamieniaj je na swoje dane:
 
@@ -336,7 +377,7 @@ W poleceniach są przykłady. Zawsze zamieniaj je na swoje dane:
 | `203.0.113.10` | adres IP Twojego VPS |
 | `WPISZ-TU-SWOJE-HASLO` | wymyślone przez Ciebie hasło do gry |
 | `root` | nazwę użytkownika od dostawcy |
-| `0.3.0.21` | wersję z nazwy pobranego pliku |
+| `0.4.0.0` | wersję z nazwy pobranego pliku |
 
 **Jak wpisywać polecenia:** skopiuj jedną linię, wklej ją (Ctrl+V albo prawy przycisk myszy), popraw dane i naciśnij Enter. Poczekaj,
 aż polecenie się skończy, i dopiero wtedy wklej następne.
@@ -344,7 +385,7 @@ aż polecenie się skończy, i dopiero wtedy wklej następne.
 ### Krok 1. Pobierz serwer z GitHuba
 
 1. Otwórz stronę <https://github.com/StaryDooh/MiskiLL/releases/latest>.
-2. W części **Assets** kliknij plik **`MiskiLL-Serwer-Linux-0.3.0.21.zip`** (numer może być nowszy).
+2. W części **Assets** kliknij plik **`MiskiLL-Serwer-Linux-0.4.0.0.zip`** (numer może być nowszy).
 3. Zostaw plik w folderze **Pobrane**. **Nie rozpakowuj go.**
 
 Nie pobieraj „Source code” ani zielonego przycisku „Code”. To pliki dla programistów i ta część instrukcji z nimi nie zadziała.
@@ -362,7 +403,7 @@ Nie pobieraj „Source code” ani zielonego przycisku „Code”. To pliki dla 
 3. Wyślij plik. **Dwukropek na końcu jest ważny:**
 
    ```
-   scp MiskiLL-Serwer-Linux-0.3.0.21.zip root@203.0.113.10:
+   scp MiskiLL-Serwer-Linux-0.4.0.0.zip root@203.0.113.10:
    ```
 
 4. Za pierwszym razem pojawi się pytanie „Are you sure you want to continue connecting?”. Wpisz `yes` i naciśnij Enter.
@@ -388,7 +429,7 @@ Niektórzy dostawcy każą przy pierwszym logowaniu ustawić nowe hasło. Wpisz 
 Wklej te trzy linie, po jednej:
 
 ```
-python3 -m zipfile -e MiskiLL-Serwer-Linux-0.3.0.21.zip .
+python3 -m zipfile -e MiskiLL-Serwer-Linux-0.4.0.0.zip .
 ```
 
 ```
@@ -428,14 +469,21 @@ Wymyśl hasło dla graczy, najwyżej 40 znaków. Nie używaj hasła, które masz
    haslo "WPISZ-TU-SWOJE-HASLO"
    ```
 
-4. Zapisz: **Ctrl+O**, potem Enter. Wyjdź: **Ctrl+X**.
-5. Uruchom serwer ponownie, żeby wczytał zmiany:
+4. Nadaj serwerowi nazwę, po której gracze poznają go na liście (najwyżej 24 znaki). Znajdź linię `nazwa "..."`. W nowym pliku jest na początku,
+   a po aktualizacji ze starszej wersji na samym końcu. Serwer wpisał w niej losowe litery. Zmień je na swoją nazwę:
+
+   ```
+   nazwa "Miodowa Dolina"
+   ```
+
+5. Zapisz: **Ctrl+O**, potem Enter. Wyjdź: **Ctrl+X**.
+6. Uruchom serwer ponownie, żeby wczytał zmiany:
 
    ```
    sudo systemctl restart miski-ll
    ```
 
-6. Sprawdź wynik:
+7. Sprawdź wynik:
 
    ```
    sudo ss -ulpn | grep 27960
@@ -474,7 +522,7 @@ To koniec pracy na VPS. Wpisz `exit` i naciśnij Enter. Serwer działa dalej, ta
 
 Tak jest w grze od wersji 0.3.0.18.
 
-Gra zapamięta adres i hasło. Znajomym wyślij adres, port, hasło do gry i link do gry w tej samej wersji. **Nigdy nie wysyłaj im hasła
+Gra zapamięta adres i hasło. Możesz też zrobić [skrót, który od razu łączy z serwerem](#skrót-który-od-razu-łączy-z-serwerem). Znajomym wyślij adres, port, hasło do gry i link do gry w tej samej wersji. **Nigdy nie wysyłaj im hasła
 do VPS.**
 
 Naraz może grać 16 osób, w tym najwyżej 4 z jednego domu (z jednego adresu IP).
@@ -483,9 +531,9 @@ Naraz może grać 16 osób, w tym najwyżej 4 z jednego domu (z jednego adresu I
 ### Zarządzaj serwerem z domu
 
 Nie musisz za każdym razem logować się na VPS. Okno serwera na Twoim komputerze może zmieniać ustawienia serwera na VPS, uruchamiać go
-ponownie oraz wgrywać i kasować mapy. Najpierw raz włącz to na VPS:
+ponownie, wgrywać i kasować mapy oraz wyrzucać i blokować graczy. Najpierw raz włącz to na VPS:
 
-1. Zaloguj się (krok 3) i otwórz plik ustawień jak w kroku 5. Na samym końcu pliku są linie `admin_login ""` i `admin_haslo ""`.
+1. Zaloguj się (krok 3) i otwórz plik ustawień jak w kroku 5. Pod koniec pliku są linie `admin_login ""` i `admin_haslo ""`.
    Wpisz w nich swój login i hasło administratora:
 
    ```
@@ -504,21 +552,173 @@ ponownie oraz wgrywać i kasować mapy. Najpierw raz włącz to na VPS:
 Potem już zawsze z domu:
 
 1. Menu Start → Miśki LL → „Serwer gry”. Na dole okna kliknij **„Serwer w internecie…”**.
-2. Wpisz adres IP swojego VPS, port, login i hasło administratora. Kliknij **„Połącz”**. Hasło wpisujesz za każdym razem, bo program go
-   nie zapisuje.
+2. Wpisz adres IP swojego VPS, port, login i hasło administratora. Kliknij **„Połącz”**.
+3. Gdy zaznaczone jest **„Zapamiętaj hasło”**, następnym razem wystarczy samo „Połącz”. Hasło jest zapisane tylko na Twoim komputerze. Windows
+   je szyfruje, więc nie odczyta go inne konto ani inny komputer (na Linuksie jest zwykłym tekstem w pliku, który czyta tylko Twoje konto).
+   Z tego samego konta Windows korzysta ktoś jeszcze, np. dzieci? Odznacz to pole, a zapisane hasło od razu zniknie.
 
 | Co chcesz zrobić | Jak |
 |---|---|
-| Zmienić ustawienia | Popraw tekst w oknie i kliknij „Wgraj ustawienia na serwer”, a potem „Restart serwera” |
+| Zmienić ustawienia | Wyklikaj je w konfiguratorze albo popraw tekst w edytorze. Potem „Wgraj ustawienia na serwer” i „Restart serwera” |
 | Wgrać swój plik `serwer.cfg` | „Wczytaj z pliku…”, „Wgraj ustawienia na serwer”, „Restart serwera” |
 | Uruchomić serwer ponownie | „Restart serwera”. Gracze widzą ostrzeżenie, a po 5 sekundach ich gry łączą się same |
-| Dodać mapy | „Wgraj mapy…” (można zaznaczyć kilka plików). Nowe mapy są w następnym głosowaniu |
+| Zobaczyć, kto gra | Zakładka „Gracze”. Lista odświeża się sama co 10 sekund |
+| Wyrzucić gracza | „Gracze” → „Wyrzuć”. Gracz może wrócić |
+| Zablokować gracza | „Gracze” → „Zablokuj…” i wybierz: nick, adres IP albo jedno i drugie |
+| Zdjąć blokadę | „Blokady” → „Odblokuj”. Na dole tej zakładki można też dopisać nick albo adres IP |
+| Zmienić mapę od razu, bez restartu | W polu „Komenda” na dole okna wpisz np. `map domki tdm` |
+| Dodać mapy | Zakładka „Mapy” → „Wgraj mapy…” (można zaznaczyć kilka plików). Nowe mapy są w następnym głosowaniu |
 | Skasować mapę | „Usuń” przy mapie. Mapy z gry można potem przywrócić, a wgranych już nie |
+
+**Blokada adresu IP** obejmuje wszystkich, którzy grają z tego samego domu. Przy graczu z Twojego domu jest napis „Twój adres”: jeśli
+zablokujesz ten adres, sam też nie wejdziesz do gry (zarządzać serwerem możesz dalej).
+
+**Komendy.** Pole „Komenda” na dole okna przyjmuje komendy opisane w rozdziale [Konsola i komendy administratora](#konsola-i-komendy-administratora).
+
+**Edytor i konfigurator.** U góry jest plik `serwer.cfg` do ręcznej edycji, a pod nim konfigurator z tymi samymi ustawieniami: listami, polami
+wyboru, suwakami i polami do wpisywania. Używaj tego, co wolisz. Zmiana w jednym od razu pojawia się w drugim, a zmieniona linia pliku robi się
+żółta. Pomyłkę w pliku okno pokaże na czerwono. Szary pasek między edytorem i konfiguratorem można przeciągnąć myszą.
+
+Plik możesz przygotować też bez połączenia: „Nowy plik” albo „Wczytaj z pliku…”, a na koniec „Zapisz do pliku…”. Gdy potem klikniesz „Połącz”, okno
+zapyta, czy zostawić Twoje ustawienia. Bez połączenia na listach są mapy z Twojego komputera, a po połączeniu mapy z serwera.
 
 Portu, adresu oraz loginu i hasła administratora nie da się zmienić z domu, żeby przez pomyłkę nie odciąć sobie dostępu. Zmieniasz je
 tylko na VPS. Hasło do gry (`haslo`) jest częścią ustawień: gdy wgrasz plik z pustym hasłem, okno ostrzeże, że serwer będzie bez hasła.
 
 Żeby to wyłączyć, ustaw na VPS z powrotem `admin_login ""` i `admin_haslo ""` i uruchom serwer ponownie.
+
+### Konsola i komendy administratora
+
+Komendy nazywają się tak jak w innych strzelankach. Najwygodniej wpisywać je w samej grze, bez wychodzenia z niej.
+
+**Co musi być gotowe:** serwer bez okna (np. na VPS) w wersji co najmniej 0.3.0.25, z ustawionym `admin_login` i `admin_haslo` oraz otwartym portem TCP. Opisuje
+to rozdział [Zarządzaj serwerem z domu](#zarządzaj-serwerem-z-domu), punkty 1–3 na początku. Z serwerem uruchomionym w oknie („Serwer gry”) konsola nie działa:
+tam gracza klikasz na liście w oknie serwera.
+
+#### Konsola w grze krok po kroku
+
+1. Wejdź do gry na swoim serwerze.
+2. Naciśnij klawisz **`~`** (pod Esc, na lewo od 1; bez Shift). Na górze ekranu otworzy się konsola.
+3. Wpisz login administratora i naciśnij Enter. Potem wpisz hasło administratora i znów naciśnij Enter. Zamiast hasła widać gwiazdki.
+4. Gdy pojawi się „Zalogowano”, wpisz komendę, np. `status`, i naciśnij Enter. Odpowiedź serwera pojawi się w konsoli.
+5. Klawisz `~` albo Esc zamyka konsolę i wracasz do gry.
+
+Gdy konsola jest otwarta, Twój miś stoi w miejscu i można go trafić.
+
+**Logujesz się raz.** Gra pamięta login i hasło tylko do jej zamknięcia, zmiany serwera albo komendy `logout`. Nie zapisuje ich na dysku, więc ktoś, kto później
+włączy grę na tym komputerze, nie będzie administratorem. Dajesz komuś komputer bez zamykania gry? Wpisz `logout`.
+
+**Złe hasło:** po 5 złych próbach serwer nie przyjmuje administratora z Twojego adresu przez 15 minut. Grać możesz dalej.
+
+| Klawisz w konsoli | Co robi |
+|---|---|
+| `~` albo Esc | zamyka konsolę |
+| Enter | wysyła komendę |
+| Strzałka w górę, w dół | poprzednie i następne komendy |
+| Strzałka w lewo, w prawo, Home, End | przesuwa kursor w linii |
+| Page Up, Page Down, kółko myszy | przewija tekst |
+| Ctrl+V | wkleja tekst (także hasło) |
+
+#### Przykład: ktoś przeszkadza w grze
+
+1. Wpisz `status`. Zobaczysz listę graczy, a przed każdym nickiem jego numer:
+
+   ```
+     4. Miś  (203.0.113.25)  fragi 7, zgony 3
+     5. Psotnik  (203.0.113.77)  fragi 0, zgony 9
+   ```
+
+2. `kick 5` wyrzuca gracza nr 5. Może od razu wrócić, więc to upomnienie.
+3. Wraca i dalej przeszkadza? `ban 6` blokuje jego nick. Sprawdź najpierw numer komendą `status`, bo po powrocie gracz ma nowy.
+4. Wchodzi pod innym nickiem? `banip 7` blokuje jego adres IP.
+5. Pomyłka? `banlist` pokazuje blokady, a `unban Psotnik` albo `unban 203.0.113.77` je zdejmuje.
+
+#### Wykaz wszystkich komend
+
+W nawiasach ostrych `< >` jest to, co musisz wpisać, a w kwadratowych `[ ]` to, co możesz pominąć. Samych nawiasów nie wpisuj. Wielkość liter w nazwie
+komendy nie ma znaczenia.
+
+**Gracze i blokady**
+
+| Komenda | Co robi | Przykład |
+|---|---|---|
+| `status` | pokazuje wersję, mapę, tryb i listę graczy z numerami i adresami IP | `status` |
+| `kick <nr albo nick>` | wyrzuca gracza; może od razu wrócić | `kick 5` |
+| `ban <nr albo nick>` | wyrzuca gracza i na stałe blokuje jego nick, także podobne nicki | `ban Psotnik` |
+| `banip <nr albo adres IP>` | wyrzuca gracza i na stałe blokuje jego adres IP, czyli wszystkich z tego samego domu | `banip 5` |
+| `unban <nick albo adres IP>` | zdejmuje blokadę | `unban Psotnik` |
+| `banlist` | pokazuje zablokowane nicki i adresy IP | `banlist` |
+| `listid` | pokazuje tylko zablokowane nicki | `listid` |
+| `listip` | pokazuje tylko zablokowane adresy IP | `listip` |
+
+- Nick z samych cyfr wpisz w cudzysłowie: `kick "5"`. Bez cudzysłowu 5 to numer gracza.
+- `banip 203.0.113.0/24` blokuje całą grupę adresów. Uważaj, bo możesz zablokować też innych graczy.
+- Blokady zostają po restarcie serwera i po aktualizacji.
+- Nie blokuj adresu, z którego sam grasz. Gdyby się to stało, zdejmij blokadę w oknie „Serwer w internecie”.
+
+**Mapa i tryb gry**
+
+| Komenda | Co robi | Przykład |
+|---|---|---|
+| `maps [tryb]` | pokazuje mapy z numerami; z trybem tylko te, które go mają | `maps bomb` |
+| `map <nr albo mapa> [tryb]` | od razu zmienia mapę, a jeśli podasz tryb, także tryb | `map domki tdm` |
+| `mode <tryb>` | od razu zmienia tryb gry na tej samej mapie | `mode dm` |
+
+| Tryb | Co to jest |
+|---|---|
+| `ctf` | przechwytywanie flagi |
+| `tdm` | walka drużynowa |
+| `dm` | każdy na każdego |
+| `bomb` | podkładanie bomby |
+
+- Wystarczy początek nazwy mapy. Gdy pasuje kilka map, konsola je wypisze.
+- Zmiana kończy trwającą rundę, a wyniki liczą się od zera.
+- `map` i `mode` nie zmieniają `serwer.cfg`. Po rundzie gracze dalej głosują, a po restarcie wraca mapa z ustawień.
+
+**Serwer**
+
+| Komenda | Co robi |
+|---|---|
+| `restart` | czyta `serwer.cfg` i uruchamia serwer od nowa; gracze widzą ostrzeżenie, a po 5 sekundach ich gry łączą się same |
+| `quit` | wyłącza serwer; działa tylko w konsoli na komputerze z serwerem, nie z gry ani z okna „Serwer w internecie” |
+| `help` | pokazuje listę komend |
+
+**Tylko w konsoli w grze**
+
+| Komenda | Co robi |
+|---|---|
+| `clear` | czyści konsolę |
+| `logout` | zapomina login i hasło administratora |
+
+**Inne nazwy tych samych komend**
+
+| Komenda | Działa też jako |
+|---|---|
+| `status` | `users`, `players`, `lista`, `gracze` |
+| `kick` | `wyrzuc` |
+| `ban` | `banid`, `zablokuj` |
+| `banip` | `addip`, `zablokujip` |
+| `unban` | `removeid`, `odblokuj` |
+| `unban` z adresem IP | `unbanip`, `removeip`, `odblokujip` |
+| `banlist` | `bans` |
+| `listid`, `listip` | `zablokowane`, `zablokowaneip` |
+| `maps` | `mapy` |
+| `map` | `changelevel`, `mapa` |
+| `mode` | `gamemode`, `tryb` |
+| `quit` | `exit`, `koniec` |
+| `help` | `?`, `pomoc` |
+| `clear` | `cls` |
+
+#### Gdy konsola nie działa
+
+| Co widzisz | Co zrobić |
+|---|---|
+| Klawisz `~` nic nie robi | Zamknij menu (Esc). Konsola otwiera się dopiero po wejściu do gry na serwerze |
+| „Nie da się połączyć…” | Serwer działa w oknie, nie ma ustawionych `admin_login` i `admin_haslo` albo port TCP jest zamknięty w zaporze |
+| „Zły login albo hasło administratora” | Sprawdź `admin_login` i `admin_haslo` w `serwer.cfg` na serwerze. To nie jest hasło do gry |
+| „Serwer nie zna tego polecenia” | Serwer jest starszy niż 0.3.0.25. Zaktualizuj go |
+
+Te same komendy (oprócz `clear` i `logout`) działają w polu „Komenda” okna „Serwer w internecie” oraz na komputerze z serwerem uruchomionym ręcznie z opcją `--konsola`.
 
 ### Codzienna obsługa
 
@@ -536,6 +736,23 @@ Najpierw zaloguj się na VPS jak w kroku 3.
 W pliku `serwer.cfg` każde ustawienie jest opisane po polsku. Zmiany działają po ponownym uruchomieniu serwera. W dzienniku są adresy
 IP graczy, więc nie publikuj go w całości.
 
+**Ile miejsca zajmują dzienniki?** Własny dziennik serwera, `/var/lib/miski-ll/serwer.log`, ma razem z poprzednim najwyżej ok. 2 MB. Stare wpisy
+znikają same. Kopię wpisów trzyma też dziennik całego systemu (`journalctl`). System sam go ogranicza, ale na małym dysku możesz ustawić
+mniejszy limit, na przykład 200 MB. Wystarczy raz wpisać po kolei:
+
+```
+echo "SystemMaxUse=200M" | sudo tee -a /etc/systemd/journald.conf
+```
+
+```
+sudo systemctl restart systemd-journald
+```
+
+Ten limit dotyczy wpisów wszystkich programów na VPS. Ile miejsca zajmują teraz, pokazuje `journalctl --disk-usage`.
+
+**Ustawienie `rozglaszaj`** ma na VPS wartość `nie`. Serwer nie ogłasza się wtedy w sieci lokalnej dostawcy, bo i tak nikt tam na niego nie czeka.
+Gracze łączą się po adresie. Jeśli instalujesz ten serwer na komputerze w domu, wpisz `rozglaszaj "tak"`, żeby gry znajdowały go same.
+
 ### Aktualizacja do nowszej wersji
 
 1. Pobierz nowy plik i wyślij go na VPS (kroki 1 i 2).
@@ -547,7 +764,10 @@ IP graczy, więc nie publikuj go w całości.
 
 3. Zainstaluj nową wersję tak samo jak w kroku 4.
 
-Hasło, ustawienia, statystyki i własne mapy zostają. Kroków 5 i 6 nie powtarzasz. Gracze muszą zaktualizować grę do tej samej wersji.
+Hasło, ustawienia, statystyki i własne mapy zostają. Kroków 5 i 6 nie powtarzasz.
+
+Serwer nie aktualizuje się sam, bo przerwałoby to grę. O nowej wersji powie okno „Serwer w internecie”, obok numeru wersji serwera. Zrób to możliwie szybko:
+gry graczy same proponują nową wersję. Zwykle nowsza gra działa też ze starszym serwerem, a gdy nie, ostrzega gracza przed aktualizacją.
 
 ### Coś nie działa na VPS
 
@@ -603,7 +823,8 @@ Naciśnij Esc, żeby zamknąć menu.
 
 **„Inna wersja gry”**
 
-Gra i serwer muszą mieć ten sam numer. W nawiasie widać wersję serwera.
+Gra i serwer mają wersje, które do siebie nie pasują. W nawiasie widać wersję serwera. Gra pisze, kto ma pobrać nową wersję: Ty czy właściciel
+serwera. Gdy to Ty, kliknij „Aktualizuj grę”. Przycisk „Otwórz stronę” otwiera <https://github.com/StaryDooh/MiskiLL/releases/latest>.
 
 **Piąta osoba z jednego domu nie może wejść**
 

@@ -209,6 +209,25 @@ def canonical_key(name):
     return map_key(path) if path else None
 
 
+def listed_maps(text, exact, similar):
+    """Ustawienie mapy_losowane (nazwy po przecinku) -> (klucze map, nazwy nieznane). exact i similar zamieniają nazwę na klucz albo None;
+    similar jest dla nazw zapisanych inaczej niż klucz (bez .json, nazwa mapy)."""
+    parts, keys, unknown, i = text.split(","), [], [], 0
+    while i < len(parts):
+        # nazwa pliku też może mieć w sobie przecinek – najpierw próbujemy kilku kawałków razem
+        end = next((j for j in range(len(parts), i + 1, -1) if exact(",".join(parts[i:j]).strip())), i + 1)
+        name = ",".join(parts[i:end]).strip()
+        i = end
+        if not name:
+            continue
+        key = exact(name) or similar(name)
+        if key is None:
+            unknown.append(name)
+        elif key not in keys:
+            keys.append(key)
+    return keys, unknown
+
+
 def slug(text):
     """'Miodowe Wzgórza' -> 'miodowe_wzgorza' (nazwa pliku bez polskich znaków)."""
     text = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))

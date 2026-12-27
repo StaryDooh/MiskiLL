@@ -11,6 +11,152 @@ zmianach w grze.
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.4.0.0] - 2026-12-27
+
+### Dodano
+- **Gra aktualizuje się sama z GitHuba, zawsze za zgodą gracza.** Po uruchomieniu sprawdza w tle, czy jest nowsza wersja, i pokazuje, co się w niej
+  zmieniło. Do wyboru jest „Aktualizuj”, „Później” i „Pomiń tę wersję”.
+- Po kliknięciu „Aktualizuj” gra pobiera instalator, sprawdza jego sumę kontrolną, zamyka się i włącza znowu po instalacji. Ustawienia i mapy zostają.
+- Ostrzeżenie, gdy po aktualizacji gra nie weszłaby na któryś z zapamiętanych serwerów, bo nie jest on jeszcze zaktualizowany.
+- Gdy serwer ma nowszą wersję niż gra, przycisk „Aktualizuj grę” od razu proponuje aktualizację. O tym, co się instaluje, decyduje tylko wydanie
+  na GitHubie, nigdy serwer.
+- Okno „Serwer w internecie” pisze, gdy jest nowsza wersja serwera. Sam serwer się nie aktualizuje, bo przerwałoby to grę.
+
+### Techniczne
+- Gry starsze niż 0.4.0.0 nie mają samoaktualizacji: tę wersję trzeba zainstalować ręcznie. Bez internetu gra działa jak dotąd.
+- `Buduj_Instalator.bat` tworzy też `MiskiLL-Aktualizacja.json` (wersja, protokół, rozmiar i suma kontrolna instalatora, lista zmian). Trzeba go dołączyć
+  do wydania razem z instalatorem. `python aktualizacja.py --sprawdz` sprawdza gotowe wydanie.
+- Instalator: parametr `/uruchomgre=1` przy cichej instalacji włącza grę na koniec.
+- Nowe pliki: `aktualizacja.py`, `okno_aktualizacji.py`. Protokół (25) i format mapy (6) bez zmian.
+
+## [0.3.0.29] - 2026-12-27
+
+### Dodano
+- Gdy serwer ma inną wersję, gra mówi, **kto ma pobrać nową** (gracz czy właściciel serwera), i podaje adres strony z grą. Przycisk „Otwórz stronę”
+  otwiera ją w przeglądarce.
+- `sprawdz_internet.py`: udawany internet z opóźnieniem, nierównymi i zgubionymi pakietami. Sprawdza grę przy 50, 100 i 200 ms, a z opcją `--serwer`
+  można przez niego pograć samemu.
+
+### Naprawiono
+- **Strzały przy opóźnieniu ok. 200 ms**: serwer nie uwzględniał opóźnienia, gdy razem z rysowaniem przekraczało 0,3 s, więc dobrze wycelowany strzał
+  w biegnącego misia zwykle pudłował. Teraz granica to 0,4 s. W próbie z 200 ms trafiało 22% takich strzałów, a po poprawce 91%.
+- Gra nie zatrzymuje się na kilka sekund, gdy łączy się z serwerem po nazwie, a system długo jej szuka.
+- Serwer podany w skrócie (`--host`), który odmówił wejścia: powód odmowy nie znika już po logo gry.
+
+### Techniczne
+- Protokół (25) i format mapy (6) bez zmian: gry od 0.3.0.17 łączą się z nowym serwerem, a nowa gra z serwerami od 0.3.0.17. Poprawka strzałów jest
+  w serwerze, więc **serwer na VPS warto zaktualizować**.
+- Sprawdzone prawdziwą grą: po restarcie serwera trwającym 25 s gracz wraca do gry sam, także na inną mapę i gdy serwer zniknął bez zapowiedzi.
+
+## [0.3.0.28] - 2026-12-27
+
+### Dodano
+- Serwer: opcja **`--dane FOLDER`**. Ustawienia, blokady, wyniki graczy i dziennik są wtedy w jednym wskazanym folderze, więc dwa serwery na jednym komputerze
+  niczego nie mieszają. „Moje mapy” zostają wspólne.
+- Serwer: ustawienie **`rozglaszaj`** (`tak` albo `nie`) w `serwer.cfg`, w konfiguratorze okna „Serwer w internecie” i jako opcja `--rozglaszaj`. Z `nie`
+  serwer nie ogłasza się co sekundę w sieci lokalnej. Paczki serwera dla Linuksa i Windows Server wpisują `nie` przy instalacji i przy aktualizacji, jeśli
+  tego ustawienia jeszcze nie ma. **Serwer z paczki w domu:** wpisz `tak`, żeby gry dalej znajdowały go same.
+- **Nowa mapa „Schody”** od autora gry (64×34, parter i piętro 1): „każdy na każdego”, walka drużynowa i flagi.
+
+### Zmieniono
+- Dziennik gry i serwera (`gra.log`, `serwer.log`) zajmuje najwyżej ok. 2 MB także wtedy, gdy piszą do niego dwa programy naraz.
+- Linux: serwer z paczki przekazuje do dziennika systemu (`journalctl`) najwyżej 2000 wierszy na godzinę. Wszystko jest nadal w `serwer.log`.
+
+### Naprawiono
+- Serwer bez okna, uruchomiony na zajętym porcie, kończy się zrozumiałym komunikatem zamiast śladem błędu.
+
+### Techniczne
+- Protokół (25) i format mapy (6) bez zmian. Paczki serwera używają teraz `--dane`; pliki zostają tam, gdzie były.
+
+## [0.3.0.27] - 2026-12-27
+
+### Dodano
+- **Wiadomości w czasie gry**: klawisz `T` otwiera na dole ekranu pasek, `Enter` wysyła wiadomość do wszystkich graczy, a `Esc` zamyka pasek bez wysyłania.
+- Wiadomość z nickiem nadawcy widać na dole ekranu przez 8 sekund (najwyżej 4 linie naraz). W trybach drużynowych nick ma kolor drużyny.
+- Gdy piszesz, miś stoi i nie strzela, ale można się rozglądać. Pisanie nie liczy się jako bezczynność.
+- Wiadomość ma najwyżej 100 znaków, a gracz może wysłać najwyżej 4 w ciągu 8 sekund. Serwer nie zapisuje treści wiadomości.
+
+### Techniczne
+- Protokół (25) i format mapy (6) bez zmian: starsze gry łączą się z nowym serwerem, a nowa gra ze starszym. Wiadomości działają, gdy serwer ma co
+  najmniej 0.3.0.27, więc **serwer na VPS trzeba zaktualizować**. Widzą je tylko gry w tej samej lub nowszej wersji.
+- Nowy pakiet `chat` w obie strony: gra powtarza wiadomość, aż serwer ją potwierdzi, a serwer wysyła każdą 4 razy z numerem, po którym gra pomija powtórki.
+- Nowy plik `czat.py`; test wiadomości w `sprawdz_serwer.py`.
+
+## [0.3.0.26] - 2026-12-27
+
+### Dodano
+- **Konsola administratora w grze**: klawisz `~` (pod Esc) otwiera konsolę, w której po podaniu loginu i hasła administratora działają komendy serwera
+  (`status`, `kick`, `ban`, `map`…). Tylko w niej są komendy `clear` i `logout`.
+- Gra nie zapisuje hasła administratora: zapomina je po zamknięciu, po `logout` i po zmianie serwera.
+- Instrukcja: rozdział „Konsola i komendy administratora” z wykazem wszystkich komend.
+
+### Techniczne
+- Zmiana tylko w grze. Protokół (25) i format mapy (6) bez zmian. Konsola działa z serwerem bez okna w wersji co najmniej 0.3.0.25, tym samym szyfrowanym
+  połączeniem TCP co okno „Serwer w internecie”.
+
+## [0.3.0.25] - 2026-12-27
+
+### Dodano
+- **Komendy serwera nazwane jak w innych strzelankach**: `status`, `kick`, `ban`, `banip`, `unban`, `banlist`, `maps`, `map`, `mode`, `restart`, `quit`,
+  `help`. Dawne polskie komendy działają dalej, a obok nich są nowe: `wyrzuc`, `mapy`, `mapa`, `tryb`, `koniec`.
+- `kick` wyrzuca gracza bez blokady: widzi on „Administrator wyrzucił Cię z gry.” i może wrócić.
+- `map` i `mode` zmieniają mapę i tryb od razu, bez restartu serwera i bez zmiany `serwer.cfg`.
+- Okno **„Serwer w internecie”**: zakładka „Gracze” (lista, „Wyrzuć”, „Zablokuj…”), zakładka „Blokady” (nicki i adresy IP) oraz pole „Komenda”.
+- Okno serwera: po kliknięciu gracza można go też tylko wyrzucić.
+
+### Zmieniono
+- Mapy w oknie „Serwer w internecie” są na osobnej zakładce.
+- `CZYTAJ.txt` w paczkach serwera opisuje wyrzucanie i blokowanie graczy.
+
+### Techniczne
+- Protokół (25) i format mapy (6) bez zmian. Starsze gry (od 0.3.0.17) łączą się z nowym serwerem, a `kick` działa także na nie.
+- Nowe polecenia zdalnego zarządzania: `gracze` i `komenda`. **Serwer na VPS trzeba zaktualizować**, żeby działały; ze starszym serwerem okno robi
+  to, co dotąd.
+- `quit` nie działa z domu, bo wyłączonego serwera nie dałoby się z domu włączyć.
+
+## [0.3.0.24] - 2026-12-27
+
+### Dodano
+- **Nazwa serwera**: ustawienie `nazwa` w `serwer.cfg` (najwyżej 24 znaki), pole „Nazwa” w oknie serwera i w konfiguratorze okna „Serwer
+  w internecie”.
+- Gdy nazwa jest pusta, serwer losuje nazwę z 8 dużych i małych liter i zapisuje ją w `serwer.cfg`, więc po restarcie zostaje ta sama.
+- Gra pokazuje nazwę w obu zakładkach karty wyboru serwera i u góry ekranu w czasie gry. Na karcie obok zostaje adres albo nazwa komputera, bo nazwy mogą się powtórzyć.
+
+### Techniczne
+- Protokół (25) i format mapy (6) bez zmian: starsze gry łączą się z nowym serwerem, a nowa gra ze starszym. Nazwę widać tylko wtedy, gdy
+  i gra, i serwer mają co najmniej 0.3.0.24, więc **serwer na VPS trzeba zaktualizować**, żeby ją pokazywał.
+- Nowe pole `srv` w wiadomościach `welcome`, `map`, `reject` i w ogłoszeniu w sieci lokalnej.
+
+## [0.3.0.23] - 2026-12-27
+
+### Dodano
+- Okno „Serwer w internecie” zapamiętuje hasło administratora na tym komputerze (pole „Zapamiętaj hasło”, na początku zaznaczone).
+  Odznaczenie pola od razu kasuje zapisane hasło.
+
+### Bezpieczeństwo
+- Na Windows zapisane hasło szyfruje system kluczem konta, więc nie odczyta go inne konto ani inny komputer. Na Linuksie plik z hasłem
+  czyta tylko jego właściciel.
+
+### Techniczne
+- Serwer działa tak samo jak w 0.3.0.21, więc na VPS nie trzeba go aktualizować. Nowy plik `sejf.py`.
+
+## [0.3.0.22] - 2026-12-27
+
+### Dodano
+- **Konfigurator `serwer.cfg`** w oknie „Serwer w internecie”, pod edytorem tekstu. Wszystkie ustawienia są tam listami, polami wyboru,
+  suwakami i polami do wpisywania.
+- Edytor i konfigurator działają razem: ręczna zmiana w pliku od razu przestawia pola, a kliknięcie od razu zmienia plik i podświetla linię.
+- Pod edytorem widać na bieżąco pomyłki w pliku, a przy mapie ostrzeżenie, gdy nie ma jej na serwerze albo nie pasuje do trybu gry.
+- Przycisk „Nowy plik”. Plik można przygotować i zapisać także bez połączenia z serwerem.
+- W instrukcji: jak zrobić skrót, który od razu łączy z serwerem (`--host`, `--port`, `--haslo`).
+
+### Zmieniono
+- „Połącz” nie zastępuje ustawień przygotowanych w oknie, tylko pyta, czy je zostawić.
+
+### Techniczne
+- Serwer działa tak samo jak w 0.3.0.21, więc na VPS nie trzeba go aktualizować. Protokół (25) i format mapy (6) bez zmian.
+- Nowy plik `konfigurator.py`. Pola powstają z listy ustawień w `serwer_cfg.py`.
+
 ## [0.3.0.21] - 2026-12-26
 
 ### Dodano

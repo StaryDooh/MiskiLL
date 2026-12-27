@@ -30,6 +30,12 @@
 ;  Jeśli tak: przy zwykłej instalacji pole „publiczne” jest już zaznaczone, a przy cichej
 ;  (np. mkAktualizator) zgoda na sieci publiczne zostaje, choć /TASKS jej nie wymienia.
 ;  Okna z pytaniem już nie ma – instalacja cicha niczego nie pyta.
+;
+;  SAMOAKTUALIZACJA (od 0.4.0.0): gra pobiera ten instalator z GitHuba i uruchamia go z
+;  /SP- /SILENT /NORESTART /uruchomgre=1 (aktualizacja.py). Zadania i folder są wtedy takie jak
+;  poprzednio, a /uruchomgre=1 włącza grę po instalacji (funkcja StartGame) na koncie gracza,
+;  a nie administratora. Zwykła cicha instalacja (np. mkAktualizator) gry nie włącza.
+;  Nazwy pliku MiskiLL-Instalator-<wersja>.exe nie zmieniać: gra szuka właśnie takiej.
 ; =====================================================================
 
 #ifndef AppVersion
@@ -129,6 +135,8 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FirewallRule}"" dir=in action=allow program=""{app}\{#AppExe}"" enable=yes profile={code:FirewallProfiles}"; Flags: runhidden; Check: FirewallWanted
 Filename: "{app}\Instrukcja_MiskiLL.pdf"; Description: "Pokaż instrukcję"; Flags: postinstall shellexec skipifsilent nowait unchecked
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+; samoaktualizacja: gra wraca sama
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: StartGame
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; RunOnceId: "UsunRegulyZapory"; Check: IsAdminInstallMode
@@ -193,6 +201,12 @@ begin
       Result := Result + ',';
     Result := Result + 'public';
   end;
+end;
+
+// Czy instalator uruchomiła gra, żeby się zaktualizować?
+function StartGame: Boolean;
+begin
+  Result := ExpandConstant('{param:uruchomgre|0}') = '1';
 end;
 
 function FirewallWanted: Boolean;
