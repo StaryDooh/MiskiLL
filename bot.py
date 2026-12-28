@@ -16,7 +16,7 @@ import socket
 import threading
 import time
 
-from common import EYE_HEIGHT, GAME_PORT, MODE_CTF, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, GameMap, player_from_list, MapDownload, clock, decode, encode
+from common import EYE_HEIGHT, GAME_PORT, MAP_VERSION, MODE_CTF, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, GameMap, player_from_list, MapDownload, clock, decode, encode
 from siec import password_key, password_proof
 
 BOT_NAMES = ["Bot-Gumiś", "Bot-Kudłacz", "Bot-Pluszak", "Bot-Mruczek", "Bot-Łapa", "Bot-Futrzak",
@@ -165,7 +165,7 @@ class Bot:
                     self.send(request)
             elif self.my_id is None:
                 self.send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name,
-                                         "map": self.map_sha, "sid": self.session})
+                                         "map": self.map_sha, "mf": MAP_VERSION, "sid": self.session})
             self.receive()
             if self.my_id is None:
                 time.sleep(0.05 if self.download is not None else 0.3)

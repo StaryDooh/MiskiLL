@@ -183,7 +183,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 | W A S D | chodzenie (przód, lewo, tył, prawo) |
 | Spacja | skok |
 | E (trzymaj) | podłóż albo rozbrój bombę (przy ulu) |
-| Tab | tabela wyników |
+| Tab | tabela wyników, nazwa mapy i typ rozgrywki |
 | T | napisz wiadomość do wszystkich graczy |
 | 1–6 | głosowanie po rundzie (tryb gry, mapa) |
 | Esc | menu: imię, czułość myszy, pole widzenia, rozdzielczość, odwrócenie osi, pełny ekran, zmiana serwera, wyjście z gry |
@@ -315,6 +315,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 - Pod piętrem też da się chodzić – uważaj, kto stoi nad Tobą.
 - Na mapach „Miodowa Wieża” i „Podniesienie” jest jeszcze **piętro 2** – wejdziesz na nie po schodach z piętra 1.
 - Własne mapy z piętrami zrobisz w Edytorze map: zakładki „Piętro 1” i „Piętro 2” (albo klawisz P). Schody na górę maluj piętro niżej narzędziem „Wysokość”: 1, 2, 3, 4, 5, 6 – poziom 6 to wysokość następnego piętra.
+- Na niektórych mapach da się wejść po schodach na **dach**. Niski murek na jego brzegu nie pozwala spaść przez przypadek, ale możesz strzelać nad nim w dół albo na niego wskoczyć i stamtąd zeskoczyć na ziemię.
 
 ### Gra nie znajduje serwera?
 
@@ -336,7 +337,7 @@ Grasz na serwerze VPS? Zajrzyj do części [Coś nie działa na VPS](#coś-nie-d
 ### Własne mapy
 
 1. Menu Start → Miśki LL → **„Edytor map”**. Edytor otworzy się w przeglądarce internetowej.
-2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty, bronie, beczułki i ule). Zaznacz **„Tryby gry”**, do których jest Twoja mapa: jeden, kilka albo wszystkie. Bez tego nie da się na niej zagrać. Flagi są potrzebne tylko do trybu „Przechwytywanie flagi”, a ule A i B tylko do trybu „Podkładanie bomby”.
+2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty, bronie, beczułki i ule). Zaznacz **„Tryby gry”**, do których jest Twoja mapa: jeden, kilka albo wszystkie. Bez tego nie da się na niej zagrać. Budynek przykryjesz narzędziem **„Dach nad budynkiem”** (klawisz D): zaznacz go myszą razem ze ścianami, a otwór nad schodami zrobi się sam. Flagi są potrzebne tylko do trybu „Przechwytywanie flagi”, a ule A i B tylko do trybu „Podkładanie bomby”.
 3. Kliknij **„Zapisz mapę”** i zapisz plik w folderze „Moje mapy” (Menu Start → Miśki LL → „Moje mapy”).
 4. W oknie serwera wybierz tryb, potem swoją mapę z listy i kliknij [Restart]. Twoje mapy mają na liście dopisek „(moja)”.
 

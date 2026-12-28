@@ -11,6 +11,88 @@ zmianach w grze.
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.4.0.5] - 2026-12-28
+
+### Dodano
+- **Na starcie mapy widać jej nazwę i typ rozgrywki**, dużymi, pogrubionymi literami u góry ekranu przez 5 sekund. Napis pokazuje się po wejściu do gry,
+  po zmianie mapy albo trybu i na początku każdego następnego meczu. Gdy zasłania go menu albo wybór drużyny, poczeka.
+- **Tabela wyników pod Tab pokazuje nazwę mapy i typ rozgrywki.**
+- **Cztery nowe mapy:** „Miodowa ulica” (64×38), „Po sąsiedzku” (40×24), „Sześć domków” (48×36) i „Wioska na dachach” (48×40). Na każdej są domki z piętrami i dachami.
+
+### Naprawiono
+- **W tabeli wyników widać wszystkich graczy.** Wcześniej przy więcej niż 16 graczach w trybie z drużynami koniec listy wychodził poza ekran.
+  Teraz drużyny stoją obok siebie, a tabela sama się zmniejsza, gdy brakuje miejsca (sprawdzone dla 32 graczy).
+- Tabela wyników ma ciemne tło i równe kolumny, więc da się ją czytać także na jasnych ścianach.
+
+### Techniczne
+- Protokół (25) i format mapy (8) bez zmian, zmieniła się tylko gra. Gra 0.4.0.5 działa z serwerem 0.4.0.3 i 0.4.0.4.
+- Nowy plik `tabela_wynikow.py`.
+
+## [0.4.0.4] - 2026-12-28
+
+### Zmieniono
+- **Deski są dużo jaśniejsze** i wyglądają jak świeże deski z sosny albo świerku: jasne drewno, delikatne słoje, rudobrązowe sęki i nowe gwoździe.
+  Dotyczy ścian z drewna, podłóg i sufitów z desek. Na drewnianych ścianach nie ma już mchu ani wilgoci.
+- **Cegły są delikatnie jaśniejsze**, najbardziej te najciemniejsze.
+- W trybie „każdy na każdego” beżowy miś jest teraz miodowożółty, bo na jasnych deskach było go słabo widać.
+- Edytor map pokazuje cegłę, drewno i deski w jaśniejszych kolorach, podobnych do tych w grze.
+
+### Techniczne
+- Format mapy (8) i protokół (25) bez zmian, mapy działają bez poprawek. Zmienił się tylko wygląd, więc gra 0.4.0.4 działa z serwerem 0.4.0.3.
+- `python tekstury.py sciany` zapisuje same cegły i deski. Jasność cegieł ustawia `BRICK_GAMMA` w `tekstury.py`.
+
+## [0.4.0.3] - 2026-12-28
+
+### Zmieniono
+- **Murek na dachu jest o połowę niższy i cienki.** Stoi przy samej krawędzi, więc miś podchodzi do brzegu i strzela nad murkiem w dół.
+  Wcześniej murek zajmował całą kratkę.
+- **Na murek da się wskoczyć**, a z niego zeskoczyć na ziemię. Idący miś dalej się na nim zatrzymuje, więc nie spada z dachu przez przypadek.
+- Murek sam ustawia się tam, gdzie jest przepaść, także przy otworze na schody, i zostawia przejście przy szczycie schodów. Map z dachami
+  zrobionych w edytorze 0.4.0.2 nie trzeba poprawiać.
+- Edytor rysuje murek jako jasną kreskę przy krawędzi dachu, a w podglądzie 3D tak jak w grze.
+
+### Techniczne
+- Format mapy (8) i protokół (25) bez zmian. Znak `=` to teraz zwykła kratka dachu z murkiem przy krawędzi (`GameMap.rails`). Serwer i gra muszą mieć
+  tę samą wersję, żeby na mapach z murkiem ruch był płynny.
+- `sprawdz_edytor.py` porównuje też położenie murków, a `sprawdz_serwer.py` sprawdza skok na murek i strzały nad nim.
+
+## [0.4.0.2] - 2026-12-28
+
+### Dodano
+- **Płaskie dachy w edytorze map.** Narzędzie „Dach nad budynkiem” (klawisz `D`) przykrywa zaznaczony budynek i samo zostawia otwór nad schodami.
+  Prawy przycisk myszy zdejmuje dach.
+- **Na dach wchodzi się po schodach**, a chodzi się po nim jak po każdym piętrze. Można na nim postawić starty, bronie, beczułki, flagi i ule.
+- Dwa pokrycia: czerwona dachówka i ciemna papa.
+- Brzeg dachu do wyboru: niski murek, przez który da się strzelać, albo otwarta krawędź, z której można zeskoczyć.
+- **Dach także nad piętrem 2.** Edytor ma na to czwartą zakładkę „Dachy”. Na tym poziomie są tylko dachy, bez ścian i podwyższeń.
+- Sprawdzenie mapy w edytorze pisze, czy na każdy dach da się wejść i czy miś zmieści się na schodach pod stropem albo dachem.
+
+### Naprawiono
+- **Miś nie klinuje się już na schodach tuż przy niskim stropie.** Wcześniej wchodził na stopień, na którym się nie mieścił, i nie mógł się ruszyć.
+  Dotyczyło to też botów.
+
+### Techniczne
+- Format mapy 8: podłogi `r` (dachówka) i `a` (papa), murek `=` i czwarty poziom na dachy nad piętrem 2. Mapa bez dachów zapisuje się dalej
+  w formacie 6 albo 7 i ma ten sam skrót.
+- Protokół (25) bez zmian. Gdy serwer gra na mapie z dachem, starsza gra dostaje odmowę „Inna wersja gry” i proponuje aktualizację.
+- `sprawdz_edytor.py` porównuje też słupki kratek i format mapy oraz dokłada losowe dachy, a `sprawdz_serwer.py` sprawdza ruch, strzały i drogę
+  botów na dachu.
+
+## [0.4.0.1] - 2026-12-28
+
+### Dodano
+- **Betonowe ściany w edytorze map.** Przycisk „Ściana: beton” (klawisz `B`) jest obok cegły, drewna i miodu, na parterze i na piętrach. Dla misiów,
+  kulek i botów to taka sama ściana jak każda inna.
+
+### Zmieniono
+- **Misie brunatne mają jaśniejsze futro**, żeby było je widać na tle ciemnych ścian tak dobrze jak polarne. W trybie „każdy na każdego” jaśniejsze są
+  wszystkie brązowe misie.
+
+### Techniczne
+- Format mapy 7: nowy znak ściany `C`. Mapa bez betonowych ścian zapisuje się dalej w formacie 6 i ma ten sam skrót, więc wczyta ją też gra 0.4.0.0.
+- Protokół (25) bez zmian. Gra podaje w „hello” najnowszy format mapy, jaki zna (`mf`). Gdy serwer gra na mapie z betonem, starsza gra dostaje odmowę
+  „Inna wersja gry” i proponuje aktualizację.
+
 ## [0.4.0.0] - 2026-12-27
 
 ### Dodano

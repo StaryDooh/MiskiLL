@@ -26,8 +26,8 @@ import settings
 
 from common import (
     EYE_HEIGHT, FIRE_COOLDOWN, GAME_PORT, GAME_VERSION, GRAVITY,
-    BOMB_REACH, HIVES, JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_BOMB, MODE_CTF, MODE_NAMES, ROUND_MODES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
-    EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
+    MAP_VERSION, BOMB_REACH, HIVES, JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_BOMB, MODE_CTF, ROUND_MODES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
+    EDGE_HEIGHT, EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
     TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, chat_text, clean_text, decode, encode, enlarge_buffers, quiet_udp_errors,
     clock, keep_apart, pellet_offsets,
     SHOTGUN_PELLETS, SHOTGUN_RANGE, TEST_BUILD, WEAPON_NAMES, WEAPON_PISTOL, WEAPON_SHOTGUN,
@@ -504,6 +504,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
 
     from ekran_startowy import SplashScreen
     from karta_serwerow import ServerCard
+    from tabela_wynikow import MapIntro, ScoreBoard
     from czat import KEY as CHAT_KEY, Chat
     from konsola_gry import KEY as CONSOLE_KEY, GameConsole
     from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, destroy_tree, install_fast_update, shared_model   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
@@ -570,9 +571,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     LEVEL_COLORS = [(110, 150, 90), (150, 140, 105), (165, 150, 115), (178, 162, 125),
                     (190, 174, 136), (200, 186, 148), (210, 198, 160)]
     WALL_STYLES = {
-        "#": dict(texture="brick", color=color.rgb32(190, 120, 100)),      # cegła (zastępowana starym murem)
-        "W": dict(texture="white_cube", color=color.rgb32(150, 100, 55)),  # drewno (zastępowane starymi deskami)
+        "#": dict(texture="brick", color=color.rgb32(205, 138, 116)),      # cegła (zastępowana starym murem)
+        "W": dict(texture="white_cube", color=color.rgb32(225, 188, 135)), # drewno (zastępowane świeżymi deskami)
         "M": dict(texture="white_cube", color=color.rgb32(240, 180, 40)),  # miód (zastępowany plastrem miodu)
+        "C": dict(texture="white_cube", color=color.rgb32(150, 150, 146)), # beton (zastępowany teksturą betonu)
     }
 
     # Łąka: tekstura trawy z tekstury.py (bezszwowa, 1 kafelek na GRASS_TILE x GRASS_TILE kratek).
@@ -590,16 +592,16 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     if os.path.isfile(brick_path):          # stary ceglany mur z tekstury.py
         brick_tex = Texture(Path(brick_path), filtering="mipmap")
         brick_tex._texture.setAnisotropicDegree(8)
-        WALL_STYLES["#"] = dict(texture=brick_tex, color=color.white, shader=MUR_SHADER)
+        WALL_STYLES["#"] = dict(texture=brick_tex, color=color.white, shader=MUR_SHADER, inputs={"moss_at": 0.4})   # 0.4.0.4: jaśniejsze cegły
     else:
         print("Brak tekstury muru:", brick_path)
 
     planks_path = os.path.join(here, "tekstury", "deski.png")
     planks_tex = None                       # deski: ściana W, podłoga „deski” na parterze i na piętrze
-    if os.path.isfile(planks_path):         # stare deski z tekstury.py (ten sam shader co mur)
+    if os.path.isfile(planks_path):         # świeże deski z tekstury.py (ten sam shader co mur)
         planks_tex = Texture(Path(planks_path), filtering="mipmap")
         planks_tex._texture.setAnisotropicDegree(8)
-        WALL_STYLES["W"] = dict(texture=planks_tex, color=color.white, shader=MUR_SHADER)
+        WALL_STYLES["W"] = dict(texture=planks_tex, color=color.white, shader=MUR_SHADER, inputs={"aging": 0.0})   # świeże deski: bez mchu
     else:
         print("Brak tekstury desek:", planks_path)
 
@@ -608,6 +610,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     if os.path.isfile(concrete_path):
         concrete_tex = Texture(Path(concrete_path), filtering="mipmap")
         concrete_tex._texture.setAnisotropicDegree(8)
+        WALL_STYLES["C"] = dict(texture=concrete_tex, color=color.white, shader=MUR_SHADER, inputs={"moss_at": 0.535})
     else:
         print("Brak tekstury betonu:", concrete_path)
 
@@ -619,6 +622,18 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                                 inputs={"tile_size": 2.0, "aging": 0.0})
     else:
         print("Brak tekstury miodu:", honey_path)
+
+    # dachy (0.4.0.2): podłoga dachu -> (tekstura, zastępczy kolor, wielkość kafelka w kratkach)
+    ROOF_STYLES = {}
+    for kind, file, fallback in (("r", "dachowka.png", (176, 78, 52)), ("a", "papa.png", (74, 76, 82))):
+        path = os.path.join(here, "tekstury", file)
+        if os.path.isfile(path):
+            roof_tex = Texture(Path(path), filtering="mipmap")
+            roof_tex._texture.setAnisotropicDegree(8)
+            ROOF_STYLES[kind] = roof_tex, color.white, MUR_SHADER, {"aging": 0.0, "tile_size": 2.0}
+        else:
+            print("Brak tekstury dachu:", path)
+            ROOF_STYLES[kind] = "white_cube", rgb(fallback), None, None
 
     def build_world(m):
         """Buduje bryły świata (łąka, beton, ściany) z mapy m."""
@@ -636,10 +651,12 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
             """Jedna bryła z wielu kratek: prostopadłościany od wysokości y0 do y1."""
             if not cells:
                 return
-            height = y1 - y0
             # 0.1.3.5: siatka liczona od razu (wcześniej Entity na kratkę i combine() – czas rósł z kwadratem
             # liczby kratek, na dużych mapach ponad 5 s ciszy i serwer uznawał gracza za rozłączonego)
-            group = Entity(parent=root, model=modele.blocks_mesh(cells, y0, y1))
+            solid(modele.blocks_mesh(cells, y0, y1), y1 - y0, texture, col, shader, inputs)
+
+        def solid(mesh, height, texture, col, shader=None, inputs=None):
+            group = Entity(parent=root, model=mesh)
             group.texture = texture
             group.color = col
             group.texture_scale = (1, max(1, round(height)))
@@ -649,7 +666,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                     group.set_shader_input(key, value)
 
         def floor_style(kind):
-            """Tekstura płyty podłogi: c = beton, d = deski (na parterze i na piętrze)."""
+            """Tekstura płyty podłogi: c = beton, d = deski (na parterze i na piętrze), r = dachówka, a = papa (dach)."""
+            if kind in ROOF_STYLES:
+                return ROOF_STYLES[kind]
             if kind == "d" and planks_tex is not None:
                 return planks_tex, color.white, MUR_SHADER, {"aging": 0.0}
             if concrete_tex is not None:
@@ -681,27 +700,37 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                 # ściana: pod wyższym piętrem kończy się pod jego stropem, bez piętra nad sobą – murkiem,
                 # na najwyższym piętrze i na brzegu mapy – do nieba
                 y0 = 0.0 if k == 0 else st.base - SLAB
-                above = stories[k + 1] if k + 1 < len(stories) else None
-                walls = [(ix, iy) for ix, iy in all_cells if st.cell(ix, iy) == ch]
-                covered = [c for c in walls if above is not None and above.cell(*c) != EMPTY_CHAR]
-                covered_set = set(covered)     # 0.0.6.29: zbiór raz (wcześniej set(covered) dla każdej ściany)
-                low = [c for c in walls if c not in covered_set and m.parapet(*c) is not None]
-                high = [c for c in walls if c not in covered_set and m.parapet(*c) is None]
-                if covered:
-                    block_group(covered, y0, above.base - SLAB, *args)
-                if low:
-                    block_group(low, y0, m.parapet(*low[0]), *args)
-                block_group(high, y0, top, *args)
+                by_top = {}
+                for ix, iy in all_cells:
+                    if st.cell(ix, iy) == ch:
+                        by_top.setdefault(min(top, m.wall_end(k, ix, iy)[0]), []).append((ix, iy))
+                for end, cells in by_top.items():
+                    block_group(cells, y0, end, *args)
         for k, st in enumerate(stories[1:], 1):
-            # strop = podłoga piętra (deski albo beton), a na nim podwyższenia piętra
+            # strop = podłoga piętra (deski albo beton) albo dach, a na nim podwyższenia piętra
             for kind in UPPER_FLOOR_CHARS:
                 cells = [(ix, iy) for ix, iy in all_cells if st.cell(ix, iy) not in WALL_CHARS + EMPTY_CHAR
                          and m.floor_kind(ix, iy, k) == kind]
-                block_group(cells, st.base - SLAB, st.base, *floor_style(kind))
+                low = st.base - SLAB
+                if kind in ROOF_STYLES:                    # od spodu, w budynku, dach to zwykły sufit z desek
+                    block_group(cells, low, low + 0.02, *floor_style("d"))
+                    low += 0.02
+                block_group(cells, low, st.base, *floor_style(kind))
             for lvl in range(1, m.max_level(k) + 1):
                 cells = [(ix, iy) for ix, iy in all_cells if st.level(ix, iy) == lvl
                          and st.cell(ix, iy) not in WALL_CHARS + EMPTY_CHAR]
                 raised(cells, st.base, st.base + lvl * LEVEL_HEIGHT, lvl)
+        # cienkie murki na brzegach dachów: przy papie betonowe, inaczej z cegły
+        rails = {"C": [], "#": []}
+        for (ix, iy), found in m.rails.items():
+            for rail in found:
+                story = min(len(stories) - 1, int((rail[6] + 0.01) // STORY_HEIGHT))
+                rails["C" if m.floor_kind(ix, iy, story) == "a" else "#"].append(rail)
+        for ch, found in rails.items():
+            if found:
+                style = WALL_STYLES[ch]
+                solid(modele.rails_mesh(found), EDGE_HEIGHT, style["texture"], style["color"], style.get("shader"),
+                      style.get("inputs"))
         return root
 
     # --- Modele broni i misia: modele.py (0.0.6.31) ------------------------
@@ -821,8 +850,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     center_text = Text("", position=(0, 0.12), origin=(0, 0), scale=2.5, color=color.white)
     status_text = Text(f"Łączę z {host}:{port}..." if host else "", position=(-0.85, 0.47), origin=(-0.5, 0.5),
                        scale=1.0, color=color.white)
-    board_text = Text("", position=(0, 0.3), origin=(0, 0.5), scale=1.4, color=color.white,
-                      background=True, enabled=False)
+    board = ScoreBoard()                   # tabela wyników pod Tab
+    map_intro = MapIntro(here)             # nazwa mapy i typ rozgrywki na starcie mapy
     team_score_text = Text("", position=(0, 0.47), origin=(0, 0.5), scale=1.8, color=color.white)
     flag_text = Text("", position=(0, 0.41), origin=(0, 0.5), scale=1.1, color=color.white)
     team_text = Text("", position=(-0.85, -0.36), origin=(-0.5, 0), scale=1.3, color=color.white)
@@ -1742,6 +1771,7 @@ void main() { col = texture(scene, uv); }
             """Buduje świat z mapy serwera (GameMap ze schowka albo świeżo pobranej)."""
             self.map = m
             self.world = build_world(m)
+            map_intro.start()
             # pszczółki: domki na każdej ścianie z plastrem miodu, która wychodzi na wolne pole
             # (x, y, kierunek, wysokość podłogi przed plastrem, sufit lotu) – na parterze i na piętrze
             homes = []
@@ -1780,6 +1810,8 @@ void main() { col = texture(scene, uv); }
                 self.state_tick = msg["tick"]
             self.merge_players(msg)
             self.add_snapshot(msg)
+            if (self.round_text and not msg["rw"]) or (self.mode and self.mode != msg["m"]):
+                map_intro.start()                      # następny mecz na tej samej mapie albo zmiana trybu
             self.round_text, self.frag_limit, self.vote = msg["rw"], msg["flim"], msg["vote"]
             self.players = msg["p"]
             self.mode = msg["m"]
@@ -2414,7 +2446,7 @@ void main() { col = texture(scene, uv); }
                 set_text(status_text, "Wracam do gry...")
             elif self.my_id is None and now >= self.next_hello and not self.idle_kicked and not self.password_open():
                 send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha,
-                      "sid": SESSION_ID})
+                      "mf": MAP_VERSION, "sid": SESSION_ID})
                 self.next_hello = now + 0.5
             patience = CONNECT_TIME if server is not None or (search and search.failed) else ServerProbe.FIND_NAME
             if self.picked and not self.password_open() and now - self.heard > patience:
@@ -2752,31 +2784,19 @@ void main() { col = texture(scene, uv); }
                 set_text(center_text, "Kliknij, by grać\nEsc – menu")
             else:
                 set_text(center_text, "")
-            show(held_keys["tab"] and not self.menu_open() and not self.console_open(), board_text)
-            if board_text.enabled:
-                set_text(board_text, self.scoreboard())
+            covered = self.menu_open() or self.console_open() or self.password_open()
+            if show(held_keys["tab"] and not covered and self.world is not None, board):
+                board.fill(self.map.name, self.mode, self.players, self.teamplay.get("ts"), TEAM_TAG_COLORS,
+                           rounds=self.round() is not None)
+            show(not board.enabled, center_text)       # duży napis na środku przebijałby przez tabelę
+            map_intro.update_intro(dt, look.captured and not covered and not board.enabled and not self.choosing()
+                                   and self.world is not None and not self.round_text, self.map.name, self.mode)
 
             # sprzątanie zapamiętanych strzałów
             if len(self.seen_shots) > 200:
                 self.seen_shots = {kk: t for kk, t in self.seen_shots.items() if now - t < 1.0}
             if len(self.rockets) > 20:            # kule bazi, których wybuch nie dotarł (zgubione pakiety)
                 self.rockets = {kk: v for kk, v in self.rockets.items() if now - v[1] < BAZOOKA_RANGE / BAZOOKA_SPEED + 1}
-
-        def scoreboard(self):
-            def line(pl):
-                what = {MODE_CTF: "flag", MODE_BOMB: "bomb"}.get(self.mode)      # flagi albo podłożone i rozbrojone bomby
-                caps = f"{pl.get('c', 0):>2} {what}  " if what else ""
-                out = "odpadł  " if self.round() and not pl["al"] else ""
-                return f"  {pl['n']:<16} {caps}{pl['s']:>3} fragów  {pl['d']:>3} zgonów  {out}"
-            rows = sorted(self.players, key=lambda pl: (-pl.get("c", 0), -pl["s"], pl["d"]))
-            if not self.teamplay:
-                return "  Miśki LL – wyniki  \n\n" + "\n".join(line(pl) for pl in rows)
-            out = [f"  Miśki LL – {MODE_NAMES[self.mode].lower()}  "]
-            for team in (0, 1):
-                out.append("")
-                out.append(f"  Misie {TEAM_NAMES[team].lower()}: {self.teamplay['ts'][team]}  ")
-                out += [line(pl) for pl in rows if pl.get("tm") == team]
-            return "\n".join(out)
 
         def update_team_hud(self):
             if not self.teamplay or self.team is None:

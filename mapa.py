@@ -20,6 +20,9 @@ Format pliku (wersja 6, od 0.3.0.0):
     {...}                            # piętro 2 (opcjonalnie, od 0.0.3.1) – jak piętro 1, 3 m wyżej
   ]
 }
+Wersja 8 (od 0.4.0.2) ma płaskie dachy. Dach leży na następnym piętrze: to kratki z podłogą 'r' (dachówka) albo 'a' (papa),
+a na jego brzegu może stać cienki murek (kratka dachu o znaku '='). Czwarty poziom w "stories" to dachy nad piętrem 2: bez ścian i podwyższeń.
+Wersja 7 (od 0.4.0.1) różni się od 6 tylko ścianami z betonu (znak 'C'); mapę bez nich i bez dachów zapisujemy dalej jako 6.
 Wersja 5 (do 0.2.3.0) wygląda tak samo, tylko nie ma w niej uli do podkładania bomby (znaki '1' i '2').
 Wersja 4 (do 0.2.1.7) wygląda tak samo, tylko nie ma w niej beczułek (znak '+').
 Wersje 2 i 3 (do 0.1.3.1) wyglądają tak samo, ale nadają się zawsze do dm, a z ctf – także do tdm.
@@ -252,7 +255,7 @@ def save_file(game_map, path):
 # (%APPDATA%\MiskiLL\skroty_map.json), więc gra uruchomiona drugi raz od razu wie, jakie ma mapy.
 # Przy trafieniu po skrócie mapa jest i tak wczytywana i sprawdzana – stary wpis nikogo nie oszuka.
 INDEX_FILE = "skroty_map.json"
-INDEX_VERSION = 6          # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map) albo problems(): 6 = bez trybu usuniętego w 0.3.0.1, 5 = format mapy 6 i tryby "m" (0.3.0.0), 4 = format mapy 5 (0.2.2.0), 3 = format mapy 4 (0.1.3.2)
+INDEX_VERSION = 9          # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map), from_dict albo problems(): 9 = cienki murek dachu (0.4.0.3), 8 = format mapy 8 (dachy, 0.4.0.2), 7 = format mapy 7 (0.4.0.1; starsza gra zapisała mapy z betonem jako złe), 6 = bez trybu usuniętego w 0.3.0.1, 5 = format mapy 6 i tryby "m" (0.3.0.0), 4 = format mapy 5 (0.2.2.0), 3 = format mapy 4 (0.1.3.2)
 _index = None              # ścieżka -> {"t": czas zmiany w ns, "s": rozmiar, "n": nazwa, "h": skrót, "m": tryby} (None = zła mapa)
 _index_dirty = False
 _index_lock = threading.Lock()   # okno serwera i wątek serwera (głosowanie) mogą pytać naraz
@@ -474,7 +477,7 @@ def problems(game_map, mode=MODE_CTF):
     return errors[:5]
 
 
-STORY_NAMES = ["parter", "piętro 1", "piętro 2"]
+STORY_NAMES = ["parter", "piętro 1", "piętro 2", "dach nad piętrem 2"]
 
 
 def story_name(game_map, z):

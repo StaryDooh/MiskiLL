@@ -1,11 +1,58 @@
 {
- "wersja": "0.4.0.0",
+ "wersja": "0.4.0.5",
  "protokoly": [
   25
  ],
- "rozmiar": 61573890,
- "sha256": "042a7d05e1a9b514f2bdffc8a3a8ca6dd2e6c93784347eb11aae359828fc632f",
+ "rozmiar": 62178452,
+ "sha256": "afa4da832bb9f9b66e98a787b82b66a83d3b0e539189f263eaf969a31e947db1",
  "zmiany": [
+  {
+   "wersja": "0.4.0.5",
+   "lista": [
+    "Na starcie mapy widać jej nazwę i typ rozgrywki, dużymi, pogrubionymi literami u góry ekranu przez 5 sekund.",
+    "Tabela wyników pod Tab pokazuje nazwę mapy i typ rozgrywki.",
+    "Cztery nowe mapy: „Miodowa ulica” (64×38), „Po sąsiedzku” (40×24), „Sześć domków” (48×36) i „Wioska na dachach” (48×40).",
+    "W tabeli wyników widać wszystkich graczy.",
+    "Tabela wyników ma ciemne tło i równe kolumny, więc da się ją czytać także na jasnych ścianach."
+   ]
+  },
+  {
+   "wersja": "0.4.0.4",
+   "lista": [
+    "Deski są dużo jaśniejsze i wyglądają jak świeże deski z sosny albo świerku: jasne drewno, delikatne słoje, rudobrązowe sęki i nowe gwoździe.",
+    "Cegły są delikatnie jaśniejsze, najbardziej te najciemniejsze.",
+    "W trybie „każdy na każdego” beżowy miś jest teraz miodowożółty, bo na jasnych deskach było go słabo widać.",
+    "Edytor map pokazuje cegłę, drewno i deski w jaśniejszych kolorach, podobnych do tych w grze."
+   ]
+  },
+  {
+   "wersja": "0.4.0.3",
+   "lista": [
+    "Murek na dachu jest o połowę niższy i cienki.",
+    "Na murek da się wskoczyć, a z niego zeskoczyć na ziemię.",
+    "Murek sam ustawia się tam, gdzie jest przepaść, także przy otworze na schody, i zostawia przejście przy szczycie schodów.",
+    "Edytor rysuje murek jako jasną kreskę przy krawędzi dachu, a w podglądzie 3D tak jak w grze."
+   ]
+  },
+  {
+   "wersja": "0.4.0.2",
+   "lista": [
+    "Płaskie dachy w edytorze map.",
+    "Na dach wchodzi się po schodach, a chodzi się po nim jak po każdym piętrze.",
+    "Dwa pokrycia: czerwona dachówka i ciemna papa.",
+    "Brzeg dachu do wyboru: niski murek, przez który da się strzelać, albo otwarta krawędź, z której można zeskoczyć.",
+    "Dach także nad piętrem 2.",
+    "Sprawdzenie mapy w edytorze pisze, czy na każdy dach da się wejść i czy miś zmieści się na schodach pod stropem albo dachem.",
+    "Miś nie klinuje się już na schodach tuż przy niskim stropie."
+   ]
+  },
+  {
+   "wersja": "0.4.0.1",
+   "lista": [
+    "Betonowe ściany w edytorze map.",
+    "Misie brunatne mają jaśniejsze futro, żeby było je widać na tle ciemnych ścian tak dobrze jak polarne."
+   ]
+  },
   {
    "wersja": "0.4.0.0",
    "lista": [
@@ -150,45 +197,6 @@
     "Paczki z samym serwerem dla Linuksa i Windows Server, bez gry, okna, grafiki i dźwięków (ok. 0,1 MB).",
     "Pomiar komputera pod serwer: python zmierz_serwer.py sprawdza z udawanymi graczami czas ticka i przerwę przy zmianie mapy.",
     "Opcja serwera --adres IP."
-   ]
-  },
-  {
-   "wersja": "0.3.0.15",
-   "lista": [
-    "Okno serwera może działać z biblioteką CustomTkinter 6 (customtkinter>=5.2,<7).",
-    "Gra, protokół (24) i format mapy (6) bez zmian."
-   ]
-  },
-  {
-   "wersja": "0.3.0.14",
-   "lista": [
-    "Ślad po awarii silnika 3D albo sterownika karty graficznej.",
-    "Głosowanie nie wczytuje już wszystkich map.",
-    "Suwaki czułości myszy i pola widzenia zapisują ustawienia raz, przy zamknięciu menu albo gry, a nie przy każdym ruchu."
-   ]
-  },
-  {
-   "wersja": "0.3.0.13",
-   "lista": [
-    "Nietypowo uszkodzony plik nie blokuje już startu.",
-    "Uszkodzona lista blokad nie znika.",
-    "Zalew pakietów w sieci nie zatrzymuje obrazu w grze.",
-    "Do budowania i uruchamiania ze źródeł potrzebny jest Python 3.12 (wymaga go Ursina 8.3)."
-   ]
-  },
-  {
-   "wersja": "0.3.0.12",
-   "lista": [
-    "Miś nie zostaje już poza grą, gdy gra padnie w czasie zmiany mapy, a gracz szybko wróci.",
-    "Pojedynczy błąd nie zamyka gry.",
-    "Błąd jednego bota nie zatrzymuje gry pozostałym.",
-    "Okno serwera odświeża się także po błędzie, więc dalej działa samoczynne uruchamianie serwera po awarii."
-   ]
-  },
-  {
-   "wersja": "0.3.0.11",
-   "lista": [
-    "Ekran startowy ma czarne tło, napis „StaryDooh” jest biały, a adres strony czerwony jak logo."
    ]
   }
  ]

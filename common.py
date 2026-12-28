@@ -43,7 +43,7 @@ MAX_PLAYERS = 16              # 0.3.0.17: tylu ludzi naraz wpuszcza serwer (usta
 MAX_PER_ADDRESS = 4           # ...i tylu z jednego adresu IP, np. rodzeństwo w jednym domu (limit_z_adresu)
 PROTOCOL_VERSION = 25         # 0.3.0.17: znacznik "k" w każdym pakiecie gracza ("token"), hasło ("pw"), "ping"/"pong", poprawki pozycji ("pos", "f"); 24 = 0.3.0.1–0.3.0.16, 0.3.0.1: bez trybu wyniszczenia; 23 = 0.3.0.0: tryby rundowe ("r", "b" w stanie, "u" w "input"), ule na mapach (format 6); 22 = 0.2.2.0–0.2.3.0, 0.2.2.0: beczułki (kratka '+', format mapy 5); 21 = 0.1.3.2–0.2.1.7, 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
 PLAYS_WITH = (PROTOCOL_VERSION,)   # 0.4.0.0: z serwerami o tych protokołach ta gra umie grać; trafia do opisu wydania (aktualizacja.py)
-GAME_VERSION = "0.4.0.0"
+GAME_VERSION = "0.4.0.5"
 GAME_PAGE = "github.com/StaryDooh/MiskiLL/releases/latest"   # stąd pobiera się nową wersję (z https:// na początku)
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
@@ -156,7 +156,7 @@ TEAMPLAY_MODES = (MODE_CTF, MODE_TDM, MODE_BOMB)   # tryby, w których misie gra
 ROUND_MODES = (MODE_BOMB,)              # mecz z krótkich rund: zabity miś wraca dopiero w następnej rundzie
 TEAM_BROWN, TEAM_POLAR = 0, 1
 TEAM_NAMES = ["Brunatne", "Polarne"]
-TEAM_FUR = [(139, 90, 43), (236, 236, 230)]   # kolor futra drużyny
+TEAM_FUR = [(200, 138, 76), (236, 236, 230)]  # kolor futra drużyny (0.4.0.1: jaśniejszy brąz, było 139, 90, 43 – ginął na ciemnych ścianach)
 FLAG_TOUCH = 0.8           # z jakiej odległości miś podnosi / oddaje flagę
 FLAG_RETURN_TIME = 20.0    # po tylu sekundach porzucona flaga sama wraca do bazy
 CAPTURE_LIMIT = 3          # tyle przechwyceń wygrywa rundę
@@ -185,7 +185,7 @@ MODE_SHORT = {**{mode: name.lower() for mode, name in MODE_NAMES.items()}, MODE_
 # --- Mapa ---------------------------------------------------------------
 # Mapa to siatka kratek na jednym albo dwóch piętrach (parter i piętro 1).
 # Każda kratka ma znak (rodzaj), poziom podłogi i rodzaj podłogi.
-# Znaki: '#' ściana z cegły, 'W' ściana z drewna, 'M' ściana z miodem,
+# Znaki: '#' ściana z cegły, 'W' ściana z drewna, 'M' ściana z miodem, 'C' ściana z betonu (od 0.4.0.1, format mapy 7),
 # '.' podłoga, 'S' wspólny punkt odrodzenia, 'b' / 'p' odrodzenie misiów
 # brunatnych / polarnych, 'B' / 'P' baza z flagą brunatnych / polarnych.
 # 'G' = podłoga, na której leży strzelba do podniesienia (od 0.0.6.0, format mapy 3);
@@ -194,20 +194,27 @@ MODE_SHORT = {**{mode: name.lower() for mode, name in MODE_NAMES.items()}, MODE_
 # '1' / '2' = ul A / ul B (od 0.3.0.0, format mapy 6): stoi na podłodze i zajmuje całą kratkę; przy ulach podkłada się bombę.
 # Na piętrze 1 jest jeszcze '-' = pusto (nie ma tu stropu: widać parter, można spaść,
 # tędy wchodzą schody z parteru).
+# Płaski dach (od 0.4.0.2, format mapy 8) to kratki następnego piętra z podłogą 'r' (dachówka) albo 'a' (papa), więc chodzi się
+# po nim jak po każdym piętrze. '=' to kratka dachu z niskim, cienkim murkiem przy samej krawędzi (GameMap.rails):
+# murek zatrzymuje idącego misia, ale da się na niego wskoczyć i strzelać nad nim w dół.
+# Nad piętrem 2 jest dodatkowy poziom tylko na dachy (bez ścian i podwyższeń).
 # Poziom podłogi 0–6 (cyfra): każdy poziom to LEVEL_HEIGHT w górę. Kratki
 # różniące się o jeden poziom tworzą schody. Piętro 1 leży dokładnie na wysokości
 # poziomu 6 parteru, więc schody z parteru (0, 1, 2 … 6) prowadzą prosto na piętro.
 # Mapy z edytora leżą w folderze "mapy" jako pliki .json (patrz mapa.py).
-WALL_CHARS = "#WM"
+WALL_CHARS = "#WMC"
+CONCRETE_CHAR = "C"
 EMPTY_CHAR = "-"           # tylko na piętrze: brak stropu (dziura, otwór na schody)
+EDGE_CHAR = "="            # tylko na piętrze: kratka dachu z murkiem przy krawędzi (od 0.4.0.2)
 ITEM_WEAPONS = {st.char: w for w, st in WEAPON_STATS.items() if st.char}   # która broń leży na kratce o danym znaku
 ITEM_CHARS = "".join(ITEM_WEAPONS) + HEALTH_CHAR   # kratki z bronią i z beczułką do podniesienia
 HIVES = {"1": "A", "2": "B"}   # znaki uli i ich nazwy w grze
 HIVE_CHARS = "".join(HIVES)
 HIVE_HEIGHT = 1.6          # ul jest przeszkodą: nie da się przez niego przejść, wskoczyć na niego ani strzelać przez niego
-TILE_CHARS = "#WM.Sbp" + "BP" + ITEM_CHARS + HIVE_CHARS
+TILE_CHARS = WALL_CHARS + ".SbpBP" + ITEM_CHARS + HIVE_CHARS
 FLOOR_CHARS = "tcd"         # rodzaje podłogi: t = trawa, c = beton, d = deski
-UPPER_FLOOR_CHARS = "cd"    # na piętrze nie ma trawy (domyślnie deski)
+ROOF_CHARS = "ra"           # podłoga dachu (tylko nad parterem): r = dachówka, a = papa
+UPPER_FLOOR_CHARS = "cd" + ROOF_CHARS   # na piętrze nie ma trawy (domyślnie deski)
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
 MAX_LEVEL = 6
 STEP_UP = 0.55             # na tyle wysoki stopień miś wchodzi bez skakania
@@ -216,19 +223,27 @@ EDITOR_MIN_MAP_SIZE = 8    # 0.1.3.1: najmniejsza mapa, którą edytor tworzy i 
 MAX_MAP_SIZE = 64
 STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 1 nad ziemią
 SLAB = 0.2                 # grubość stropu (podłogi piętra)
-MAX_STORIES = 3            # parter, piętro 1 i piętro 2
+MAX_STORIES = 3            # parter, piętro 1 i piętro 2 (nad nimi może być jeszcze jeden poziom: same dachy)
 MAP_FORMAT = "miski-ll-mapa"
-MAP_VERSION = 6            # 6 = na mapie mogą stać ule ('1', '2') i jest tryb "bomb" (0.3.0.0);
+MAP_VERSION = 8            # 8 = na mapie mogą być dachy (podłogi 'r' i 'a', brzeg z murkiem '=', poziom nad piętrem 2; 0.4.0.2);
+                           # 7 = na mapie mogą być ściany z betonu ('C', 0.4.0.1);
+                           # 6 = na mapie mogą stać ule ('1', '2') i jest tryb "bomb" (0.3.0.0);
                            # 5 = na mapie mogą leżeć beczułki ('+', 0.2.2.0);
                            # 4 = "modes" to dokładnie te tryby, które zaznaczył autor (0.1.3.2; także żadnego);
                            # 3 = mapa z bronią na podłodze ('G'); 2 = lista pięter ("stories") i tryby gry ("modes");
-                           # 1 = sam parter. Zapisujemy zawsze najnowszą wersję.
+                           # 1 = sam parter. Zapisujemy najstarszą wersję, w której mapa się mieści (GameMap.format_version).
+CONCRETE_MAP_VERSION = 7
+PLAIN_MAP_VERSION = 6      # 0.4.0.1: mapa bez betonowych ścian i dachów ma dalej format 6 i ten sam skrót, więc wczyta ją też gra 0.4.0.0
 MAP_MODES = (MODE_DM, MODE_TDM, MODE_CTF, MODE_BOMB)   # tryby, które mapa może mieć zaznaczone, każdy osobno (nieznane są pomijane)
+RAIL_SLACK = 0.02          # stopy tyle poniżej wierzchu murka dachu to jeszcze „na murku” (pozycje w pakietach są zaokrąglone)
 HEADROOM = BEAR_HEIGHT + 0.05     # tyle miejsca nad podłogą potrzebuje miś, żeby tam stanąć
 # Na mapie z piętrem ściana (parteru albo piętra 1), nad którą nie ma wyższego piętra, kończy się murkiem
 # PARAPET nad podłogą następnego piętra: z góry widać parter i można strzelać w dół, a na murek nie da się wejść ani wskoczyć.
 # None = taka ściana idzie „do nieba” (jak na mapach bez piętra).
 PARAPET = 1.0
+EDGE_HEIGHT = 0.5          # murek na brzegu dachu (0.4.0.3; wcześniej 1.0 i gruby na całą kratkę): da się na niego wskoczyć,
+EDGE_WIDTH = 0.15          # a że jest cienki, miś stoi tuż przy krawędzi i strzela nad murkiem w dół
+SIDES = ((1, 0), (-1, 0), (0, 1), (0, -1))   # sąsiednie kratki
 _INF = 1e9
 
 # Wbudowana mapa "Leśna Polana" (płaska, symetryczna): lewa połowa to baza
@@ -342,31 +357,25 @@ class GameMap:
     def _build_columns(self):
         """Dla każdej kratki: posortowane, połączone odcinki pełne (lo, hi) i podłogi, na których da się stać."""
         self.columns, self.surfaces, self.parapets = [], [], []
-        top = len(self.stories) - 1
         for iy in range(self.height):
             col_row, surf_row, par_row = [], [], []
             for ix in range(self.width):
                 raw = []
-                parapet = None
+                tops = []                       # wierzchy murków i uli w tej kratce: na nich nikt nie stanie
                 for k, st in enumerate(self.stories):
                     ch = st.tiles[iy][ix]
                     if ch == EMPTY_CHAR:
                         continue
                     lo = -_INF if k == 0 else st.base - SLAB
-                    above = self.stories[k + 1].tiles[iy][ix] if k < top else EMPTY_CHAR
                     if ch in WALL_CHARS:
-                        # ściana bez niczego nad sobą idzie do nieba; pod piętrem kończy się pod stropem
-                        # (najwyższe piętro i brzeg mapy – do nieba); bez piętra nad sobą – murek
-                        if above != EMPTY_CHAR:
-                            hi = self.stories[k + 1].base - SLAB
-                        elif k == top or PARAPET is None or not (0 < ix < self.width - 1 and 0 < iy < self.height - 1):
-                            hi = _INF
-                        else:
-                            hi = parapet = self.stories[k + 1].base + PARAPET   # murek: nie da się na niego wejść
+                        hi, parapet = self.wall_end(k, ix, iy)
+                        if parapet:
+                            tops.append(hi)
                     else:
                         hi = st.surface(ix, iy)
                         if ch in HIVE_CHARS:
-                            hi = parapet = hi + HIVE_HEIGHT           # ul: jak murek – na wierzchu nikt nie stanie
+                            hi += HIVE_HEIGHT
+                            tops.append(hi)
                     raw.append((lo, hi))
                 raw.sort()
                 merged = []
@@ -378,17 +387,60 @@ class GameMap:
                 col = tuple(merged)
                 surf = []
                 for i, (lo, hi) in enumerate(col):
-                    if hi >= _INF or hi == parapet:
+                    if hi >= _INF or hi in tops:
                         continue
                     room = (col[i + 1][0] if i + 1 < len(col) else _INF) - hi
                     if room >= HEADROOM:
                         surf.append(hi)
                 col_row.append(col)
                 surf_row.append(tuple(surf))
-                par_row.append(parapet)
+                par_row.append(tuple(tops))
             self.columns.append(col_row)
             self.surfaces.append(surf_row)
             self.parapets.append(par_row)
+        self._build_rails()
+
+    def _build_rails(self):
+        """Cienkie murki na brzegach dachów: rails[(ix, iy)] = [(dx, dy, x0, y0, x1, y1, lo, hi)] (0.4.0.3).
+        Murek stoi w kratce '=', przy tym jej boku (dx, dy), za którym jest przepaść: pusta kratka bez podłogi, na którą da się
+        po prostu wejść albo zejść. Przy szczycie schodów sam zostawia więc przejście. Gdy przepaść jest tylko na ukos
+        (wewnętrzny róg dachu w kształcie litery L), dx i dy są niezerowe, a w rogu stoi słupek łączący murki sąsiadów."""
+        self.rails = {}
+        for st in self.stories[1:]:
+            for iy, row in enumerate(st.tiles):
+                for ix, ch in enumerate(row):
+                    if ch != EDGE_CHAR:
+                        continue
+                    floor = st.surface(ix, iy)
+                    drops = [side for side in SIDES if self._drop(st, ix + side[0], iy + side[1], floor)]
+                    for dx in (1, -1):
+                        for dy in (1, -1):
+                            if (st.cell(ix + dx, iy) == st.cell(ix, iy + dy) == EDGE_CHAR
+                                    and self._drop(st, ix + dx, iy + dy, floor)):
+                                drops.append((dx, dy))
+                    if drops:
+                        self.rails.setdefault((ix, iy), []).extend(
+                            (dx, dy, ix + 1 - EDGE_WIDTH if dx > 0 else ix, iy + 1 - EDGE_WIDTH if dy > 0 else iy,
+                             ix + EDGE_WIDTH if dx < 0 else ix + 1, iy + EDGE_WIDTH if dy < 0 else iy + 1,
+                             floor, floor + EDGE_HEIGHT) for dx, dy in drops)
+
+    def _drop(self, story, ix, iy, floor):
+        """Czy z dachu o wysokości floor spada się na kratkę (ix, iy): jest pusta, nie zasłania jej ściana i nie ma w niej
+        podłogi najwyżej o stopień niżej lub wyżej."""
+        return (story.cell(ix, iy) == EMPTY_CHAR and not self.solid_at(ix, iy, floor + EDGE_HEIGHT / 2)
+                and not any(abs(s - floor) <= STEP_UP for s in self.cell_surfaces(ix, iy)))
+
+    def wall_end(self, k, ix, iy):
+        """Dokąd sięga ściana piętra k w kratce (ix, iy): (wysokość, czy to murek). Pod wyższym piętrem albo dachem kończy się
+        pod stropem, na najwyższym piętrze i na brzegu mapy idzie do nieba, a bez piętra nad sobą kończy się murkiem."""
+        if k == len(self.stories) - 1:
+            return _INF, False
+        above = self.stories[k + 1]
+        if above.tiles[iy][ix] != EMPTY_CHAR:
+            return above.base - SLAB, False
+        if PARAPET is None or not (0 < ix < self.width - 1 and 0 < iy < self.height - 1):
+            return _INF, False
+        return above.base + PARAPET, True       # murek: nie da się na niego wejść
 
     # --- kratki ---------------------------------------------------------
     def cell(self, ix, iy):
@@ -404,10 +456,10 @@ class GameMap:
             return ((-_INF, _INF),)
         return self.columns[iy][ix]
 
-    def parapet(self, ix, iy):
-        """Wysokość murka (ściana parteru bez piętra nad sobą) albo ula; None = nie ma ani jednego, ani drugiego."""
+    def parapet_tops(self, ix, iy):
+        """Wierzchy murków (ściana bez piętra nad sobą) i uli w kratce, od najniższego; () = nie ma żadnego."""
         if ix < 0 or iy < 0 or ix >= self.width or iy >= self.height:
-            return None
+            return ()
         return self.parapets[iy][ix]
 
     def cell_surfaces(self, ix, iy):
@@ -473,9 +525,9 @@ class GameMap:
         ix, iy = int(math.floor(x)), int(math.floor(y))
         limit = _INF / 2 if z is None else z + STEP_UP
         best = None
-        wall_top = self.parapet(ix, iy)
+        tops = self.parapet_tops(ix, iy)
         for lo, hi in self.column(ix, iy):
-            if hi <= limit and (best is None or hi > best) and hi != wall_top:
+            if hi <= limit and (best is None or hi > best) and hi not in tops:
                 best = hi
         return best if best is not None else self.stories[0].surface(ix, iy)
 
@@ -485,7 +537,23 @@ class GameMap:
         for cx, cy in ((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)):
             if not self.solid_at(cx, cy, (z if z is not None else _INF / 2) + STEP_UP):
                 best = max(best, self.floor_at(cx, cy, z))
+        if self.rails and z is not None:        # miś w powietrzu nad murkiem dachu staje na murku
+            for *_, hi in self._rails_at(x, y, r):
+                if best < hi <= z + RAIL_SLACK:
+                    best = hi
         return best
+
+    def _rails_at(self, x, y, r):
+        """Murki dachu, które zachodzą na misia stojącego w (x, y) (na dowolnej wysokości)."""
+        cells = {(math.floor(cx), math.floor(cy)) for cx in (x - r, x + r) for cy in (y - r, y + r)}
+        return [rail for c in cells for rail in self.rails.get(c, ())
+                if rail[2] < x + r and x - r < rail[4] and rail[3] < y + r and y - r < rail[5]]
+
+    def _rail_stops(self, x, y, nx, ny, r, z):
+        """Czy murek dachu zatrzymuje misia idącego z (x, y) do (nx, ny) ze stopami na wysokości z. Murka, na który miś już
+        zachodzi (np. serwer poprawił mu wysokość), nie liczymy – inaczej nie mógłby się ruszyć."""
+        ahead = [rail for rail in self._rails_at(nx, ny, r) if rail[6] < z + BEAR_HEIGHT and z + RAIL_SLACK < rail[7]]
+        return bool(ahead) and any(rail not in self._rails_at(x, y, r) for rail in ahead)
 
     def ceiling_height(self, x, y, z, r=PLAYER_RADIUS):
         """Najniższy strop nad stopami misia (na wysokości z) – albo bardzo dużo, gdy nad nim jest niebo."""
@@ -506,27 +574,36 @@ class GameMap:
         return best
 
     def _cell_blocked(self, ix, iy, z):
-        wall_top = self.parapet(ix, iy)
+        tops = self.parapet_tops(ix, iy)
         col = self.column(ix, iy)
         for i, (lo, hi) in enumerate(col):
             if hi > z + STEP_UP and lo < z + BEAR_HEIGHT:
                 return True
-            if hi == wall_top and lo < z + BEAR_HEIGHT and (i + 1 == len(col) or z < col[i + 1][0]):
+            if hi in tops and lo < z + BEAR_HEIGHT and (i + 1 == len(col) or z < col[i + 1][0]):
                 return True       # na murek ani ul nie da się wejść, wskoczyć ani spaść z góry (po stropie nad ulem – można chodzić)
         return False
 
     # --- ruch -----------------------------------------------------------
     def _neighbours(self, cx, cy, here):
         """Miejsca (kratka_x, kratka_y, podłoga), na które miś przejdzie z (cx, cy) o podłodze here:
-        w górę najwyżej o jeden poziom, w dół z każdej wysokości, pod strop trzeba się zmieścić."""
+        w górę najwyżej o jeden poziom, w dół z każdej wysokości, pod strop trzeba się zmieścić.
+        Wchodząc na stopień, miś stoi już wyżej, ale tyłem jest jeszcze w starej kratce, więc i tam strop musi mu na to pozwolić
+        (jak w _can_stand; 0.4.0.2: wcześniej bot próbował wejść np. z poziomu 2 pod stropem na poziom 3 i utykał)."""
         out = []
+        ceiling = min((lo for lo, _ in self.column(cx, cy) if lo >= here), default=_INF)
         for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-            if self._cell_blocked(nx, ny, here):
+            if self._cell_blocked(nx, ny, here) or self.rails and self._rail_between(cx, cy, nx, ny, here):
                 continue
             land = self.surface_in_cell(nx, ny, here)
-            if land is not None:
+            if land is not None and land + BEAR_HEIGHT <= ceiling:
                 out.append((nx, ny, land))
         return out
+
+    def _rail_between(self, cx, cy, nx, ny, here):
+        """Czy między sąsiednimi kratkami stoi murek dachu, przez który miś ze stopami na wysokości here nie przejdzie bez skoku."""
+        dx, dy = nx - cx, ny - cy
+        return any((rail[0], rail[1]) == side and rail[6] < here + BEAR_HEIGHT and here + RAIL_SLACK < rail[7]
+                   for cell, side in (((cx, cy), (dx, dy)), ((nx, ny), (-dx, -dy))) for rail in self.rails.get(cell, ()))
 
     def nav_graph(self):
         """Graf drogi liczony raz na mapę: węzeł = podłoga w kratce, krawędź = jeden krok misia.
@@ -701,11 +778,19 @@ class GameMap:
         z = wysokość stóp: zbyt wysoki stopień (bez skoku) i za niski strop też blokują ruch."""
         if z is None:
             z = self.ground_height(x, y, None, r)
-        if not self._blocked(x + dx, y, r, z):
+        if self._can_stand(x + dx, y, r, z) and not (self.rails and self._rail_stops(x, y, x + dx, y, r, z)):
             x += dx
-        if not self._blocked(x, y + dy, r, z):
+        if self._can_stand(x, y + dy, r, z) and not (self.rails and self._rail_stops(x, y, x, y + dy, r, z)):
             y += dy
         return x, y
+
+    def _can_stand(self, x, y, r, z):
+        """Czy miś ze stopami na wysokości z może stanąć w (x, y). 0.4.0.2: gdy wchodzi przy tym na stopień, musi się zmieścić
+        pod stropem także wyżej. Wcześniej wchodził na schody tuż przy niskim stropie i nie mógł się stamtąd ruszyć."""
+        if self._blocked(x, y, r, z):
+            return False
+        ground = self.ground_height(x, y, z, r)
+        return ground <= z or not self._blocked(x, y, r, ground)
 
     # --- promienie i strzały ----------------------------------------------
     def cast_ray(self, ox, oy, angle, max_dist=MAX_SHOT_RANGE):
@@ -749,7 +834,7 @@ class GameMap:
 
     def trace_shot(self, ox, oy, oz, angle, pitch, max_dist=MAX_SHOT_RANGE):
         """Lot pocisku w 3D: zwraca odległość (w poziomie), na której pocisk trafi
-        w ścianę, w bok/wierzch podwyższenia podłogi albo w strop piętra (od dołu lub od góry)."""
+        w ścianę, w bok/wierzch podwyższenia podłogi, w murek dachu albo w strop piętra (od dołu lub od góry)."""
         dir_x, dir_y = math.cos(angle), math.sin(angle)
         slope = math.tan(pitch)
         map_x, map_y = int(math.floor(ox)), int(math.floor(oy))
@@ -779,6 +864,18 @@ class GameMap:
                     continue
                 if best is None or t < best:
                     best = t
+            if self.rails:
+                for _, _, x0, y0, x1, y1, lo, hi in self.rails.get((map_x, map_y), ()):
+                    near, far = t0, t1                              # odcinek lotu wewnątrz murka dachu
+                    for o, d, a, b in ((ox, dir_x, x0, x1), (oy, dir_y, y0, y1), (oz, slope, lo, hi)):
+                        if abs(d) < 1e-12:
+                            if not a < o < b:
+                                far = -1.0
+                        else:
+                            ta, tb = (a - o) / d, (b - o) / d
+                            near, far = max(near, min(ta, tb)), min(far, max(ta, tb))
+                    if near < far and (best is None or near < best):
+                        best = near
             if best is not None:
                 return best
             t0 = t1
@@ -791,12 +888,26 @@ class GameMap:
         return max_dist
 
     # --- zapis i odczyt ---------------------------------------------------
+    @property
+    def format_version(self):
+        """Najstarszy format, w którym da się zapisać tę mapę: 8 tylko z dachem, 7 z betonową ścianą, inaczej 6."""
+        if self.has_roofs:
+            return MAP_VERSION
+        concrete = any(CONCRETE_CHAR in row for st in self.stories for row in st.tiles)
+        return CONCRETE_MAP_VERSION if concrete else PLAIN_MAP_VERSION
+
+    @property
+    def has_roofs(self):
+        return len(self.stories) > MAX_STORIES or any(
+            EDGE_CHAR in row or any(ch in ROOF_CHARS for ch in kinds)
+            for st in self.stories[1:] for row, kinds in zip(st.tiles, st.floors))
+
     def to_dict(self):
-        """Mapa w formacie pliku (zawsze najnowsza wersja: lista pięter i dokładne tryby gry)."""
+        """Mapa w formacie pliku: lista pięter i dokładne tryby gry."""
         stories = [{"tiles": st.tiles,
                     "heights": ["".join(str(v) for v in row) for row in st.levels],
                     "floors": ["".join(row) for row in st.floors]} for st in self.stories]
-        return {"format": MAP_FORMAT, "version": MAP_VERSION, "name": self.name, "author": self.author,
+        return {"format": MAP_FORMAT, "version": self.format_version, "name": self.name, "author": self.author,
                 "width": self.width, "height": self.height, "modes": list(self.modes), "stories": stories}
 
     @classmethod
@@ -810,6 +921,8 @@ class GameMap:
         każdego” był zawsze, a mapa z flagami nadawała się też do walki drużynowej – patrz old_map_modes.
         Wersja 5 (od 0.2.2.0): jak 4, ale na kratkach mogą też leżeć beczułki ('+').
         Wersja 6 (od 0.3.0.0): jak 5, ale mogą też stać ule ('1' = A, '2' = B).
+        Wersja 7 (od 0.4.0.1): jak 6, ale ściany mogą też być z betonu ('C').
+        Wersja 8 (od 0.4.0.2): jak 7, ale mogą też być dachy: podłogi 'r' i 'a', murek '=' i czwarty poziom na same dachy.
         Mapy z wersji nowszej niż ta gra są odrzucane z czytelnym komunikatem, zamiast wczytać je po cichu źle."""
         if not isinstance(data, dict):
             raise ValueError("to nie jest plik mapy")
@@ -824,8 +937,8 @@ class GameMap:
             stories, modes = data.get("stories"), data.get("modes")
             if not isinstance(stories, list) or not stories or not all(isinstance(s, dict) for s in stories):
                 raise ValueError("brak listy pięter 'stories'")
-            if len(stories) > MAX_STORIES:
-                raise ValueError(f"mapa ma {len(stories)} poziomów – ta wersja gry obsługuje parter, piętro 1 i piętro 2")
+            if len(stories) > MAX_STORIES + 1:
+                raise ValueError(f"mapa ma {len(stories)} poziomów – ta wersja gry obsługuje parter, piętro 1, piętro 2 i dachy nad nim")
             if modes is not None and (not isinstance(modes, list) or not all(isinstance(m, str) for m in modes)):
                 raise ValueError("pole 'modes' musi być listą trybów gry")
             if modes is not None and version < 4:
@@ -833,7 +946,8 @@ class GameMap:
         parsed = []
         size = None
         for k, story in enumerate(stories):
-            where = "" if k == 0 else f" (piętro {k})"
+            only_roofs = k == MAX_STORIES
+            where = "" if k == 0 else " (dachy nad piętrem 2)" if only_roofs else f" (piętro {k})"
             tiles = story.get("tiles")
             if not isinstance(tiles, list) or not tiles or not all(isinstance(r, str) for r in tiles):
                 raise ValueError("brak siatki 'tiles'" + where)
@@ -846,7 +960,12 @@ class GameMap:
                 size = (w, h)
             elif (w, h) != size or any(len(r) != w for r in tiles):
                 raise ValueError("piętro musi mieć ten sam rozmiar co parter")
-            allowed = TILE_CHARS + (EMPTY_CHAR if k else "")
+            allowed = TILE_CHARS + (EMPTY_CHAR + EDGE_CHAR if k else "")
+            # obwódka mapy zawsze jest ścianą (także na piętrze – ściany brzegowe idą do góry)
+            tiles = [row if 0 < y < h - 1 else "#" * w for y, row in enumerate(tiles)]
+            tiles = ["#" + row[1:-1] + "#" for row in tiles]
+            if only_roofs and any(ch in WALL_CHARS for row in tiles[1:-1] for ch in row[1:-1]):
+                raise ValueError("nad piętrem 2 mogą być tylko dachy, bez ścian")
             bad = {ch for row in tiles for ch in row} - set(allowed)
             if bad:
                 raise ValueError(f"nieznane znaki na mapie{where}: {''.join(sorted(bad))}")
@@ -855,15 +974,14 @@ class GameMap:
                 if not isinstance(heights, list) or len(heights) != h or any(
                         not isinstance(r, str) or len(r) != w or any(c not in "0123456" for c in r) for r in heights):
                     raise ValueError("siatka 'heights' musi mieć ten sam rozmiar i cyfry 0–6" + where)
+                if only_roofs and any(c != "0" for r in heights for c in r):
+                    raise ValueError("nad piętrem 2 mogą być tylko płaskie dachy, bez podwyższeń")
             floors = story.get("floors")
             kinds = UPPER_FLOOR_CHARS if k else FLOOR_CHARS
             if floors is not None:
                 if not isinstance(floors, list) or len(floors) != h or any(
                         not isinstance(r, str) or len(r) != w or any(c not in kinds for c in r) for r in floors):
                     raise ValueError(f"siatka 'floors' musi mieć ten sam rozmiar i znaki {', '.join(kinds)}" + where)
-            # obwódka mapy zawsze jest ścianą (także na piętrze – ściany brzegowe idą do góry)
-            tiles = [row if 0 < y < h - 1 else "#" * w for y, row in enumerate(tiles)]
-            tiles = ["#" + row[1:-1] + "#" for row in tiles]
             parsed.append({"tiles": tiles, "heights": heights, "floors": floors})
         ground = parsed[0]
         return cls(ground["tiles"], ground["heights"], clean_text(data.get("name") or "", 40) or "Bez nazwy",
@@ -953,6 +1071,7 @@ class MapPackage:
     def __init__(self, game_map):
         raw = map_bytes(game_map)
         self.name = game_map.name
+        self.format = game_map.format_version
         self.sha = map_hash(raw)
         self.size = len(raw)
         packed = zlib.compress(raw, 9)

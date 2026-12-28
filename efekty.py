@@ -310,7 +310,7 @@ void main() {
 }
 """, geometry="", default_input={"texture_scale": Vec2(1, 1)})
 
-# Shader starych ścian i betonu (ceglany mur, stare deski, plaster miodu, beton): współrzędne tekstury liczone ze współrzędnych świata (każda ściana
+# Shader starych ścian i betonu (ceglany mur, deski, plaster miodu, beton): współrzędne tekstury liczone ze współrzędnych świata (każda ściana
 # dostaje cegły w tej samej skali, niezależnie od wysokości bloku – bez rozciągania),
 # cieniowanie jak w basic_lighting oraz zawilgocenie i mech przy samej ziemi.
 MUR_SHADER = Shader(name="miski_mur_shader", language=Shader.GLSL, vertex="""
