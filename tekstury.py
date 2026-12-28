@@ -10,16 +10,19 @@ Gotowe pliki .png leżą w repozytorium – budowanie gry nie wymaga tego skrypt
   cegly.png – stary ceglany mur: cegły w wiązaniu pospolitym, każda w innym odcieniu (czerwone,
               brązowe, wypalone, wyblakłe), z ziarnem, przetarciami, wyszczerbionymi rogami,
               rysami, wpuszczoną zaprawą i zabrudzeniami. Też bezszwowa (1 kafelek = 1 kratka muru).
-  deski.png – stare deski: pionowe, każda w innym odcieniu, ze słojami omijającymi sęki, pęknięciami,
-              szparami, posiwiałym od deszczu drewnem i zardzewiałymi gwoździami. Bezszwowa.
+  deski.png – świeże deski z drzew iglastych (0.4.0.4): pionowe, jasne, każda w trochę innym odcieniu, ze słojami
+              omijającymi rudobrązowe sęki, szparami i nowymi gwoździami. Bezszwowa.
   miod.png  – plaster miodu: sześciokątne komórki z woskowymi ściankami, pełne lśniącego miodu,
               zasklepione woskiem albo puste, z kroplami miodu spływającymi w dół. Bezszwowa.
   beton.png – betonowa płyta (1 płyta = 1 kratka) z fugami, przebarwieniami, porami, kruszywem
               i rysami – na betonową podłogę, podwyższenia i schody.
+  dachowka.png – czerwona dachówka na dachy (0.4.0.2): rzędy zaokrąglonych dachówek, każda w innym odcieniu. Bezszwowa,
+              1 kafelek na 2 x 2 kratki.
+  papa.png  – papa na dachy (0.4.0.2): ciemnoszare pasy z posypką, zakładami i smugami lepiku. Bezszwowa, 1 kafelek na 2 x 2 kratki.
   luneta.png – widok przez lunetę sniperki (0.0.6.10): przezroczyste okrągłe okno z cienkim krzyżem,
               kreskami podziałki i lekkim przyciemnieniem brzegu, dookoła czarno.
 
-`python tekstury.py luneta` zapisuje tylko lunetę (reszta plików zostaje bez zmian).
+`python tekstury.py luneta`, `python tekstury.py dachy` albo `python tekstury.py sciany` (cegły i deski) zapisuje tylko te tekstury (reszta plików zostaje bez zmian).
 """
 import math
 import os
@@ -30,6 +33,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tekstury")
 SIZE = 512
+BRICK_GAMMA = 0.74          # jasność cegieł: 1 = jak przed 0.4.0.4, mniej = jaśniej (po zmianie poprawić moss_at muru w client.py)
 
 
 def tileable_noise(size, cells, rnd):
@@ -231,6 +235,8 @@ def bricks():
                 f = 1 - (1 - k) * (1 - abs(xx) / (width + 1))
                 r, g, b = px[X, Y]
                 px[X, Y] = (int(r * f), int(g * f), int(b * f))
+    # 0.4.0.4: mur delikatnie jaśniejszy – najbardziej podnoszą się najciemniejsze cegły i zaprawa
+    img = img.point([round(255 * (v / 255) ** BRICK_GAMMA) for v in range(256)] * 3)
     big = Image.new("RGB", (SIZE * 3, SIZE * 3))
     for i in range(3):
         for j in range(3):
@@ -260,17 +266,17 @@ def planks():
     gap = 5                                  # szpara między deskami
     fine = streaks(rnd, 24)                  # drobne, długie słoje
     coarse = streaks(rnd, 6)                 # szersze pasma słojów
-    grime = tileable_noise(SIZE, 4, rnd)     # zabrudzenia i zawilgocenia
-    grey = tileable_noise(SIZE, 5, rnd)      # gdzie drewno bardziej posiwiało od słońca i deszczu
+    tone = tileable_noise(SIZE, 4, rnd)      # łagodne różnice odcienia
+    honey = tileable_noise(SIZE, 5, rnd)     # gdzie drewno jest cieplejsze, bardziej żywiczne
     grain = blurred_noise(rnd, 1.0)          # drobna faktura włókien
 
-    # deski: każda w innym odcieniu starego drewna (brązy, przybrudzone, wyblakłe)
-    palette = [(122, 88, 58), (108, 78, 52), (134, 100, 68), (98, 72, 50), (128, 96, 70),
-               (116, 90, 66), (142, 106, 72), (104, 82, 60)]
+    # deski: każda w trochę innym odcieniu świeżej sosny i świerku (0.4.0.4; wcześniej stare, ciemnobrązowe)
+    palette = [(238, 204, 150), (232, 194, 138), (242, 212, 162), (228, 188, 130), (236, 200, 152),
+               (240, 206, 146), (230, 196, 146), (234, 192, 132)]
     info = []
     for k in range(boards):
         base = rnd.choice(palette)
-        fade = rnd.uniform(1.0, 1.28)        # w grze ściana jest cieniowana, więc tekstura jaśniejsza
+        fade = rnd.uniform(0.98, 1.06)
         joint = rnd.uniform(0, SIZE) if rnd.random() < 0.6 else None   # łączenie desek na długości
         knots = [(rnd.uniform(0.25, 0.75) * bw, rnd.uniform(0, SIZE), rnd.uniform(7, 13))
                  for _ in range(rnd.choice((0, 1, 1, 2)))]
@@ -285,73 +291,65 @@ def planks():
             k = x // bw
             b = info[k]
             lx = x - k * bw
-            # szpara między deskami (ciemna, w głębi) – krawędzie desek są nierówne i wytarte
+            # szpara między deskami (brązowa, w głębi) – krawędzie desek są lekko nierówne
             left, right = gap // 2 + b["wl"] * (0.5 + 0.5 * fine[y][x]), bw - gap // 2 - b["wr"] * fine[y][x]
             if lx < left or lx > right:
-                v = 18 + 16 * grain[y][x]
-                px[x, y] = (int(v * 1.1), int(v * 0.95), int(v * 0.8))
+                v = 74 + 26 * grain[y][x]
+                px[x, y] = (int(v * 1.2), int(v * 0.88), int(v * 0.58))
                 continue
             # słoje: falujące linie, które omijają sęki
             t = lx
-            dk = 1.0
+            dk = 0.0                                               # 0 = czyste drewno, 1 = środek sęka
             for kx, ky, kr in b["knots"]:
                 dy = min(abs(y - ky), SIZE - abs(y - ky))
                 d2 = ((lx - kx) / kr) ** 2 + (dy / (kr * 2.2)) ** 2
                 t += (lx - kx) * 1.6 * math.exp(-d2 * 0.35)        # słoje rozchodzą się wokół sęka
                 if d2 < 1.0:
-                    dk = 0.3 + 0.3 * d2 + 0.12 * math.sin(d2 * 14)   # ciemny sęk ze słojami
+                    dk = 0.85 - 0.25 * d2 - 0.12 * math.sin(d2 * 14)   # rudobrązowy sęk ze słojami
                 elif d2 < 1.6:
-                    dk = 0.72                                      # obwódka sęka
+                    dk = 0.35                                      # obwódka sęka
             wave = math.sin(t * b["freq"] + coarse[y][x] * 7.0 + b["phase"])
-            line = 1.0 - 0.34 * max(0.0, wave) ** 2                # ciemniejsze linie słojów
-            n = (0.72 + 0.3 * fine[y][x] + 0.12 * grain[y][x]) * line * dk
+            line = max(0.0, wave) ** 2                             # rudawe linie słojów
+            n = 0.86 + 0.12 * fine[y][x] + 0.06 * grain[y][x]
             # krawędzie deski: lewa łapie światło, prawa w cieniu
             if lx - left < 3:
-                n *= 1.12
+                n *= 1.05
             elif right - lx < 4:
-                n *= 0.72
+                n *= 0.82
             # łączenie desek: ciemna pozioma szczelina
             if b["joint"] is not None:
                 dj = (y - b["joint"]) % SIZE
                 if dj < 3:
-                    n *= 0.3
+                    n *= 0.45
                 elif dj < 6:
-                    n *= 1.1
-            d = 0.78 + 0.3 * grime[y][x]
-            r, g, bb = (c * n * d for c in b["col"])
-            # posiwienie: stare, nieimpregnowane drewno szarzeje
-            w = min(0.55, max(0.0, grey[y][x] - 0.3) * 0.9)
-            lum = (r + g + bb) / 3 * 1.05
-            r, g, bb = r + (lum - r) * w, g + (lum - g) * w, bb + (lum * 0.97 - bb) * w
+                    n *= 1.05
+            n *= 0.93 + 0.1 * tone[y][x]
+            r, g, bb = (c * n for c in b["col"])
+            # słoje i żywiczne miejsca są cieplejsze (mniej zieleni i niebieskiego), sęki rudobrązowe
+            w = 0.5 * line + 0.35 * max(0.0, honey[y][x] - 0.4)
+            r, g, bb = r * (1 - 0.13 * w), g * (1 - 0.25 * w), bb * (1 - 0.42 * w)
+            r, g, bb = r + (128 - r) * dk, g + (74 - g) * dk, bb + (38 - bb) * dk
             px[x, y] = (int(min(255, r)), int(min(255, g)), int(min(255, bb)))
 
     draw = ImageDraw.Draw(img)
-    # pęknięcia wzdłuż włókien
-    for _ in range(14):
+    # nieliczne, cienkie pęknięcia wzdłuż włókien
+    for _ in range(5):
         k = rnd.randrange(boards)
         x = k * bw + rnd.uniform(14, bw - 14)
         y, length = rnd.uniform(0, SIZE), rnd.uniform(30, 120)
         pts = [(0.0, 0.0)]
         while pts[-1][1] < length:
             pts.append((pts[-1][0] + rnd.uniform(-1.2, 1.2), pts[-1][1] + rnd.uniform(6, 12)))
-        wrapped(lambda X, Y, pts=pts: draw.line([(X + a, Y + c) for a, c in pts], fill=(30, 22, 16), width=2),
+        wrapped(lambda X, Y, pts=pts: draw.line([(X + a, Y + c) for a, c in pts], fill=(150, 104, 62), width=1),
                 x, y, margin=130)
-    # zardzewiałe gwoździe (rząd na poprzecznej łacie) z rdzawymi zaciekami
-    px = img.load()
+    # nowe, stalowe gwoździe (rząd na poprzecznej łacie)
     nail_y = 40
     for k in range(boards):
         for fx in (0.3, 0.7):
             nx, ny = int(k * bw + fx * bw + rnd.uniform(-4, 4)), nail_y + rnd.randint(-3, 3)
-            for yy in range(int(rnd.uniform(30, 90))):            # rdzawy zaciek w dół
-                f = 0.6 * (1 - yy / 90)
-                for xx in (-2, -1, 0, 1, 2):
-                    X, Y = (nx + xx) % SIZE, (ny + 4 + yy) % SIZE
-                    g = f * (1 - abs(xx) / 3)
-                    r, gg, b = px[X, Y]
-                    px[X, Y] = (int(r + (120 - r) * g), int(gg + (58 - gg) * g), int(b + (30 - b) * g))
-            draw.ellipse((nx - 6, ny - 6, nx + 6, ny + 6), fill=(46, 30, 22))
-            draw.ellipse((nx - 5, ny - 5, nx + 4, ny + 4), fill=(112, 62, 36))
-            draw.ellipse((nx - 3, ny - 3, nx, ny), fill=(146, 88, 54))
+            draw.ellipse((nx - 5, ny - 5, nx + 5, ny + 5), fill=(136, 98, 62))
+            draw.ellipse((nx - 4, ny - 4, nx + 3, ny + 3), fill=(142, 144, 148))
+            draw.ellipse((nx - 3, ny - 3, nx, ny), fill=(206, 208, 212))
     big = Image.new("RGB", (SIZE * 3, SIZE * 3))
     for i in range(3):
         for j in range(3):
@@ -489,6 +487,75 @@ def concrete():
     return img.filter(ImageFilter.SMOOTH)
 
 
+def roof_tiles():
+    """Dachówka: rzędy karpiówek w wiązaniu (co drugi rząd przesunięty o pół), od dołu zaokrąglonych, z cieniem pod krawędzią."""
+    rnd = random.Random(1874)
+    dirt = tileable_noise(SIZE, 5, rnd)
+    grain = blurred_noise(rnd, 0.9)
+    cols, rows = 8, 8
+    tw, th = SIZE // cols, SIZE // rows
+    tone = [[(rnd.uniform(0.82, 1.12), rnd.uniform(-10, 12)) for _ in range(cols)] for _ in range(rows)]
+    img = Image.new("RGB", (SIZE, SIZE))
+    px = img.load()
+    round_from = th * 0.55                                  # stąd w dół dachówka się zwęża
+    for y in range(SIZE):
+        for x in range(SIZE):
+            row = y // th
+            for up in (0, 1):                               # widać dachówkę z tego rzędu albo (przy rogach) z następnego pod nią
+                r = (row + up) % rows
+                fx = (x + (tw // 2 if r % 2 else 0)) % SIZE
+                fy = y - row * th
+                u = (fx % tw) / tw * 2 - 1
+                if up:
+                    break
+                low = (fy - round_from) / (th - round_from)
+                edge = math.sqrt(max(0.0, 1 - low * low)) if low > 0 else 1.0
+                if abs(u) <= edge:
+                    break
+            k, warm = tone[r][fx // tw % cols]
+            v = k * (0.9 + 0.12 * grain[y][x]) * (0.84 + 0.26 * dirt[y][x])
+            v *= 1.0 - 0.16 * u * u                         # lekko wypukła
+            if up:
+                v *= 0.5                                    # w cieniu dachówki leżącej wyżej
+            else:
+                if abs(u) > 0.93 and low <= 0:
+                    v *= 0.55                               # szpara między dachówkami
+                gap = (edge - abs(u)) * tw / 2 if low > 0 else th
+                if gap < 3:
+                    v *= 1.18                               # jaśniejszy brzeg
+                if fy < 5:
+                    v *= 0.55 + 0.09 * fy                   # cień rzędu powyżej
+            px[x, y] = tuple(int(max(0, min(255, c * v))) for c in (186 + warm, 84 + warm * 0.6, 56 + warm * 0.3))
+    return img
+
+
+def tar_paper():
+    """Papa: szerokie pasy z drobną posypką, zakład na krawędzi każdego pasa i nierówne smugi lepiku."""
+    rnd = random.Random(1931)
+    stains = tileable_noise(SIZE, 4, rnd)
+    wave = tileable_noise(SIZE, 9, rnd)
+    grain = blurred_noise(rnd, 0.7)
+    sand = blurred_noise(rnd, 1.4)
+    strip = SIZE // 2                                       # pas = 1 kratka
+    img = Image.new("RGB", (SIZE, SIZE))
+    px = img.load()
+    for y in range(SIZE):
+        for x in range(SIZE):
+            v = 0.8 + 0.22 * stains[y][x] + 0.26 * (grain[y][x] - 0.5)
+            if sand[y][x] > 0.8:
+                v *= 1.22                                   # jaśniejsze ziarenka posypki
+            d = x % strip
+            tar = 9 + 9 * wave[y][x]
+            if d < 3:
+                v *= 1.25                                   # krawędź zakładu
+            elif d < 3 + tar:
+                v *= 0.5                                    # lepik wypłynął spod zakładu
+            if (y + (x // strip) * SIZE // 2) % SIZE < 4:
+                v *= 0.6                                    # koniec rolki
+            px[x, y] = tuple(int(max(0, min(255, c * v))) for c in (92, 95, 102))
+    return img
+
+
 def scope(size=1024):
     """Luneta: czarny kwadrat z przezroczystym kołem (promień 0,47), cienki czarny krzyż z przerwą
     w środku i grubszymi końcówkami, kreski podziałki, przyciemniony brzeg koła."""
@@ -522,13 +589,10 @@ def scope(size=1024):
 
 if __name__ == "__main__":
     os.makedirs(FOLDER, exist_ok=True)
-    if sys.argv[1:] == ["luneta"]:
-        path = os.path.join(FOLDER, "luneta.png")
-        scope().save(path)
-        print(path)
-        sys.exit()
-    for name, make in (("trawa.png", grass), ("cegly.png", bricks), ("deski.png", planks), ("miod.png", honeycomb), ("beton.png", concrete),
-                       ("luneta.png", scope)):
+    roofs = (("dachowka.png", roof_tiles), ("papa.png", tar_paper))
+    only = {"luneta": (("luneta.png", scope),), "dachy": roofs, "sciany": (("cegly.png", bricks), ("deski.png", planks))}.get(sys.argv[1] if len(sys.argv) == 2 else "")
+    for name, make in only or (("trawa.png", grass), ("cegly.png", bricks), ("deski.png", planks), ("miod.png", honeycomb), ("beton.png", concrete),
+                               *roofs, ("luneta.png", scope)):
         path = os.path.join(FOLDER, name)
         make().save(path)
         print(path)

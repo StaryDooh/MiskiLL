@@ -1,6 +1,6 @@
 # Miśki LL – problemy do rozwiązania i plany
 
-Stan na **27.12.2026, wersja 0.4.0.0**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
+Stan na **28.12.2026, wersja 0.4.0.5**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
 są opisane w `CHANGELOG.md`.
 
 **Jak czytać:** każda sprawa ma numer i jest rozbita na kroki, które można robić po kolei. W obrębie części najważniejsze są
@@ -17,8 +17,6 @@ na górze. Numer w nawiasie, np. (dawny 14), to numer z poprzedniej wersji tej l
 |----|--------|-----------|
 | V6 | Plan: serwer na VPS w internecie | 🌐 |
 | V8–V9 | Plan: serwery publiczne (zabezpieczenia, wspólna lista) | 🌐 |
-| P5 | Betonowe ściany w edytorze map | 🟢 |
-| P6 | Dachy w edytorze map, z wejściem po schodach | 🟢 |
 | P7 | Skórki: inny wygląd postaci, uli i beczułek | 🟢 |
 | V5 | Odłożone: serwer na Windows Server | 🟢 |
 
@@ -125,29 +123,6 @@ coś „napisać” tylko nickiem albo nazwą mapy czy serwera.
 
 # Część 5. Plany rozwoju gry
 
-### P5. Betonowe ściany w edytorze map
-> Dodanie do edytora map betonowych ścian.
-
-Dziś ściany mogą być z cegły, drewna albo miodu, a z betonu są tylko podłogi, podwyższenia i schody.
-1. Nowy znak ściany w formacie mapy i w edytorze: przycisk „Ściana: beton” obok pozostałych, z kolorem innym niż betonowa podłoga.
-2. Gra rysuje taką ścianę gotową teksturą `tekstury/beton.png`. Serwer i boty traktują ją jak każdą inną ścianę.
-3. Nowa wersja formatu mapy (7), bo starsza gra nie zna tego znaku. Do sprawdzenia, czy trzeba też podnieść wersję protokołu.
-4. Testy: mapa z betonową ścianą na parterze i na piętrze, zapis i ponowne wczytanie w edytorze, stare mapy bez zmian.
-
-### P6. Dachy w edytorze map
-> Dodanie do edytora map dachów (na które będzie można wejść po schodach).
-
-Dziś płaski dach da się tylko udawać: nad budynkiem maluje się podłogę następnego piętra, a schody robi się piętro niżej. Nad piętrem 2
-nie da się tego zrobić, bo mapa ma najwyżej parter i dwa piętra.
-1. Narzędzie „Dach” w edytorze: przykrywa zaznaczony budynek i zostawia otwór nad schodami. Dach ma własny wygląd, np. dachówkę albo papę.
-2. Dach nad piętrem 2, czyli dodatkowy poziom tylko na dachy. Trzeba sprawdzić wysokość ścian „do nieba”, boty i szybkość gry.
-3. Brzeg dachu: niski murek albo otwarta krawędź, z której można zeskoczyć.
-4. Sprawdzenie mapy w edytorze: czy na każdy dach da się wejść i czy miś mieści się na schodach pod nim.
-5. Boty wchodzą na dach i z niego schodzą, a kulki przez dach nie przelatują.
-6. Nowa wersja formatu mapy. Najlepiej zrobić to razem z P5, żeby format zmienić tylko raz.
-
-**Decyzja autora:** czy dachy mają być tylko płaskie (prostsze, propozycja na początek), czy także spadziste.
-
 ### P7. Skórki jako dodatki do gry
 > Czy możliwe będzie dodanie mechanizmu skórek, które zmienią wygląd miśków na inne postacie oraz uli i beczek z miodem na apteczki
 > i zwykłe beczki? Gracz mógłby zmieniać wygląd gry instalując je w formie odpowiedniego dodatku do gry.
@@ -189,6 +164,5 @@ Tylko gdyby ktoś chciał postawić serwer na Windows Server. Paczka jest gotowa
 
 1. Serwer na VPS: V6.
 2. Serwery publiczne: V8 (zabezpieczenia), na końcu V9 (wspólna lista).
-3. Betonowe ściany (P5) i dachy (P6) nie zależą od serwerów, więc można je zrobić w dowolnej chwili, najlepiej razem.
-4. Skórki (P7) też są niezależne, ale to duża praca. Zacząć od punktów 1 i 2.
-5. Windows Server (V5) tylko w razie potrzeby.
+3. Skórki (P7) nie zależą od serwerów, ale to duża praca. Zacząć od punktów 1 i 2.
+4. Windows Server (V5) tylko w razie potrzeby.

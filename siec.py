@@ -21,7 +21,7 @@ import threading
 import time
 
 import settings
-from common import DISCOVERY_PORT, GAME_PAGE, GAME_PORT, GAME_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode, encode, quiet_udp_errors
+from common import DISCOVERY_PORT, GAME_PAGE, GAME_PORT, GAME_VERSION, MAP_VERSION, MODE_SHORT, PROTOCOL_VERSION, clean_text, clock, decode, encode, quiet_udp_errors
 
 BEACON_TYPE = "miski-ll"
 READ_PACKETS = 256          # 0.3.0.13: najwięcej pakietów odebranych przez grę za jednym razem...
@@ -451,7 +451,7 @@ class ServerProbe:
             self._done("off", "nie odpowiada")
         elif now >= self.next_send:
             self.next_send = now + self.RETRY
-            hello = {"t": "hello", "v": self.protocol, "name": "", "map": "", "sid": self.sid}
+            hello = {"t": "hello", "v": self.protocol, "name": "", "map": "", "mf": MAP_VERSION, "sid": self.sid}
             if self.token:
                 hello["k"] = self.token
                 if self.key:

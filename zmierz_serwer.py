@@ -33,7 +33,7 @@ SMOOTH_MS = 100             # tyle ruchu gra ma w zapasie (INTERP_TICKS = 3): kr
 
 # --- udawani gracze (osobny proces, żeby nie obciążali wątku serwera) -----
 def run_players(port, count):
-    from common import MOVE_SPEED, PROTOCOL_VERSION, TICK_RATE, clock, decode, encode, player_from_list
+    from common import MAP_VERSION, MOVE_SPEED, PROTOCOL_VERSION, TICK_RATE, clock, decode, encode, player_from_list
     server = (LOCAL, port)
     socks = []
     for _ in range(count):
@@ -55,7 +55,7 @@ def run_players(port, count):
                 if i not in ready or me is None:
                     if now >= next_hello:
                         s.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": f"Pomiar {i + 1}", "map": sha,
-                                         "sid": f"{i:016x}", "k": tokens[i]}), server)
+                                         "mf": MAP_VERSION, "sid": f"{i:016x}", "k": tokens[i]}), server)
                     continue
                 if seq % 10 == i % 10:              # miś utknął na ścianie – skręca
                     old = last_pos.get(i)

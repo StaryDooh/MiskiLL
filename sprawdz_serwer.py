@@ -31,6 +31,7 @@
 26. Osobny folder danych (--dane), ustawienie rozglaszaj i rozmiar dzienników (0.3.0.28).
 27. Komunikat o innej wersji, szukanie adresu serwera w tle i strzał przy opóźnieniu 200 ms (0.3.0.29).
 28. Samoaktualizacja gry (0.4.0.0) z udawaną stroną wydań: opis wydania, pobranie, suma kontrolna, zepsute i obce pliki.
+29. Płaskie dachy (0.4.0.2): zapis i odczyt, wejście po schodach aż nad piętro 2, murek i otwarta krawędź, kulki, boty.
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
 Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
@@ -38,6 +39,7 @@ Komunikaty są bez polskich znaków (konsola Windows).
 """
 import contextlib
 import functools
+import glob
 import hashlib
 import http.server
 import importlib.util
@@ -63,6 +65,7 @@ TEMP = tempfile.mkdtemp(prefix="miski-test-")
 os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = TEMP      # przed importem serwera: ustawienia i blokady
 
 import aktualizacja  # noqa: E402
+import common  # noqa: E402
 import mapa  # noqa: E402
 import server  # noqa: E402
 import settings  # noqa: E402
@@ -1864,6 +1867,164 @@ def test_broken_bot():
     close(game)
 
 
+def test_concrete_walls():
+    """0.4.0.1: betonowa ściana ('C') na parterze i na piętrze działa jak każda inna, stare mapy zostają bez zmian, a gra,
+    która jej nie zna, dostaje odmowę z numerem wersji (wtedy proponuje aktualizację), a nie mapę, której nie wczyta."""
+    all_maps = [mapa.load_file(path) for path in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapy", "*.json"))]
+    old_maps = [m for m in all_maps if not m.has_roofs and not any("C" in row for story in m.stories for row in story.tiles)]
+    check(len(old_maps) > 5 and all(m.to_dict()["version"] == 6 for m in old_maps), "mapy bez betonowych scian i dachow: dalej format 6")
+    plain = mapa.load_file(mapa.find_map("domki_64_64"))
+    data = plain.to_dict()
+    for story in data["stories"]:
+        inner = [row[0] + row[1:-1].replace("W", "C").replace("#", "C") + row[-1] for row in story["tiles"][1:-1]]
+        story["tiles"] = [story["tiles"][0], *inner, story["tiles"][-1]]      # brzeg mapy jest zawsze z cegły
+    data["version"] = 7
+    concrete = mapa.GameMap.from_dict(data)
+    check(all("C" in "".join(st.tiles) for st in concrete.stories[:2]) and concrete.to_dict() == data, "betonowe sciany na parterze i pietrze: zapis i odczyt, format 7")
+    check(concrete.columns == plain.columns and concrete.surfaces == plain.surfaces and concrete.parapets == plain.parapets
+          and mapa.playable_modes(concrete) == mapa.playable_modes(plain), "beton zatrzymuje misie i kulki tak samo jak cegla")
+    sent = []
+    for known, name in (({}, "0.4.0.0"), ({"mf": 6}, "format 6"), ({"mf": "x"}, "zle pole"), ({"mf": 7}, "nowa")):
+        game = new_server()
+        game.send = lambda data, addr: sent.append(decode(data)) or True
+        sent.clear()
+        game.handle({**hello(game), "map": "", **known}, PLAYER)
+        check(sent[-1]["t"] == "map", f"mapa bez betonu jest dla kazdej gry ({name})")
+        game.handle({**hello(game), **known}, PLAYER)
+        joined = PLAYER in game.players
+        game.switch_map(concrete, server.MapPackage(concrete))
+        sent.clear()
+        game.handle({**hello(game), "map": "", **known}, PLAYER)
+        if name == "nowa":
+            check(joined and sent[-1]["t"] == "map" and PLAYER in game.players, "nowa gra dostaje mape z betonem")
+        else:
+            check(joined and rejected_version(sent[-1].get("why")) and PLAYER not in game.players, f"stara gra ({name}) dostaje odmowe po zmianie mapy")
+            sent.clear()
+            game.handle({**hello(game), "map": "", **known}, PLAYER)
+            check(rejected_version(sent[-1].get("why")) and not game.humans(), "...i przy wejsciu na serwer")
+        close(game)
+
+
+def roof_map(edge):
+    """Domek 10x6 na mapie 16x10: parter, dwa piętra i dach z papy nad piętrem 2; schody na zmianę w dwóch rzędach.
+    edge – kratki brzegu dachu: "=" murek, "." otwarta krawędź."""
+    w, h, stories = 16, 10, []
+    for k in range(4):
+        tiles = [["#" if x in (0, w - 1) or y in (0, h - 1) else "-" if k else "." for x in range(w)] for y in range(h)]
+        heights = [["0"] * w for _ in range(h)]
+        floors = [["d"] * w for _ in range(h)]
+        for y in range(2, 8):
+            for x in range(3, 13):
+                rim = x in (3, 12) or y in (2, 7)
+                tiles[y][x] = "." if not rim else edge if k == 3 else "W"
+                floors[y][x] = "a" if k == 3 else "d"
+        for i in range(6):                      # schody w górę i otwór nad schodami z niższego piętra
+            if k < 3:
+                heights[3 + k % 2][5 + i] = str(i + 1)
+            if k and i:
+                tiles[3 + (k - 1) % 2][5 + i] = "-"
+        if k == 0:
+            tiles[5][3] = "."
+            tiles[1][1], tiles[8][14] = "b", "p"
+        stories.append({"tiles": ["".join(row) for row in tiles], "heights": ["".join(row) for row in heights],
+                        "floors": ["".join(row) for row in floors]})
+    return {"format": "miski-ll-mapa", "version": 8, "name": "Dach", "author": "", "width": w, "height": h,
+            "modes": [MODE_DM, MODE_TDM], "stories": stories}
+
+
+def walk(m, x, y, z, angle, steps=120):
+    """Miś idzie prosto przez steps ticków bez skakania; zwraca, gdzie stanął."""
+    for _ in range(steps):
+        x, y = m.move_with_collision(x, y, math.cos(angle) * 0.15, math.sin(angle) * 0.15, z)
+        z = m.ground_height(x, y, z)
+    return x, y, z
+
+
+def test_roofs():
+    """0.4.0.2: płaski dach nad piętrem 2."""
+    data = roof_map("=")
+    m, opened = mapa.GameMap.from_dict(data), mapa.GameMap.from_dict(roof_map("."))
+    check(m.to_dict() == data and mapa.playable_modes(m) == [MODE_DM, MODE_TDM], "dach nad pietrem 2: zapis i odczyt, format 8")
+    for change, what in (({"tiles": lambda row: row[:5] + "W" + row[6:]}, "sciany"), ({"heights": lambda row: row[:5] + "1" + row[6:]}, "podwyzszenia")):
+        bad = json.loads(json.dumps(data))
+        for field, edit in change.items():
+            bad["stories"][3][field][5] = edit(bad["stories"][3][field][5])
+        try:
+            mapa.GameMap.from_dict(bad)
+            check(False, f"nad pietrem 2 nie wolno stawiac: {what}")
+        except ValueError:
+            check(True, f"nad pietrem 2 nie wolno stawiac: {what}")
+    top, stairs = 9.0, []
+    for k in range(3):                          # po schodach: na każdym piętrze prosto przez wszystkie stopnie
+        x, y, z = walk(m, 4.5, 3.5 + k % 2, 3.0 * k, 0.0)
+        stairs.append(round(z, 2))
+        x, y, z = walk(m, x, y, z, math.pi)
+        stairs.append(round(z, 2))
+    check(stairs == [3.0, 0.0, 6.0, 3.0, 9.0, 6.0], f"mis wchodzi po schodach na pietra i na dach i z nich schodzi ({stairs})")
+    start = m.spawn_points[0]
+    path = m.find_path(start[0], start[1], 11.5, 5.5, start[2], top)
+    back = m.find_path(11.5, 5.5, start[0], start[1], top, start[2])
+    check(path and back, "boty znaja droge na dach i z powrotem")
+    edge = 8 - common.EDGE_WIDTH - 0.22         # środek misia opartego o murek na dolnym brzegu dachu (y = 8)
+    check(walk(m, 8.5, 5.5, top, math.pi / 2)[1:] != walk(opened, 8.5, 5.5, top, math.pi / 2)[1:]
+          and edge - 0.15 <= walk(m, 8.5, 5.5, top, math.pi / 2)[1] <= edge and walk(m, 8.5, 5.5, top, math.pi / 2)[2] == top
+          and walk(opened, 8.5, 5.5, top, math.pi / 2)[2] == 0.0,
+          "murek zatrzymuje misia na dachu, a z otwartej krawedzi mozna zeskoczyc")
+    # 0.4.0.3: cienki murek o połowę niższy – da się na niego wskoczyć i strzelać nad nim stromo w dół
+    rail = top + common.EDGE_HEIGHT
+    x, y, z = 8.5, edge, top
+    vz, highest, stood = common.JUMP_SPEED, top, False
+    for _ in range(60):                         # skok w stronę krawędzi: najpierw na murek, stamtąd krok i spadek na ziemię
+        x, y = m.move_with_collision(x, y, 0, 0.02 if not stood else 0.1, z)
+        vz -= common.GRAVITY / 60
+        ground = m.ground_height(x, y, z)
+        z = max(ground, z + vz / 60)
+        vz = 0.0 if z <= ground else vz
+        highest, stood = max(highest, z), stood or z == rail
+    check(stood and highest < top + 1 and y > 8.22 and z < top, "na murek da sie wskoczyc, a z niego zeskoczyc na ziemie")
+    check(m.move_with_collision(8.5, edge, 0, 0.1, top + 0.4) == (8.5, edge)
+          and m.move_with_collision(8.5, edge, 0, 0.1, rail) == (8.5, edge + 0.1), "murek zatrzymuje misia tylko ponizej swojego wierzchu")
+    check(m.move_with_collision(8.5, 7.8, 0, -0.1, top)[1] < 7.8, "mis stojacy w murku moze z niego wyjsc")
+    pitch, eye = -math.radians(55), top + 1.25
+    down = m.trace_shot(8.5, edge, eye, math.pi / 2, pitch)
+    check(abs(edge + down - 9) < 0.01 and eye + math.tan(pitch) * down < top - 0.6, "zza murka da sie strzelac stromo w dol, tuz przy budynku")
+    low = m.trace_shot(8.5, 6.5, top + 0.3, math.pi / 2, 0.0)
+    check(abs(low - (1.5 - common.EDGE_WIDTH)) < 1e-6 and abs(m.trace_shot(8.5, 8.5, top + 0.3, -math.pi / 2, 0.0) - 0.5) < 1e-6
+          and m.trace_shot(8.5, 6.5, rail + 0.05, math.pi / 2, 0.0) > 2, "kulki odbijaja sie od murka, a nad nim leca dalej")
+    outside = roof_map("=")                     # ostatni stopień schodów z zewnątrz (2, 5): przy nim nie ma murka, obok jest
+    story = outside["stories"][2]
+    story["tiles"][5], story["heights"][5] = "#-." + story["tiles"][5][3:], "006" + story["heights"][5][3:]
+    gate = mapa.GameMap.from_dict(outside)
+    check((3, 5) not in gate.rails and (3, 4) in gate.rails and walk(gate, 2.5, 5.5, top, 0.0)[0] > 5
+          and walk(gate, 6.5, 5.5, top, math.pi)[0] < 2.6, "przy szczycie schodow z zewnatrz murek zostawia przejscie")
+    stuck, rng = 0, random.Random(8)            # losowy bieg po domku: miś nigdy nie klinuje się pod stropem
+    x, y, z = 4.5, 5.5, 0.0
+    for i in range(20000):
+        if i % 15 == 0:
+            angle = rng.uniform(0, 2 * math.pi)
+        x, y = m.move_with_collision(x, y, math.cos(angle) * 0.15, math.sin(angle) * 0.15, z)
+        z = m.ground_height(x, y, z)
+        stuck += m._blocked(x, y, 0.22, z)
+    check(not stuck, f"mis biegajacy po schodach nigdy nie klinuje sie pod stropem ({stuck})")
+    hits = []
+    for _ in range(3000):                       # kulki z góry i z dołu w losowe miejsca dachu, z dala od otworu na schody
+        x, y, a = rng.uniform(4.1, 11.9), rng.uniform(5.1, 6.9), rng.uniform(0, 2 * math.pi)
+        for z, pitch in ((top + 1.25, -1.45), (top - 0.8, 1.45)):
+            dist = m.trace_shot(x, y, z, a, pitch)
+            hits.append(z + math.tan(pitch) * dist >= top - 0.01 if pitch < 0 else z + math.tan(pitch) * dist <= top - 0.19)
+    check(all(hits), "kulki nie przelatuja przez dach ani z gory, ani z dolu")
+
+    game = new_server()
+    game.send = lambda data, addr: True
+    game.switch_map(m, server.MapPackage(m))
+    known = {**hello(game), "map": "", "mf": 7}
+    sent = []
+    game.send = lambda data, addr: sent.append(decode(data)) or True
+    game.handle(known, PLAYER)
+    check(rejected_version(sent[-1].get("why")), "gra 0.4.0.1 dostaje na mapie z dachem odmowe z numerem wersji")
+    close(game)
+
+
 def test_map_index():
     """0.3.0.14: spis map do głosowania nie wczytuje plików, które gra już zna."""
     server.map_choices()
@@ -2584,6 +2745,8 @@ def main():
         test_map_change()
         test_return_after_map_change()
         test_broken_bot()
+        test_concrete_walls()
+        test_roofs()
         test_map_index()
         test_write_file()
         test_crash_log()

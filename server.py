@@ -60,7 +60,7 @@ from ai import BOT_NAMES, DEFAULT_LEVEL, LEVEL_MAX, LEVEL_MIN, BotBrain, clamp_l
 from common import (
     BEAR_HEIGHT, BEAR_SPACING, BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, CLIENT_TIMEOUT, GHOST_SILENCE, IDLE_TIMEOUT, MAX_PER_ADDRESS, MAX_PLAYERS, DISCOVERY_PORT, EYE_HEIGHT, 
     GAME_PORT, GAME_VERSION, HIT_RADIUS, MAX_HP, MAX_JUMP_Z,
-    TEST_BUILD, MAP_REQUEST_PARTS, MAX_SHOT_RANGE, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_SHORT, MODE_TDM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
+    TEST_BUILD, MAP_REQUEST_PARTS, PLAIN_MAP_VERSION, MAX_SHOT_RANGE, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_NAMES, MODE_SHORT, MODE_TDM, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME, ROUND_END_PAUSE,
     FRAG_LIMIT, ROUND_MODES, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, TEAMPLAY_MODES, TEAM_BROWN, TEAM_NAMES, TEAM_POLAR, TICK_RATE, VOTE_DELAY, VOTE_MAPS, VOTE_TIME,
     HEALTH_CHAR, HEALTH_PICKUP, ITEM_RESPAWN, ITEM_TOUCH, ITEM_WEAPONS, AMMO_PICKUP, AMMO_MAX, DROP_LIFE, SHOTGUN_RANGE,
     WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_BAZOOKA,
@@ -1408,6 +1408,16 @@ class GameServer:
         if len(data) <= size:
             self.send(data, addr)
 
+    @staticmethod
+    def version_refusal():
+        # gra czyta z tego tekstu numer wersji (siec.rejected_version), więc nie zmieniać go bez potrzeby
+        return {"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}
+
+    def map_too_new(self, msg):
+        """Czy gra nie wczyta mapy serwera. "mf" = najnowszy format mapy, jaki zna gra; 0.4.0.0 go nie podaje i zna 6."""
+        known = msg.get("mf", PLAIN_MAP_VERSION)
+        return (known if isinstance(known, int) else PLAIN_MAP_VERSION) < self.map_package.format
+
     def password_fits(self, msg):
         proof = msg.get("pw")
         return not self.password_key or (isinstance(proof, str) and hmac.compare_digest(
@@ -1471,8 +1481,7 @@ class GameServer:
         t = msg.get("t")
         key = msg.get("k")
         if t == "hello" and msg.get("v") != PROTOCOL_VERSION:
-            # gra czyta z tego tekstu numer wersji (siec.rejected_version), więc nie zmieniać go bez potrzeby
-            self.answer_stranger({"t": "reject", "why": f"Inna wersja gry (serwer {GAME_VERSION})"}, size or len(encode(msg)), addr)
+            self.answer_stranger(self.version_refusal(), size or len(encode(msg)), addr)
             return
         if not isinstance(key, str) or not hmac.compare_digest(key.encode("utf-8", "replace"), self.token(addr).encode()):
             if t == "hello":                        # pierwszy pakiet: gra powtórzy go ze znacznikiem
@@ -1501,6 +1510,9 @@ class GameServer:
                     self.send(encode(self.signed({"t": "reject", "why": full, "full": 1})), addr)
                     return
                 if msg.get("map") != self.map_package.sha:
+                    if self.map_too_new(msg):
+                        self.send(encode(self.signed(self.version_refusal())), addr)
+                        return
                     # klient nie ma jeszcze naszej mapy: podajemy nazwę i skrót, resztę pobierze sam
                     # ("mapget"); do gry wejdzie dopiero z mapą – nikt nie strzela do pobierającego
                     self.send(encode(self.signed(self.map_package.info())), addr)
@@ -1525,6 +1537,11 @@ class GameServer:
             else:
                 p.last_seen = clock()
                 if msg.get("map") != self.map_package.sha:
+                    if self.map_too_new(msg):        # po głosowaniu weszła mapa, której ta gra nie wczyta
+                        self.send(encode(self.signed(self.version_refusal())), addr)
+                        self.remove(addr, f"{p.name} wychodzi (gra jest za stara na tę mapę)")
+                        self.sync_bots()
+                        return
                     # po głosowaniu serwer ma nową mapę: gracz pobiera ją jak przy wejściu na serwer
                     self.send(encode(self.signed(self.map_package.info())), addr)
                     return

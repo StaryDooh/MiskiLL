@@ -24,8 +24,10 @@ SNIPER_MUZZLE_Z = 0.7
 SNIPER_BARREL_Y = 0.0
 
 BEAR_COLORS = [
-    (139, 90, 43), (240, 240, 235), (60, 60, 60), (205, 133, 63),
-    (120, 72, 40), (222, 184, 135), (95, 60, 35), (170, 110, 60),
+    # 0.4.0.1: brązy jaśniejsze (najciemniejszy był 95, 60, 35), bo ciemne misie ginęły na tle ścian
+    # 0.4.0.4: beżowy miś (228, 192, 144) jest miodowożółty, bo ginął na tle jasnych desek
+    (200, 138, 76), (240, 240, 235), (60, 60, 60), (222, 150, 74),
+    (184, 116, 70), (250, 200, 72), (172, 120, 82), (212, 156, 98),
 ]
 
 Entity = Mesh = Text = Vec3 = color = KOLOR_SHADER = shared_model = None   # ustawiane w init()
@@ -108,6 +110,24 @@ def blocks_mesh(cells, y0, y1):
             verts += [(ix + x, y1 if up else y0, iy + z) for x, up, z in corners]
             norms += [normal] * 4
             uvs += corner_uvs
+            tris += (i, i + 1, i + 2, i + 2, i + 3, i)
+    return Mesh(vertices=verts, triangles=tris, normals=norms, uvs=uvs)
+
+
+def rails_mesh(rails):
+    """Jedna siatka z murków dachu (GameMap.rails): prostopadłościany bez spodu, bo stoją na dachu (0.4.0.3)."""
+    verts, tris, norms, uvs = [], [], [], []
+    for _, _, x0, z0, x1, z1, y0, y1 in rails:
+        for normal, corners in (
+                ((0, 0, -1), ((x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0))),
+                ((0, 0, 1), ((x1, y0, z1), (x0, y0, z1), (x0, y1, z1), (x1, y1, z1))),
+                ((-1, 0, 0), ((x0, y0, z1), (x0, y0, z0), (x0, y1, z0), (x0, y1, z1))),
+                ((1, 0, 0), ((x1, y0, z0), (x1, y0, z1), (x1, y1, z1), (x1, y1, z0))),
+                ((0, 1, 0), ((x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)))):
+            i = len(verts)
+            verts += corners
+            norms += [normal] * 4
+            uvs += ((0, 0), (1, 0), (1, 1), (0, 1))
             tris += (i, i + 1, i + 2, i + 2, i + 3, i)
     return Mesh(vertices=verts, triangles=tris, normals=norms, uvs=uvs)
 

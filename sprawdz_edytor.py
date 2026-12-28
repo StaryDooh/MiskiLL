@@ -6,6 +6,7 @@ w Node.js i dla każdej mapy z folderu mapy/ (wszystkie tryby) oraz dla wielu je
 (ściany, wysokości, usunięte starty, flagi i ule) porównuje werdykt: „da się grać” / „nie da się”.
 
 Od 0.2.2.0 w odmianach pojawiają się też beczułki ('+'), a od 0.3.0.0 w trybie bomby ule przestawione w losowe miejsca.
+Od 0.4.0.2 część odmian dostaje losowe dachy (także nad piętrem 2), z murkami i otworami w złych miejscach.
 
 Uruchomienie:  python sprawdz_edytor.py [ile_odmian_na_mapę=40] [kawałek nazwy pliku mapy – tylko te mapy]
 Kod wyjścia 0 = edytor i gra zgadzają się wszędzie, 1 = są różnice (wypisuje przykłady), 2 = brak Node.js.
@@ -24,7 +25,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
-from common import GameMap  # noqa: E402
+from common import MAP_VERSION, MAX_STORIES, GameMap  # noqa: E402
 import mapa  # noqa: E402
 
 JS_START = '"use strict";'
@@ -35,15 +36,17 @@ const document = { getElementById: () => ({ innerHTML: "", value: "" }) };
 const cases = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
 const out = [];
 for (const c of cases) {
-  let msgs = [], ok;
+  let msgs = [], ok, model = null;
   try {
     map = fromJSON(c.data); for (const [k] of MODES) map[k] = c.mode === k; world = buildWorld(map);
     const holder = { innerHTML: "" };
     document.getElementById = () => holder;
     ok = check();
+    model = [toJSON(map).version, world.cols.map(row => row.map(col => col.map(([lo, hi]) => [lo, hi]))),
+      [...world.rails].map(([id, found]) => [...id.split(",").map(Number), found])];
     msgs = [...holder.innerHTML.matchAll(/<li class="bad">(.*?)<\/li>/g)].map(m => m[1]);
   } catch (e) { ok = null; msgs = ["wyjątek: " + e.message]; }
-  out.push({ ok, msgs });
+  out.push({ ok, msgs, model });
 }
 process.stdout.write(JSON.stringify(out));
 """
@@ -79,9 +82,9 @@ def mutate(data, rng, mode):
         heights = [list(r) for r in st.get("heights") or ["0" * w] * h]
         kind = rng.random()
         if kind < 0.35:
-            tiles[y][x] = rng.choice("#WM")
+            tiles[y][x] = rng.choice("#WMC")
         elif kind < 0.7:
-            if tiles[y][x] not in "#WM-":
+            if tiles[y][x] not in "#WMC-":
                 heights[y][x] = str(rng.randint(0, 6))
         elif kind < 0.85:
             tiles[y][x] = rng.choice(".+") if k == 0 or tiles[y][x] != "-" else "-"
@@ -92,6 +95,23 @@ def mutate(data, rng, mode):
                         tiles[yy][xx] = "."
         st["tiles"] = ["".join(r) for r in tiles]
         st["heights"] = ["".join(r) for r in heights]
+    if "stories" in d and rng.random() < 0.5:       # dach: prostokąt na następnym piętrze, z murkiem na brzegu i dziurami
+        k = rng.randint(1, len(stories))
+        if k <= MAX_STORIES:
+            if k == len(stories):
+                stories.append({"tiles": ["#" * w] + ["#" + "-" * (w - 2) + "#"] * (h - 2) + ["#" * w],
+                                "heights": ["0" * w] * h, "floors": ["d" * w] * h})
+            d["version"] = MAP_VERSION
+            x0, y0 = rng.randint(1, w - 3), rng.randint(1, h - 3)
+            x1, y1 = min(w - 2, x0 + rng.randint(2, 12)), min(h - 2, y0 + rng.randint(2, 12))
+            tiles, floors = [list(r) for r in stories[k]["tiles"]], [list(r) for r in stories[k]["floors"]]
+            edge, kind, holes = rng.random() < 0.5, rng.choice("ra"), rng.random() * 0.3
+            for y in range(y0, y1 + 1):
+                for x in range(x0, x1 + 1):
+                    if tiles[y][x] == "-" and rng.random() >= holes:
+                        tiles[y][x] = "=" if edge and (x in (x0, x1) or y in (y0, y1)) else "."
+                        floors[y][x] = kind
+            stories[k]["tiles"], stories[k]["floors"] = ["".join(r) for r in tiles], ["".join(r) for r in floors]
     if mode == "bomb" and rng.random() < 0.6:       # ul w innym miejscu (czasem ciasnym albo odciętym)
         hive = rng.choice("12")
         for st in stories:
@@ -135,7 +155,13 @@ def main(argv):
     differ, ok_count = [], 0
     for (label, data, mode), js in zip(cases, js_out):
         py_ok, py_msgs = python_verdict(data, mode)
-        if py_ok == js["ok"]:
+        same = py_ok == js["ok"]
+        if same and py_ok is not None:              # 0.4.0.2: także ten sam format, te same słupki kratek i murki dachów
+            gm = GameMap.from_dict(copy.deepcopy(data))
+            columns = [[[list(seg) for seg in col] for col in row] for row in gm.columns]
+            rails = [[x, y, [list(rail) for rail in found]] for (x, y), found in gm.rails.items()]
+            same = [gm.format_version, columns, rails] == js["model"]
+        if same:
             ok_count += 1
         else:
             differ.append((label, py_ok, py_msgs, js["ok"], js["msgs"]))

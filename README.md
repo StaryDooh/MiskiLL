@@ -13,7 +13,7 @@ Historia zmian: [CHANGELOG.md](CHANGELOG.md).
 - cztery tryby: **przechwytywanie flagi**, **walka drużynowa**, **każdy na każdego** i **podkładanie bomby**; po meczu gracze głosują na tryb i mapę,
 - sześć broni na kolorowe kulki: psikacz, pompka, szturmak, polewaczka, bazia i snajpa,
 - beczułki z miodkiem, które dodają misiowi zdrowia,
-- 12 map, część z jednym albo dwoma piętrami, i **edytor map** w przeglądarce; nową mapę gracze dostają od serwera sami,
+- 16 map, część z jednym albo dwoma piętrami i z dachami, po których da się chodzić, i **edytor map** w przeglądarce; nową mapę gracze dostają od serwera sami,
 - okno serwera: tryb i pasująca do niego mapa, boty i ich poziom, podział na drużyny, blokowanie graczy,
 - gra sama znajduje serwery w sieci lokalnej i pamięta serwery z internetu; instalator dla Windows.
 
@@ -344,6 +344,7 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
   mapy – też pytanie. Mapa ma od 8×8 do 64×64 kratek. Starą, mniejszą mapę
   gra i edytor dalej wczytują, ale przed zapisem w edytorze trzeba ją powiększyć.
 - **Bronie i beczułki** – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Snajpa** (`N`) to podłoga, na której leży ta broń do podniesienia. **Beczułka miodu** (`+`, klawisz `M`) działa tak samo: podłoga, na której stoi beczułka z miodkiem.
+- **Ściany** – cegła, drewno, miód i beton (klawisz `B`). Różnią się tylko wyglądem, a przy miodzie latają pszczółki. Brzeg mapy jest zawsze z cegły.
 - **Ule** – `Ul A` i `Ul B`: miejsca na bombę, po jednym na mapie. Ul to przeszkoda wysoka jak miś, stoi na mapie w każdym trybie. Sprawdzenie
   mapy pilnuje, żeby dało się do niego dojść, i podpowiada, gdy jedna drużyna ma do uli dużo dalej niż druga.
 - **Parter, Piętro 1 i Piętro 2** – zakładki nad siatką (albo klawisz `P`). Każde piętro maluje się osobno.
@@ -356,6 +357,15 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
   (z parteru na piętro 1, z piętra 1 na piętro 2).
 - Ściana (na parterze albo piętrze 1), nad którą nie ma wyższego piętra, kończy się **murkiem** 1 m nad podłogą następnego piętra: z piętra widać
   cały parter i można strzelać w dół, ale na murek nie da się wejść ani wskoczyć. Wyższą ścianę stawia się na piętrze.
+- **Dachy** – wejdź na piętro, na którym stoi budynek, wybierz **Dach nad budynkiem** (klawisz `D`) i przeciągnij myszą po budynku razem ze
+  ścianami. Płaski dach przykryje go i zostawi otwór nad schodami. Prawy przycisk zdejmuje dach. Pokrycie to dachówka albo papa, a brzeg to niski murek
+  albo otwarta krawędź. Murek jest cienki i zatrzymuje idącego misia, ale można na niego wskoczyć i strzelać nad nim w dół. Budynek w kształcie litery L
+  przykrywa się dwoma prostokątami – murek między nimi sam zniknie.
+  - Wejście na dach to schody 1…6 w budynku albo obok niego, tak samo jak na piętro. Murek zostawia przejście przy szczycie schodów (poziomy 5 i 6).
+  - Dach leży na następnym piętrze: w jego zakładce stawia się na nim starty, bronie i beczułki albo poprawia pojedyncze kratki
+    (podłogi „Dachówka” i „Papa”, „Murek dachu”, „Pusto”).
+  - Dachy nad piętrem 2 mają osobną zakładkę **Dachy**. Są tam tylko dachy, bez ścian i podwyższeń.
+  - Gdy na mapie jest dach, ściany na tym samym poziomie co budynek, nad którymi nic nie ma, kończą się murkiem (jak na mapach z piętrem).
 - **Tryby gry** – zaznacz, do jakich trybów przeznaczasz mapę: „każdy na każdego”, „walka drużynowa”,
   „przechwytywanie flagi”, „podkładanie bomby” – każdy osobno. Dopóki nie ma żadnego, edytor pokazuje nad mapą przypomnienie.
   Do walki drużynowej wystarczą starty obu drużyn (flagi, jeśli są na mapie, są wtedy ukryte), do przechwytywania
@@ -367,11 +377,11 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 - **Powiększanie:** kółko myszy nad mapą (w miejscu kursora), przyciski **−** / **+** albo klawisze `-` / `+`;
   **Cała mapa** wraca do widoku całości. Powiększoną mapę przesuwa się środkowym przyciskiem myszy, spacją z lewym przyciskiem,
   strzałkami albo paskami przewijania.
-- **Rodzaj podłogi** (tylko wygląd): na parterze trawa, beton albo deski, na piętrze deski albo beton. Wybierz rodzaj i rysuj –
+- **Rodzaj podłogi** (tylko wygląd): na parterze trawa, beton albo deski, na piętrze deski, beton, dachówka albo papa. Wybierz rodzaj i rysuj –
   narzędzie „Podłoga” maluje od razu wybranym. **Zmień tylko rodzaj** zmienia gotową podłogę, a starty, flagi, bronie, beczułki i ściany zostawia.
 - **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa drużynowa jest uczciwa.
 - Po prawej jest obracany podgląd 3D (z piętrem albo bez) i **Sprawdzenie mapy** (flagi, starty, czy da się dojść
-  do flag także po schodach, czy na całe piętro da się wejść, czy miś mieści się pod stropem).
+  do flag także po schodach, czy na całe piętro i na każdy dach da się wejść, czy miś mieści się pod stropem i na schodach).
 - **Zapisz mapę** zapisuje plik `.json`. Włóż go do folderu **`Dokumenty\MiskiLL\mapy`** (skrót „Moje mapy”
   w menu Start) albo do folderu `mapy` obok serwera i uruchom serwer:
   wybierz mapę z listy w oknie serwera (i kliknij [Restart]) albo podaj `--mapa nazwa_pliku`. Gracze dostają mapę od serwera automatycznie.
@@ -405,11 +415,12 @@ zmiany i rozmiar pliku → nazwa i skrót) w `%APPDATA%\MiskiLL\skroty_map.json`
 Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usunąć – gra zbuduje go od nowa.
 
 **Mapy dołączone do gry** (także przykłady w edytorze; na każdej leżą bronie i beczułki i na każdej da się grać
-we wszystkich trybach, a na pięciu – „Leśna polana”, „Miodowa wieża”, „Miodowe wzgórza”, „Miodowy most” i „Schody” – we wszystkich
-poza podkładaniem bomby): „Biegajnik” 64×64, „Domki” 64×64 (piętra 1 i 2), „Dwie wieże” 64×64 (piętra 1 i 2),
-„Leśna polana” 32×21, „Miodowa wieża” 32×21 (piętra 1 i 2),
-„Miodowe pola” 50×40, „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Podniesienie” 32×21
-(piętra 1 i 2), „Schody” 64×34 (piętro 1), „Smaczne popołudnie” 41×41 (piętro 1) i „Wielki las” 64×64. Instalator przed kopiowaniem
+we wszystkich trybach, a na sześciu – „Leśna polana”, „Miodowa ulica”, „Miodowa wieża”, „Miodowe wzgórza”, „Miodowy most” i „Schody” –
+we wszystkich poza podkładaniem bomby; „Sześć domków” jest tylko do „każdy na każdego” i walki drużynowej): „Biegajnik” 64×64, „Domki” 64×64 (piętra 1 i 2), „Dwie wieże” 64×64 (piętra 1 i 2),
+„Leśna polana” 32×21, „Miodowa ulica” 64×38 (piętra 1 i 2, dachy), „Miodowa wieża” 32×21 (piętra 1 i 2),
+„Miodowe pola” 50×40, „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Po sąsiedzku” 40×24 (piętra 1 i 2, dachy), „Podniesienie” 32×21
+(piętra 1 i 2), „Schody” 64×34 (piętro 1), „Smaczne popołudnie” 41×41 (piętro 1), „Sześć domków” 48×36 (piętro 1, dachy),
+„Wielki las” 64×64 i „Wioska na dachach” 48×40 (piętro 1, dachy). Instalator przed kopiowaniem
 usuwa cały folder `mapy` w folderze gry, więc stare mapy nie zostają.
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
@@ -418,10 +429,11 @@ Edytor ma własną (JavaScript) kopię zasad ruchu i sprawdzania mapy (`buildWor
 `python sprawdz_edytor.py` (wymaga Node.js) uruchamia ją na wszystkich mapach z `mapy/` i setkach ich losowo
 zepsutych odmian i porównuje werdykt z grą (`mapa.problems`) – po każdej zmianie zasad ruchu lub sprawdzania.
 
-**Wersja formatu mapy.** Edytor zapisuje format **6** (`"version": 6`): lista pięter
-`stories` (parter, piętro 1, piętro 2) i tryby gry `modes` – dokładnie te, które zaznaczył autor. Gra i edytor dalej
+**Wersja formatu mapy.** Edytor zapisuje format **6** (`"version": 6`), mapę z betonową ścianą jako **7**, a z dachem jako **8**: lista pięter
+`stories` (parter, piętro 1, piętro 2, dachy) i tryby gry `modes` – dokładnie te, które zaznaczył autor. Gra i edytor dalej
 wczytują stare mapy: format 1 = sam parter, formaty 2 i 3 (z bronią) nadają się zawsze do „każdy na każdego”,
-a z flagami także do walki drużynowej; format 4 = 5 bez beczułek, format 5 = 6 bez uli.
+a z flagami także do walki drużynowej; format 4 = 5 bez beczułek, format 5 = 6 bez uli, format 6 = 7 bez betonowych ścian,
+format 7 = 8 bez dachów.
 Mapa z formatu nowszego niż gra jest odrzucana komunikatem „ta mapa jest z nowszej wersji gry” – nie wczyta się
 po cichu bez pięter, broni albo beczułek.
 
@@ -479,7 +491,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | W A S D | ruch |
 | Spacja | skok |
 | E (przytrzymaj) | podłożenie albo rozbrojenie bomby (przy ulu) |
-| Tab (przytrzymaj) | tabela wyników |
+| Tab (przytrzymaj) | tabela wyników, a nad nią nazwa mapy i typ rozgrywki |
 | T | wiadomość do wszystkich graczy: Enter wysyła, Esc zamyka pasek; wiadomość widać na dole ekranu przez 8 s |
 | Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, zmiana serwera, wyjście) |
 | F11 | pełny ekran / okno |
@@ -727,11 +739,12 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 25). Gra i serwer mu
 - `edytor_map.html` – edytor map (źródło: `edytor_map_zrodlo.html`).
 - `client.py` – klient 3D: arena, ruch misiów (chód, bieg, skok), strzelanie, HUD, feed zabójstw.
 - `ekran_startowy.py` – ekran z logo autora (`tekstury/logo.png`) w czasie wczytywania gry.
+- `tabela_wynikow.py` – nazwa mapy i typ rozgrywki na starcie mapy oraz tabela wyników pod Tab.
 - `karta_serwerow.py` – karta wyboru serwera: zakładki „Sieć lokalna” i „Internet”.
 - `aktualizacja.py` – aktualizacja gry z GitHuba: sprawdzenie, pobranie, suma kontrolna, opis wydania; `okno_aktualizacji.py` – okno „Jest nowa wersja gry”.
 - `modele.py` – modele broni i misiów z prostych brył (stałe wylotów luf bez Ursiny, modele po `modele.init()`).
 - `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
-- `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, stare deski, plaster miodu, beton); gotowe pliki .png są w `tekstury/`.
+- `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, świeże deski, plaster miodu, beton, dachówka, papa); gotowe pliki .png są w `tekstury/`.
 - `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
 - `ai.py` – mózg botów działających w serwerze (flagi, bomba i obrona uli; wybór broni, szukanie broni i beczułek).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.
@@ -754,10 +767,10 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 25). Gra i serwer mu
 - `wersja.txt` – nazwa programu, wersja i autor.
 
 Mapy tworzy się w edytorze (wyżej). Plik mapy ma listę pięter `stories`; w każdym piętrze `tiles` to znaki kratek:
-`#` cegła, `W` drewno, `M` miód, `.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi,
+`#` cegła, `W` drewno, `M` miód, `C` beton, `.` podłoga, `S` wspólny start, `b`/`p` starty drużyn, `B`/`P` flagi,
 `G`/`K`/`U`/`Z`/`N` bronie (pompka, szturmak, polewaczka, bazia, snajpa), `+` beczułka z miodkiem, `1`/`2` ule A i B,
-a na piętrze także `-` (pusto); `heights` to cyfry 0–6 (poziom podłogi), `floors` to `t` (trawa), `c` (beton)
-albo `d` (deski). `modes` to tryby gry (`dm`, `tdm`, `ctf`, `bomb`). Liczby (obrażenia, prędkość itd.) też są w `common.py`.
+a na piętrze także `-` (pusto) i `=` (kratka dachu z murkiem przy krawędzi); `heights` to cyfry 0–6 (poziom podłogi), `floors` to `t` (trawa), `c` (beton)
+albo `d` (deski), a na dachu `r` (dachówka) albo `a` (papa). `modes` to tryby gry (`dm`, `tdm`, `ctf`, `bomb`). Liczby (obrażenia, prędkość itd.) też są w `common.py`.
 
 ## Założenia i ograniczenia
 
@@ -766,7 +779,7 @@ albo `d` (deski). `modes` to tryby gry (`dm`, `tdm`, `ctf`, `bomb`). Liczby (obr
   Dzięki temu ruch jest płynny bez kodu przewidywania.
   Strzały, trafienia i życie liczy wyłącznie serwer.
 - Punkt za przechwycenie wymaga własnej flagi w bazie (jak w klasycznym CTF).
-- Mapa ma parter i najwyżej dwa piętra (piętro 1 i piętro 2).
+- Mapa ma parter i najwyżej dwa piętra (piętro 1 i piętro 2), a nad piętrem 2 mogą być jeszcze dachy. Dachy są tylko płaskie.
   W środku gry każda kratka to „słupek” z listą pełnych odcinków (podłoga, ściana, strop), więc pod mostem
   da się przejść, a strzały, skoki i boty liczą się tak samo na parterze, na piętrze i pod stropem.
 - Nie ma power-upów.
