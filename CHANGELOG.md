@@ -11,6 +11,232 @@ zmianach w grze.
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.5.2.4] - 2026-12-30
+
+### Zmieniono
+- **Więcej drzewek na czterech mapach.** Na „Domku Babci Jadzi” przybyło 121 drzewek, a na „Miodowej ulicy”, „Miodowych polach” i „Wiosce na dachach”
+  pojawiły się pierwsze: 13, 12 i 9. Jest się za czym schować na otwartej trawie.
+
+### Techniczne
+- Mapy poprawione przez autora, poza drzewkami bez zmian. „Miodowa ulica”, „Miodowe pola” i „Wioska na dachach” mają teraz format 10 (drzewka), więc wymagają
+  gry i serwera 0.5.1.0 lub nowszych. Protokół (25) i format mapy (10) bez zmian.
+
+## [0.5.2.3] - 2026-12-30
+
+### Zmieniono
+- **Jeszcze szybsza bazia z większym wybuchem.** Kula leci o 20% szybciej niż w 0.5.2.2, a odłamki dolatują o 15% dalej: do 5,75 kratki zamiast 5.
+
+### Techniczne
+- `BAZOOKA_SPEED` 18,48 → 22,18, `BAZOOKA_FRAG_RANGE` 5 → 5,75. Protokół (25) i format mapy (10) bez zmian. Zmiany działają na serwerze 0.5.2.3.
+
+## [0.5.2.2] - 2026-12-30
+
+### Dodano
+- **Nowa mapa „Domek Babci Jadzi”** (64×64): domek na środku lasu z drzewek. Da się na niej grać w „każdy na każdego”, walkę drużynową
+  i podkładanie bomby.
+
+### Zmieniono
+- **Szturmak słabszy z daleka.** Kulki serii bardziej się rozlatują: na 15 kratkach trafia o 20% mniej kulek niż dotąd. Do 5 kratek trafia jak dawniej.
+- **Polewaczka słabsza z daleka.** Na 10 kratkach trafia o 25% mniej kulek niż dotąd. Do 4 kratek trafia jak dawniej.
+- **Szybsza i silniejsza bazia.** Kula leci o 20% szybciej, a trafienie i odłamki zabierają o 10% więcej zdrowia (odłamek 55 HP zamiast 50).
+
+### Techniczne
+- `RIFLE_SPREAD` 0,022 → 0,03, `SMG_SPREAD` 0,03 → 0,045, `BAZOOKA_SPEED` 15,4 → 18,48, `BAZOOKA_DAMAGE` 400 → 440. Protokół (25) i format mapy (10) bez zmian.
+- O sile broni decyduje serwer, więc zmiany działają na serwerze 0.5.2.2. Starsza gra może na nim grać, tylko kulę bazi rysuje wolniej, niż leci naprawdę.
+- Nowy stały test `test_weapon_power` w `sprawdz_serwer.py`.
+
+## [0.5.2.1] - 2026-12-30
+
+### Zmieniono
+- **Zielone tło serwerów w sieci lokalnej.** Na karcie wyboru serwera dostępny serwer z zakładki „Sieć lokalna” ma teraz jasnozielone tło, tak jak w zakładce „Internet”.
+  Serwer z inną wersją gry ma tło jasnoczerwone.
+
+### Techniczne
+- Zmiana tylko w grze (`karta_serwerow.py`). Protokół (25), format mapy (10) i serwer bez zmian.
+
+## [0.5.2.0] - 2026-12-30
+
+### Dodano
+- **Zielona mgiełka pod klawiszem `P`.** Raz na rundę Twój miś może puścić bąka: przez 8 sekund otacza go zielona chmura, w której znika przeciwnikom z oczu.
+  Sam też widzi wtedy słabo, więc ucieka po omacku. Kulki przelatują przez mgiełkę.
+- Boty nie widzą przez mgiełkę i nie strzelają do misia, który się w niej schował, chyba że stoją tuż obok. Nick nad misiem też znika.
+
+### Techniczne
+- O mgiełce decyduje serwer: licznik `g` w pakiecie `input`, listy `sm` (chmury) i `su` (kto już puścił) w stanie gry, wysyłane po zmianie i co 0,5 s.
+  Protokół (25) i format mapy (10) bez zmian. Mgiełka wymaga serwera 0.5.2.0; starsza gra wejdzie na taki serwer, ale mgiełki nie zobaczy.
+- Rysowanie w `mgielka.py`: jedna chmura to jedno polecenie rysowania i 7 przezroczystych warstw. Nie przechodzi przez ściany i stropy.
+  Nowe dźwięki `bak1.wav`–`bak3.wav` i stały test `test_smoke` w `sprawdz_serwer.py`.
+
+## [0.5.1.0] - 2026-12-30
+
+### Dodano
+- **Drzewka, za którymi można się schować.** W edytorze map, razem ze ścianami, jest nowe narzędzie „Drzewko” (klawisz `T`): mały świerk na całą kratkę.
+  Zatrzymuje kulki i misie tak jak ściana, a boty go obchodzą. Z wyższego piętra można strzelać nad jego czubkiem.
+
+### Zmieniono
+- **Poprawione mapy „Leśna polana” i „Biegajnik”.** Na środku „Leśnej polany” jest płaski dach, na który wchodzi się po schodach.
+  Na „Biegajniku” są dachy i więcej broni.
+
+### Techniczne
+- Nowy znak mapy `T`, przeszkoda na całą kratkę o wysokości 2,3 (`TREE_HEIGHT`). Mapa z drzewkiem ma format 10, pozostałe zachowują dotychczasowy format i skrót.
+- Protokół (25) bez zmian. Mapa z drzewkiem wymaga serwera i gry 0.5.1.0; starsza gra dostaje na niej odmowę z numerem wersji i propozycję aktualizacji.
+- Model w `drzewko.py`: 512 trójkątów, bez tekstur, sąsiednie drzewka rysowane jako jedna bryła. Nowy stały test `test_trees` w `sprawdz_serwer.py`.
+
+## [0.5.0.6] - 2026-12-30
+
+### Naprawiono
+- **Bezpieczniejsza gra na cudzych serwerach.** Napisy przysłane przez serwer (nazwy misiów, zdarzenia, wynik rundy, powód wyrzucenia z gry) są teraz
+  zawsze zwykłym tekstem. Wcześniej złośliwie przerobiony serwer mógł nimi zepsuć wygląd ekranu, pokazać graczowi obraz z jego własnego dysku
+  albo przyciąć grę. Nie mógł w ten sposób uruchomić programu ani zabrać plików.
+
+### Techniczne
+- Wszystkie napisy ze stanu gry, odmów i błędów mapy przechodzą przez `clean_text`. Nowy stały test `test_server_texts` w `sprawdz_serwer.py`.
+- Zmiana tylko w grze. Protokół (25) i format mapy (9) bez zmian, więc serwera nie trzeba aktualizować.
+
+## [0.5.0.5] - 2026-12-29
+
+### Dodano
+- **Konsola w grze może pamiętać login i hasło administratora.** Po zalogowaniu wpisz `remember`. Od tej pory na tym komputerze konsola (klawisz `~`)
+  loguje się sama, także po ponownym włączeniu gry. Komenda `logout` kasuje zapisane dane.
+- Gdy na serwerze zmienisz login albo hasło administratora, konsola to powie, zapyta o nowe i sama je zapamięta.
+
+### Techniczne
+- Dane są w pliku `konsola_administratora.json` w folderze ustawień gry, osobno dla każdego serwera. Bez komendy `remember` plik nie powstaje.
+  Hasło w pliku szyfruje Windows (tak jak w oknie „Serwer w internecie”); na Linuksie plik czyta tylko właściciel.
+- Zmiana tylko w grze. Protokół (25) i format mapy (9) bez zmian; wystarczy serwer 0.3.0.25 lub nowszy.
+
+## [0.5.0.4] - 2026-12-29
+
+### Dodano
+- **Limit wejść do gry z jednego adresu IP** (`limit_wejsc`). Nikt już nie zasypie innym ekranu i dziennika serwera, wchodząc i wychodząc bez przerwy.
+  Limit rośnie razem z `limit_z_adresu`: przy 4 osobach z adresu to 8 wejść od razu, a potem 4 na minutę, przy 20 osobach (np. klasa) 40 od razu,
+  a potem 20 na minutę. Powrót po zerwanym połączeniu się nie liczy. Kto przekroczy limit, widzi, za ile sekund wejdzie, a gra sama próbuje dalej.
+- **Limit wiadomości gracza** (`limit_wiadomosci`) można teraz ustawić; na początku są to 4 wiadomości w 8 sekund, tak jak dotąd.
+- Oba limity oraz `limit_graczy` i `limit_z_adresu` zmienia się w oknie serwera, w konfiguratorze „Serwer w internecie”, ręcznie w `serwer.cfg`
+  albo komendą, np. `limit_wejsc 2`. **Komenda działa od razu, bez restartu, i zapisuje zmianę w `serwer.cfg`.** Bez liczby pokazuje, co jest ustawione.
+
+### Zmieniono
+- Wyjście i ponowne wejście, także z innym nickiem, nie zeruje limitu wiadomości.
+- Napis o wejściu albo wyjściu gracza zastępuje jego poprzedni taki napis.
+
+### Techniczne
+- Dla gry na tym samym komputerze co serwer limitu wejść nie ma, tak jak dotąd limitu osób z adresu.
+- Protokół (25) i format mapy (9) bez zmian. Limity działają na serwerze, więc obowiązują też starsze gry; do limitów potrzebny jest serwer 0.5.0.4.
+
+## [0.5.0.3] - 2026-12-29
+
+### Zmieniono
+- **Nowe ule.** Na kratce stoją teraz trzy: dwa drewniane z szarymi daszkami i jeden słomiany na stołku. Przy ulu A drewniane są żółte, przy ulu B zielone,
+  więc z daleka widać, który jest który. Dla gry nic się nie zmieniło: ul nadal zajmuje całą kratkę i jest tak samo wysoki.
+- **Przy ulach latają pszczoły.** Wylatują z otworów i wracają do nich. Naraz jest ich najwyżej 10, a razem z tymi przy ścianach z miodem najwyżej 14, i tylko blisko gracza.
+- Pszczoły mają nowy, pasiasty wygląd z czułkami i ok. 260 trójkątów zamiast 3800, a kratka z ulami ok. 2200 zamiast 7100, więc karta ma mniej pracy niż przedtem.
+- Przy wybuchu bomby lecą deski w kolorze ula, słoma i kawałki daszków.
+- Edytor map pokazuje ule w nowych kolorach i kształcie.
+
+### Techniczne
+- Nowy plik `ule.py`. Gra nie potrzebuje nowych bibliotek.
+- Tylko wygląd po stronie gracza. Protokół (25) i format mapy (9) bez zmian, więc gra 0.5.0.3 działa z serwerami 0.5.0.0–0.5.0.2 i odwrotnie.
+
+## [0.5.0.2] - 2026-12-29
+
+### Zmieniono
+- **Nowa beczułka z miodkiem.** Jest z jasnego drewna, ma napis „MIÓD” i biały krzyż na zielonym kółku (z trzech stron), a miód spływa po niej z góry.
+  Nadal dodaje 60 HP i stoi w tych samych miejscach.
+- Beczułka ma ok. 2 tysięcy trójkątów zamiast 12 tysięcy, więc karta ma mniej pracy.
+
+### Techniczne
+- Nowy plik `beczulka.py`: cała beczułka to jedna siatka z kolorami w wierzchołkach, bez tekstur. Gra nie potrzebuje nowych bibliotek.
+- Tylko wygląd po stronie gracza. Protokół (25) i format mapy (9) bez zmian, więc gra 0.5.0.2 działa z serwerami 0.5.0.0 i 0.5.0.1 i odwrotnie.
+
+## [0.5.0.1] - 2026-12-29
+
+### Zmieniono
+- **Misie wyglądają jak prawdziwe pluszaki.** Mają gładkie futro bez szwów, jasny brzuszek, uszy z wgłębieniem, uśmiech, żywsze oczy i poduszeczki pod łapami. Kolory drużyn,
+  wzrost misia i trafienia są takie same.
+- **Misie biegają naturalniej.** Zginają kolana, łapa staje na ziemi, a ciało lekko się kołysze. Przy biegu w bok nogi skręcają w stronę ruchu, a do tyłu miś stawia kroki wstecz.
+- Po skoku miś ląduje na ugiętych nogach, a pokonany przewraca się płynnie, a nie w jednej chwili. Głowa patrzy tam, gdzie miś celuje.
+- **Gra ma mniej do rysowania.** 16 misiów z bronią to ok. 200 tysięcy trójkątów zamiast 525 tysięcy, a ruch misiów liczy się prawie 4 razy szybciej.
+
+### Techniczne
+- Nowe pliki: `model_misia.py` (kształt misia, narzędzie autora), `mis_siatka.py` (gotowe siatki) i `ruch_misia.py` (ruch, wyjęty z `client.py`). Gra nie potrzebuje nowych bibliotek.
+- Kule w broniach trzymanych przez misie i leżących na ziemi mają mniej trójkątów (`light_ball` w `efekty.py`).
+- Tylko wygląd po stronie gracza. Protokół (25) i format mapy (9) bez zmian, więc gra 0.5.0.1 działa z serwerem 0.5.0.0 i odwrotnie.
+
+## [0.5.0.0] - 2026-12-29
+
+### Dodano
+- **Miód chlapie na ekran gracza po wybuchu bomby.** Plamy zlewają się, spływają zaciekami i po kilku sekundach znikają. Im bliżej ula stoi miś, tym więcej miodu. Miś daleko
+  albo za ścianą dostaje tylko kilka kropel. Przed następną rundą ekran jest czysty.
+- **Rozzłoszczony rój pszczół** krąży tam, gdzie stał ul, i głośno brzęczy.
+
+### Zmieniono
+- **Wybuch bomby jest dużo efektowniejszy.** Jest błysk, wstrząs, fontanna miodu i latające kawałki ula. Na ziemi i ścianach zostają plamy miodu, które znikają przed następną rundą.
+- **Zamiast napisu o miodzie z ula jest krótka informacja, kto wygrał rundę.** Pojawia się dopiero po chwili, żeby nie zasłaniać wybuchu.
+- Bomba ma własny dźwięk: głębokie „BUM”, chlust i kapiący miód.
+
+### Naprawiono
+- Ciemne tło głosowania po meczu jest tak szerokie jak napisy. Wcześniej dłuższe wiersze wystawały poza nie.
+
+### Techniczne
+- Nowy plik `wybuch.py`. Wybuch to tylko grafika po stronie gracza: nikogo nie rani i nie zmienia zasad.
+- Protokół (25) i format mapy (9) bez zmian, więc gra 0.5.0.0 i serwer 0.4.0.9 działają ze sobą w obie strony.
+
+## [0.4.0.9] - 2026-12-29
+
+### Naprawiono
+- **Na mapie „Osiedle” da się wejść po schodach na piętro 2 w czterech ceglanych domach.** Schody kończyły się w rogu przy ścianie, więc na górę można było tylko doskoczyć,
+  a boty tam nie wchodziły.
+
+### Techniczne
+- Protokół (25) i format mapy (9) bez zmian. W mapie zmieniły się tylko cztery kratki podłogi na piętrze 2, więc gra pobierze ją z serwera jeszcze raz, jeśli serwer ma inną wersję.
+
+## [0.4.0.8] - 2026-12-29
+
+### Dodano
+- **Blokady adresów IP na czas.** W oknach wybiera się: na stałe, 15 minut, 1 godzina, 1 dzień, 7 dni albo 30 dni, a w komendzie dowolny czas: `banip 5 30m`, `banip 203.0.113.7 2h`.
+  Po tym czasie blokada sama znika z listy. Działa też po restarcie serwera.
+- **Blokowanie całej grupy 256 adresów** jednym polem wyboru przy graczu, na stałe albo na czas. Pomaga, gdy ktoś wraca z podobnym adresem. W komendzie: `banip 5/24` albo `banip 203.0.113.*`.
+- Zablokowany na czas gracz widzi, kiedy może wrócić: „Spróbuj za 2 godz. 30 min.”.
+- Listy blokad pokazują, do kiedy działa każda blokada adresu i czy to grupa.
+- Okno „Serwer w internecie” i konsola w grze ostrzegają, gdy nowa blokada objęła też Twój adres.
+
+### Zmieniono
+- Ponowne zablokowanie adresu, który jest już na liście, zmienia czas blokady. Wcześniej nic nie robiło.
+- `unban` z adresem z zablokowanej grupy podpowiada, którą grupę odblokować.
+
+### Techniczne
+- Protokół (25) i format mapy (9) bez zmian. Blokady na czas wymagają serwera 0.4.0.8. Nowe okno nie wysyła ich do starszego serwera, tylko prosi o aktualizację.
+- `zablokowane_ip.json`: blokada na czas ma pole `do` (czas uniksowy). Starszy serwer go nie zna i taką blokadę traktuje jak stałą.
+- `parse_ip`, `ip_label` i czasy blokad są w `zarzadzanie.py`, bo używają ich serwer i oba okna. Nowy test w `sprawdz_serwer.py`.
+
+## [0.4.0.7] - 2026-12-29
+
+### Zmieniono
+- **Nazwa misia nie może zaczynać się od „Bot-”.** Gra nie przyjmuje takiej nazwy: w menu Esc widać wyjaśnienie, a w pole wraca poprzednia nazwa. Wielkość liter,
+  kropki i podobne znaki („B.o.t-”, „80T-”) nie pomagają. „Botek” czy „Robot” są dozwolone.
+- Gdy taka nazwa jest już zapisana w ustawieniach gry albo podana w skrócie (`--name`), gra sama usuwa przedrostek.
+
+### Naprawiono
+- **Dopisanie „Bot-” nie omija już blokady nicków.** Zablokowany „Psotnik” mógł wejść jako „Bot-Psotnik”, a serwer zdejmował przedrostek i wpuszczał go jako „Psotnika”.
+- Serwer zdejmuje też przedrostek zaczynający się od podkreślenia („_Bot-”) i pisany z cyfrą 8 („80T-”).
+
+### Techniczne
+- Protokół (25) i format mapy (9) bez zmian. Starsza gra działa z nowym serwerem: przedrostek zdejmuje jej serwer. Poprawka blokady wymaga aktualizacji serwera.
+- `strip_bot_prefix` i `plain_letters` są teraz w `settings.py`, bo używa ich i gra, i serwer. Nowy test w `sprawdz_serwer.py`.
+
+## [0.4.0.6] - 2026-12-29
+
+### Dodano
+- **Trawa na piętrach w edytorze map.** Można teraz robić mapy z podziemiami: piętro 1 z trawą jest poziomem ziemi, a parter pod nim to podziemia.
+  Trawa jest w „Rodzaju podłogi” na piętrze 1 i 2, a „Zmień tylko rodzaj” zamienia na nią gotową podłogę. W grze to ta sama łąka co na ziemi, a od spodu widać betonowy sufit.
+- **Nowa mapa „Osiedle”** (64×64) z domami, dachami i podziemiami. Da się na niej grać w „każdy na każdego”, walkę drużynową i podkładanie bomby.
+
+### Techniczne
+- Format mapy 9, ale tylko dla map z trawą na piętrze. Pozostałe zapisują się jak dotąd, więc działają też w starszej grze.
+- Mapa z trawą na piętrze wymaga gry i serwera 0.4.0.6. Starsza gra dostaje na niej komunikat o innej wersji i proponuje aktualizację.
+- Protokół (25) bez zmian. Gra 0.4.0.6 działa z serwerem 0.4.0.3 i nowszym.
+- `sprawdz_edytor.py` i `sprawdz_serwer.py` sprawdzają też trawę na piętrach.
+
 ## [0.4.0.5] - 2026-12-28
 
 ### Dodano

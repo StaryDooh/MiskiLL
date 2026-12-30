@@ -95,6 +95,8 @@ Potem kliknij **[Restart]**. Gracze zobaczą w grze napis, a po 5 sekundach serw
 - **Nazwa:** po niej gracze poznają serwer na liście, np. „Miodowa Dolina” (najwyżej 24 znaki). Puste pole = serwer sam wylosuje nazwę z 8 liter.
 - **Hasło:** wpisz je w oknie serwera, a gra zapyta o nie każdego, kto chce wejść. Puste pole = serwer bez hasła.
 - **Port:** zwykle zostaw `27960`. Zły numer? Kliknij „Domyślny (27960)”.
+- **Ilu ludzi może grać naraz** i ilu z jednego adresu IP. W domu i w szkole każdy komputer ma zwykle własny adres, więc wystarczy zmienić pierwszą liczbę. W internecie cały dom albo cała klasa ma zwykle jeden adres.
+- **Limit wejść do gry** i **limit wiadomości**: chronią przed kimś, kto dla zabawy bez przerwy wchodzi i wychodzi albo pisze. Zwykle nie trzeba ich zmieniać.
 - **Dla dorosłych:** przycisk „serwer.cfg” (obok napisu „Ustawienia serwera”) otwiera plik ze wszystkimi ustawieniami. Można je tam zmienić ręcznie, zapisać plik i kliknąć [Restart].
 
 #### Przydział do drużyn
@@ -113,9 +115,13 @@ Przycisk „Zablokowane nicki” pokazuje listę. Możesz tam nick **odblokować
 
 **Ktoś ciągle łamie zasady i wraca pod nowymi nazwami?** Kliknij go na liście i wybierz **„Zablokuj IP”** (albo „Nick i IP”). Wtedy **z tego komputera** nie wejdzie pod żadną nazwą. Zobaczy napis: „Ten komputer ma zakaz gry na tym serwerze!”. Przycisk „Zablokowane IP” pokazuje listę. Możesz tam adres **odblokować** albo dopisać nowy ręcznie (przykład: `192.168.1.23`).
 
+**Na stałe czy na czas?** W tym samym pytaniu wybierz, jak długo ma działać blokada IP: na stałe, 15 minut, 1 godzinę, 1 dzień, 7 dni albo 30 dni. Po tym czasie zniknie sama. Gracz przy próbie wejścia zobaczy, ile musi poczekać.
+
+**Gracz wraca z podobnym adresem?** Zaznacz **„cała grupa 256 adresów”**. Zablokujesz wszystkie adresy, które różnią się tylko ostatnią liczbą (np. `203.0.113.*`). Mogą z nich grać też inne osoby, więc najlepiej blokuj grupę na czas. W sieci domowej tego pola nie da się zaznaczyć, bo zablokowałoby też komputer z serwerem.
+
 **Chcesz tylko upomnieć gracza?** Kliknij go na liście i wybierz **„Wyrzuć”**. Wyleci z gry, ale może od razu wrócić.
 
-**Nazwy misiów.** Dwa misie nie mogą mieć tej samej nazwy: drugi dostanie numer (np. „Miś 2”). Nazwy „Bot-…” mają tylko boty. Gdy pole „Przedrostek Bot-” w oknie serwera jest odznaczone, boty nazywają się bez „Bot-” (np. „Gumiś” zamiast „Bot-Gumiś”).
+**Nazwy misiów.** Dwa misie nie mogą mieć tej samej nazwy: drugi dostanie numer (np. „Miś 2”). Nazwy „Bot-…” mają tylko boty: gdy ktoś wpisze taką w menu Esc, gra jej nie przyjmie i poprosi o inną. Gdy pole „Przedrostek Bot-” w oknie serwera jest odznaczone, boty nazywają się bez „Bot-” (np. „Gumiś” zamiast „Bot-Gumiś”).
 
 ### Włącz grę (na każdym komputerze)
 
@@ -124,7 +130,7 @@ Przycisk „Zablokowane nicki” pokazuje listę. Możesz tam nick **odblokować
 3. Za pierwszym razem po wejściu do gry otworzy się menu: wpisz imię swojego misia i zamknij menu klawiszem Esc. Imię zostanie zapamiętane.
 4. Kliknij myszką w okno gry. Od teraz myszka obraca misia.
 
-**Zakładka „Sieć lokalna”:** serwery w domu pojawiają się same. Kliknij ten, na którym chcesz grać. Ciemnoczerwony serwer ma inną wersję gry.
+**Zakładka „Sieć lokalna”:** serwery w domu pojawiają się same. Kliknij ten, na którym chcesz grać. Jasnozielone tło ma serwer, na którym można grać, a jasnoczerwone serwer z inną wersją gry.
 
 **Zakładka „Internet”:** serwery spoza domu.
 
@@ -184,6 +190,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 | Spacja | skok |
 | E (trzymaj) | podłóż albo rozbrój bombę (przy ulu) |
 | Tab | tabela wyników, nazwa mapy i typ rozgrywki |
+| P | puść bąka: zielona mgiełka zasłoni Twojego misia (raz na rundę) |
 | T | napisz wiadomość do wszystkich graczy |
 | 1–6 | głosowanie po rundzie (tryb gry, mapa) |
 | Esc | menu: imię, czułość myszy, pole widzenia, rozdzielczość, odwrócenie osi, pełny ekran, zmiana serwera, wyjście z gry |
@@ -195,6 +202,8 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 - Gra chodzi wolno? Esc → „Rozdzielczość” (klikaj, aż pojawi się właściwa; „natywna” = najlepsza jakość). Gra zapyta „Czy obraz jest dobry?”. Kliknij „Tak, zostaw”. Bez odpowiedzi po 10 sekundach wraca rozdzielczość fabryczna (1280x720).
 
 **Napisz do innych!** Naciśnij **T**, wpisz wiadomość w pasku na dole ekranu i naciśnij **Enter**. Zobaczą ją wszyscy gracze, przez 8 sekund. Rozmyśliłeś się? Naciśnij Esc. Gdy piszesz, Twój miś stoi w miejscu i można go trafić, więc najpierw się schowaj. Wiadomości działają, gdy gra i serwer mają wersję co najmniej 0.3.0.27.
+
+**Zniknij w zielonej mgiełce!** Naciśnij **P**, a Twój miś puści bąka i na 8 sekund schowa się w zielonej chmurze. Przeciwnicy i boty go nie widzą, ale Ty też widzisz słabo, więc uciekaj po omacku w inne miejsce. Uważaj: kulki przelatują przez mgiełkę, a „prrrt” słychać z daleka. Bąka możesz puścić tylko raz na rundę. Gdy masz go jeszcze w zapasie, po lewej stronie ekranu widać napis „P – puść bąka”. Mgiełka działa, gdy gra i serwer mają wersję co najmniej 0.5.2.0.
 
 **Nasłuchuj!** Gdy inny miś idzie albo biegnie blisko Ciebie, słychać ciche „człap, człap” jego łap. Im bliżej, tym głośniej. Swoje kroki też usłyszysz, ale jeszcze ciszej.
 
@@ -214,6 +223,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 - Klawisz 3 = szturmak. Trzymaj lewy przycisk myszy, a szturmak strzela **serią** – najwyżej 9 kulek. Potem puść przycisk i kliknij jeszcze raz.
 - W czasie serii szturmak podbija celownik w górę i w prawo – prowadź myszkę w dół i w lewo, żeby trafiać.
 - 9 trafień (cała seria w cel) = cały miś.
+- Z daleka kulki rozlatują się na boki, więc podejdź bliżej.
 - Gdy miś padnie, szturmak traci. Po 30 sekundach na kratce leży nowy.
 
 #### Polewaczka
@@ -222,6 +232,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 - Klawisz 4 = polewaczka. Trzymaj lewy przycisk myszy, a polewaczka bardzo szybko pryska **czerwonymi** kulkami – najwyżej 17 w jednej serii. Potem puść przycisk i kliknij jeszcze raz.
 - W czasie serii polewaczka podbija celownik łukiem: najpierw w górę, potem w lewo – prowadź myszkę w dół i w prawo.
 - 10 trafień = cały miś.
+- Najlepiej działa z bliska. Z daleka dużo kulek leci obok.
 
 #### Bazia
 
@@ -229,7 +240,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 - Klawisz 5 = bazia. Jedno kliknięcie = jedna **wielka** niebieska kula. Następny strzał dopiero po 3 sekundach (niebieski pasek).
 - Kula leci wolno – przeciwnik może przed nią uskoczyć!
 - Trafienie prosto w misia: od razu wraca na start.
-- Gdy kula w coś uderzy, pęka na 8 odłamków. Każdy odłamek, który trafi misia, zabiera 50 HP. Celuj więc pod nogi albo w ścianę obok przeciwnika.
+- Gdy kula w coś uderzy, pęka na 8 odłamków. Każdy odłamek, który trafi misia, zabiera 55 HP. Celuj więc pod nogi albo w ścianę obok przeciwnika.
 - Twoje odłamki nie bolą Ciebie ani Twojej drużyny.
 
 #### Snajpa
@@ -290,6 +301,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 - Jedna drużyna **podkłada bombę**, druga **broni uli**. W następnej rundzie zamieniacie się.
 - Masz bombę? Podejdź do ula A albo B i **trzymaj klawisz E** przez 3 sekundy. Nie odchodź i nie puszczaj!
 - Podłożona bomba tyka i wybucha, zwykle po 30 sekundach (można to zmienić na serwerze). Drużyna, która ją podłożyła, musi jej teraz pilnować.
+- Po wybuchu miód chlapie na ekran. Im bliżej ula stoisz, tym więcej go będzie. Nikogo to nie rani, a przed następną rundą miód znika.
 - Bronisz uli? Podejdź do podłożonej bomby i **trzymaj klawisz E** przez 6 sekund, a ją rozbroisz.
 - Kto trzyma E, ten nie strzela. Poproś kolegę o osłonę!
 - Miś z bombą padł? Bomba leży na ziemi. Podniesie ją każdy z jego drużyny, kto na nią wejdzie.
@@ -337,7 +349,7 @@ Grasz na serwerze VPS? Zajrzyj do części [Coś nie działa na VPS](#coś-nie-d
 ### Własne mapy
 
 1. Menu Start → Miśki LL → **„Edytor map”**. Edytor otworzy się w przeglądarce internetowej.
-2. Narysuj mapę (ściany, podłogi z trawy albo betonu, schody, bazy, flagi, starty, bronie, beczułki i ule). Zaznacz **„Tryby gry”**, do których jest Twoja mapa: jeden, kilka albo wszystkie. Bez tego nie da się na niej zagrać. Budynek przykryjesz narzędziem **„Dach nad budynkiem”** (klawisz D): zaznacz go myszą razem ze ścianami, a otwór nad schodami zrobi się sam. Flagi są potrzebne tylko do trybu „Przechwytywanie flagi”, a ule A i B tylko do trybu „Podkładanie bomby”.
+2. Narysuj mapę (ściany, drzewka, podłogi z trawy albo betonu, schody, bazy, flagi, starty, bronie, beczułki i ule). Zaznacz **„Tryby gry”**, do których jest Twoja mapa: jeden, kilka albo wszystkie. Bez tego nie da się na niej zagrać. Budynek przykryjesz narzędziem **„Dach nad budynkiem”** (klawisz D): zaznacz go myszą razem ze ścianami, a otwór nad schodami zrobi się sam. Chcesz mapę z podziemiami? Pomaluj podłogę piętra 1 trawą: to będzie poziom ziemi, a parter pod nim stanie się podziemiami. Flagi są potrzebne tylko do trybu „Przechwytywanie flagi”, a ule A i B tylko do trybu „Podkładanie bomby”.
 3. Kliknij **„Zapisz mapę”** i zapisz plik w folderze „Moje mapy” (Menu Start → Miśki LL → „Moje mapy”).
 4. W oknie serwera wybierz tryb, potem swoją mapę z listy i kliknij [Restart]. Twoje mapy mają na liście dopisek „(moja)”.
 
@@ -541,6 +553,8 @@ ponownie, wgrywać i kasować mapy oraz wyrzucać i blokować graczy. Najpierw r
    admin_login "WPISZ-SWOJ-LOGIN"
    ```
 
+   Login wymyślasz sam (do 40 znaków), nie musi to być „administrator”. Możesz go później zmienić w tym samym miejscu.
+
    ```
    admin_haslo "WPISZ-INNE-DLUGIE-HASLO"
    ```
@@ -565,8 +579,8 @@ Potem już zawsze z domu:
 | Uruchomić serwer ponownie | „Restart serwera”. Gracze widzą ostrzeżenie, a po 5 sekundach ich gry łączą się same |
 | Zobaczyć, kto gra | Zakładka „Gracze”. Lista odświeża się sama co 10 sekund |
 | Wyrzucić gracza | „Gracze” → „Wyrzuć”. Gracz może wrócić |
-| Zablokować gracza | „Gracze” → „Zablokuj…” i wybierz: nick, adres IP albo jedno i drugie |
-| Zdjąć blokadę | „Blokady” → „Odblokuj”. Na dole tej zakładki można też dopisać nick albo adres IP |
+| Zablokować gracza | „Gracze” → „Zablokuj…” i wybierz: nick, adres IP albo jedno i drugie. Przy adresie IP wybierz też czas i ewentualnie całą grupę adresów |
+| Zdjąć blokadę | „Blokady” → „Odblokuj”. Na dole tej zakładki można też dopisać nick, adres IP albo grupę adresów (`203.0.113.*`). Blokady na czas znikają same |
 | Zmienić mapę od razu, bez restartu | W polu „Komenda” na dole okna wpisz np. `map domki tdm` |
 | Dodać mapy | Zakładka „Mapy” → „Wgraj mapy…” (można zaznaczyć kilka plików). Nowe mapy są w następnym głosowaniu |
 | Skasować mapę | „Usuń” przy mapie. Mapy z gry można potem przywrócić, a wgranych już nie |
@@ -606,8 +620,24 @@ tam gracza klikasz na liście w oknie serwera.
 
 Gdy konsola jest otwarta, Twój miś stoi w miejscu i można go trafić.
 
-**Logujesz się raz.** Gra pamięta login i hasło tylko do jej zamknięcia, zmiany serwera albo komendy `logout`. Nie zapisuje ich na dysku, więc ktoś, kto później
+**Logujesz się raz.** Gra pamięta login i hasło tylko do jej zamknięcia, zmiany serwera albo komendy `logout`. Sama nie zapisuje ich na dysku, więc ktoś, kto później
 włączy grę na tym komputerze, nie będzie administratorem. Dajesz komuś komputer bez zamykania gry? Wpisz `logout`.
+
+#### Zaufany komputer: konsola loguje się sama
+
+1. Zaloguj się w konsoli tak jak wyżej.
+2. Wpisz `remember` i naciśnij Enter.
+
+Od tej pory na tym komputerze wystarczy nacisnąć `~`: konsola zaloguje się sama, także po ponownym włączeniu gry. Login i hasło są w pliku
+`%APPDATA%\MiskiLL\konsola_administratora.json`, osobno dla każdego serwera. Windows szyfruje hasło, więc skopiowany plik nie zadziała na innym koncie ani
+komputerze (na Linuksie hasło jest zwykłym tekstem w pliku, który czyta tylko Twoje konto).
+
+**Uwaga:** administratorem będzie każdy, kto włączy grę na tym samym koncie Windows, np. dzieci. Na wspólnym koncie nie używaj `remember`.
+
+**Żeby to cofnąć,** wpisz `logout`. Zapisane dane tego serwera od razu znikną.
+
+**Zmiana loginu albo hasła:** zmień `admin_login` lub `admin_haslo` w `serwer.cfg` na serwerze i uruchom serwer ponownie poleceniem
+`sudo systemctl restart miski-ll`. Konsola powie, że stare dane nie pasują, zapyta o nowe i sama je zapamięta.
 
 **Złe hasło:** po 5 złych próbach serwer nie przyjmuje administratora z Twojego adresu przez 15 minut. Grać możesz dalej.
 
@@ -631,8 +661,9 @@ włączy grę na tym komputerze, nie będzie administratorem. Dajesz komuś komp
 
 2. `kick 5` wyrzuca gracza nr 5. Może od razu wrócić, więc to upomnienie.
 3. Wraca i dalej przeszkadza? `ban 6` blokuje jego nick. Sprawdź najpierw numer komendą `status`, bo po powrocie gracz ma nowy.
-4. Wchodzi pod innym nickiem? `banip 7` blokuje jego adres IP.
-5. Pomyłka? `banlist` pokazuje blokady, a `unban Psotnik` albo `unban 203.0.113.77` je zdejmuje.
+4. Wchodzi pod innym nickiem? `banip 7 1d` blokuje jego adres IP na dzień, a `banip 7` na stałe.
+5. Wraca z podobnym adresem? `banip 8/24 7d` blokuje na 7 dni całą grupę 256 adresów.
+6. Pomyłka? `banlist` pokazuje blokady, a `unban Psotnik` albo `unban 203.0.113.77` je zdejmuje.
 
 #### Wykaz wszystkich komend
 
@@ -647,13 +678,17 @@ komendy nie ma znaczenia.
 | `kick <nr albo nick>` | wyrzuca gracza; może od razu wrócić | `kick 5` |
 | `ban <nr albo nick>` | wyrzuca gracza i na stałe blokuje jego nick, także podobne nicki | `ban Psotnik` |
 | `banip <nr albo adres IP>` | wyrzuca gracza i na stałe blokuje jego adres IP, czyli wszystkich z tego samego domu | `banip 5` |
+| `banip <nr albo adres IP> <czas>` | to samo, ale na czas: `30m` to 30 minut, `2h` to 2 godziny, `7d` to 7 dni | `banip 5 2h` |
+| `banip <nr>/24 [czas]` | blokuje grupę 256 adresów podobnych do adresu tego gracza | `banip 5/24 7d` |
 | `unban <nick albo adres IP>` | zdejmuje blokadę | `unban Psotnik` |
 | `banlist` | pokazuje zablokowane nicki i adresy IP | `banlist` |
 | `listid` | pokazuje tylko zablokowane nicki | `listid` |
 | `listip` | pokazuje tylko zablokowane adresy IP | `listip` |
 
 - Nick z samych cyfr wpisz w cudzysłowie: `kick "5"`. Bez cudzysłowu 5 to numer gracza.
-- `banip 203.0.113.0/24` blokuje całą grupę adresów. Uważaj, bo możesz zablokować też innych graczy.
+- Grupę adresów można też wpisać wprost: `banip 203.0.113.*` albo `banip 203.0.113.0/24`, także z czasem. Uważaj, bo możesz zablokować też innych graczy.
+- Na czas blokuje się tylko adres IP. Nick jest blokowany na stałe, do zdjęcia blokady.
+- Ponowne `banip` z innym czasem zmienia czas blokady.
 - Blokady zostają po restarcie serwera i po aktualizacji.
 - Nie blokuj adresu, z którego sam grasz. Gdyby się to stało, zdejmij blokadę w oknie „Serwer w internecie”.
 
@@ -676,6 +711,22 @@ komendy nie ma znaczenia.
 - Zmiana kończy trwającą rundę, a wyniki liczą się od zera.
 - `map` i `mode` nie zmieniają `serwer.cfg`. Po rundzie gracze dalej głosują, a po restarcie wraca mapa z ustawień.
 
+**Limity**
+
+| Komenda | Co ogranicza | Przykład |
+|---|---|---|
+| `limit_wejsc` | wejścia do gry na minutę z jednego adresu IP, na każde miejsce z `limit_z_adresu` (0–20, 0 = bez limitu) | `limit_wejsc 2` |
+| `limit_wiadomosci` | wiadomości jednego gracza w 8 sekund (1–20) | `limit_wiadomosci 3` |
+| `limit_graczy` | ilu ludzi może grać naraz (1–32) | `limit_graczy 24` |
+| `limit_z_adresu` | ...w tym z jednego adresu IP (1–32) | `limit_z_adresu 20` |
+
+- Sama nazwa, bez liczby, pokazuje, co jest ustawione.
+- Zmiana działa od razu, bez restartu, i zapisuje się w `serwer.cfg`. Te same limity możesz wpisać w pliku ręcznie albo ustawić w konfiguratorze.
+- Zapas wejść wystarcza na dwie minuty: przy `limit_wejsc` 1 i czterech osobach z adresu to 8 wejść od razu, a potem 4 na minutę. Powrót po zerwanym
+  połączeniu się nie liczy.
+- **Cała klasa z jednego adresu IP**, np. 20 osób: `limit_graczy 20` i `limit_z_adresu 20`. Limit wejść sam wtedy urośnie do 40 od razu i 20 na minutę.
+- Komendy `limit_…` działają od wersji serwera 0.5.0.4.
+
 **Serwer**
 
 | Komenda | Co robi |
@@ -689,7 +740,8 @@ komendy nie ma znaczenia.
 | Komenda | Co robi |
 |---|---|
 | `clear` | czyści konsolę |
-| `logout` | zapomina login i hasło administratora |
+| `remember` | zapamiętuje login i hasło administratora na tym komputerze (tylko na zaufanym) |
+| `logout` | zapomina login i hasło administratora, także zapamiętane na tym komputerze |
 
 **Inne nazwy tych samych komend**
 
@@ -719,7 +771,7 @@ komendy nie ma znaczenia.
 | „Zły login albo hasło administratora” | Sprawdź `admin_login` i `admin_haslo` w `serwer.cfg` na serwerze. To nie jest hasło do gry |
 | „Serwer nie zna tego polecenia” | Serwer jest starszy niż 0.3.0.25. Zaktualizuj go |
 
-Te same komendy (oprócz `clear` i `logout`) działają w polu „Komenda” okna „Serwer w internecie” oraz na komputerze z serwerem uruchomionym ręcznie z opcją `--konsola`.
+Te same komendy (oprócz `clear`, `remember` i `logout`) działają w polu „Komenda” okna „Serwer w internecie” oraz na komputerze z serwerem uruchomionym ręcznie z opcją `--konsola`.
 
 ### Codzienna obsługa
 
@@ -829,7 +881,12 @@ serwera. Gdy to Ty, kliknij „Aktualizuj grę”. Przycisk „Otwórz stronę�
 
 **Piąta osoba z jednego domu nie może wejść**
 
-Zwiększ w `serwer.cfg` ustawienie `limit_z_adresu` i uruchom serwer ponownie.
+Zwiększ ustawienie `limit_z_adresu`: komendą, np. `limit_z_adresu 6` (działa od razu), albo w pliku `serwer.cfg` i uruchom serwer ponownie.
+
+**„Za dużo wejść do gry z Twojego adresu IP”**
+
+Ktoś z Twojego domu albo szkoły wchodził i wychodził wiele razy z rzędu. Poczekaj tyle sekund, ile pokazuje napis. Gra wejdzie sama. Gdy zdarza się to
+w zwykłej grze, właściciel serwera może zwiększyć `limit_wejsc`.
 
 Nadal nie działa? Opisz problem na <https://github.com/StaryDooh/MiskiLL/issues>. Nie podawaj tam haseł ani adresu serwera.
 

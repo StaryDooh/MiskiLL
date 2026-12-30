@@ -16,6 +16,9 @@ budowanie gry nie wymaga uruchamiania tego skryptu – tylko po zmianie brzmieni
   polewaczka.wav – bardzo krótkie, wysokie „pyk” polewaczki (20 na sekundę, 0.0.6.7)
   bazia.wav      – głębokie „fuuum” wystrzału z bazi (0.0.6.7)
   wybuch.wav     – „plaś-bum” pękającej kuli bazi (0.0.6.7)
+  bomba.wav      – wybuch bomby przy ulu: „BUM”, chlust i kapiący miód (0.5.0.0)
+  roj.wav        – rozzłoszczony rój pszczół po wybuchu ula (0.5.0.0)
+  bak1..3.wav    – śmieszny „prrrt”, gdy miś puszcza bąka i znika w zielonej mgiełce (0.5.2.0)
   sniperka.wav   – ostry, głośny „trzask” sniperki z krótkim pogłosem (0.0.6.10)
 
 Uruchom:  python dzwieki.py nowe   – zapisuje tylko dźwięki nowych broni (stare pliki zostają bit w bit).
@@ -284,7 +287,65 @@ def bomb_defused():
     return mix(*out)
 
 
-NEW_SOUNDS = (("pik.wav", bomb_tick), ("rozbrojona.wav", bomb_defused), ("strzelba.wav", shotgun), ("przeladowanie.wav", reload_pump), ("podniesienie.wav", pickup),
+def honey_bomb():
+    # bomba przy ulu (0.5.0.0): głębokie BUM, mokry chlust i przez chwilę kapiący miód
+    boom = sweep(1.1, 190, 48, 3.6)
+    blast = bandpass_sweep(noise(0.9, 4, seed=81), 2200, 260, 0.7, 5)
+    gush = bandpass_sweep(noise(1.3, 2.2, seed=82), 700, 1500, 1.2, 2)
+    rnd = random.Random(83)
+    tracks = [(boom, 1.0)]
+    for x, gain, at in ((blast, 0.9, 0.0), (gush, 0.3, 0.12)):
+        peak = max(abs(v) for v in x) or 1.0
+        tracks.append(([0.0] * int(RATE * at) + [v / peak for v in x], gain))
+    for _ in range(16):                                  # krople: krótkie, niskie „plup”
+        f = rnd.uniform(240, 620)
+        tracks.append(([0.0] * int(RATE * rnd.uniform(0.5, 1.9)) + sweep(0.09, f * 1.8, f, 38), rnd.uniform(0.08, 0.22)))
+    mixed = mix(*tracks)
+    peak = max(abs(x) for x in mixed) or 1.0
+    return [math.tanh(1.9 * x / peak) for x in mixed]
+
+
+def angry_bees():
+    # rozzłoszczony rój: kilka brzęczących głosów o trochę innej, falującej wysokości; narasta i cichnie
+    rnd = random.Random(91)
+    n = int(RATE * 4.2)
+    out = [0.0] * n
+    for _ in range(7):
+        f, wob, ph, wph = rnd.uniform(175, 260), rnd.uniform(2, 6), rnd.random(), rnd.uniform(0, 6.3)
+        for i in range(n):
+            t = i / RATE
+            ph += f * (1 + 0.06 * math.sin(wob * t * 2.2 + wph)) / RATE
+            out[i] += (2 * (ph % 1.0) - 1) * (0.6 + 0.4 * math.sin(wob * t + wph))
+    out = lowpass(out, 1500)
+    return [x * min(1.0, i / RATE / 0.8) * min(1.0, (n - i) / RATE / 1.6) for i, x in enumerate(out)]
+
+
+def fart(seed, seconds, high, low, flutter):
+    """„Prrrt”: seria nierównych pyknięć (high -> low na sekundę), każde z dwoma pogłosami jak w brzuszku; flutter – jak bardzo nierówno."""
+    rnd = random.Random(seed)
+    n = int(RATE * seconds)
+    out = [0.0] * (n + int(RATE * 0.06))
+    t = 0.0
+    while t < seconds:
+        k = t / seconds
+        f = (high + (low - high) * k + 0.12 * high * math.sin(k * 9 + seed)) * rnd.uniform(1 - flutter, 1 + flutter)
+        loud = min(1.0, t / 0.02) * min(1.0, (seconds - t) / 0.09) * rnd.uniform(0.75, 1.0)
+        start, body = int(t * RATE), rnd.uniform(310, 360) * (1.15 - 0.3 * k)
+        for i in range(min(int(RATE * 0.03), len(out) - start)):
+            s = i / RATE
+            out[start + i] += loud * (math.exp(-s * 190) * math.sin(math.tau * body * s)
+                                      + 0.5 * math.exp(-s * 260) * math.sin(math.tau * body * 2.7 * s))
+        t += 1.0 / f
+    air = lowpass(noise(seconds, 1.5, seed=seed + 1), 1400)
+    out = mix((out, 1.0), (air, 0.12))
+    peak = max(abs(x) for x in out) or 1.0
+    return [math.tanh(1.9 * x / peak) for x in out]
+
+
+FARTS = (("bak1.wav", lambda: fart(101, 0.75, 105, 62, 0.10)), ("bak2.wav", lambda: fart(111, 0.5, 78, 130, 0.07)),
+         ("bak3.wav", lambda: fart(121, 1.0, 92, 40, 0.2)))
+
+NEW_SOUNDS = FARTS + (("bomba.wav", honey_bomb), ("roj.wav", angry_bees), ("pik.wav", bomb_tick), ("rozbrojona.wav", bomb_defused), ("strzelba.wav", shotgun), ("przeladowanie.wav", reload_pump), ("podniesienie.wav", pickup),
               ("karabin.wav", rifle), ("polewaczka.wav", smg), ("bazia.wav", bazooka), ("wybuch.wav", explosion),
               ("sniperka.wav", sniper))
 

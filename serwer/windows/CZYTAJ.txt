@@ -55,7 +55,7 @@ ZARZĄDZANIE Z DOMU (nieobowiązkowe: ustawienia, restart, mapy i gracze z okna 
 
 WYRZUCANIE I BLOKOWANIE GRACZY (najpierw włącz ZARZĄDZANIE Z DOMU)
   W oknie „Serwer w internecie”: zakładka „Gracze”, przy graczu „Wyrzuć” albo „Zablokuj…”. Blokady zdejmuje zakładka „Blokady”.
-  Na dole okna można też wpisać komendę: status, kick 3, ban 3, banip 3, unban NICK, banlist, map domki tdm, mode dm, help.
+  Na dole okna można też wpisać komendę: status, kick 3, ban 3, banip 3, banip 3 2h, unban NICK, banlist, map domki tdm, mode dm, help.
   Te same komendy działają w grze: klawisz ~ (pod Esc) otwiera konsolę, która zapyta o login i hasło administratora.
 
 GDZIE CO JEST

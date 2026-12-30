@@ -41,9 +41,11 @@ GHOST_SILENCE = 1.0        # gracz cichy dłużej niż tyle s może zostać prze
 IDLE_TIMEOUT = 30          # po tylu sekundach bez ruchu (chodzenie, obrót, strzał) gracz wylatuje z gry
 MAX_PLAYERS = 16              # 0.3.0.17: tylu ludzi naraz wpuszcza serwer (ustawienie limit_graczy)...
 MAX_PER_ADDRESS = 4           # ...i tylu z jednego adresu IP, np. rodzeństwo w jednym domu (limit_z_adresu)
+JOIN_LIMIT = 1                # 0.5.0.4: tyle wejść do gry na minutę przypada na każde miejsce z limit_z_adresu (limit_wejsc)
+CHAT_BURST, CHAT_WINDOW = 4, 8.0   # 0.3.0.27: gracz może wysłać najwyżej tyle wiadomości (limit_wiadomosci) w tylu sekundach
 PROTOCOL_VERSION = 25         # 0.3.0.17: znacznik "k" w każdym pakiecie gracza ("token"), hasło ("pw"), "ping"/"pong", poprawki pozycji ("pos", "f"); 24 = 0.3.0.1–0.3.0.16, 0.3.0.1: bez trybu wyniszczenia; 23 = 0.3.0.0: tryby rundowe ("r", "b" w stanie, "u" w "input"), ule na mapach (format 6); 22 = 0.2.2.0–0.2.3.0, 0.2.2.0: beczułki (kratka '+', format mapy 5); 21 = 0.1.3.2–0.2.1.7, 0.1.3.2: format mapy 4 (tryby dokładnie takie, jak zaznaczył autor); 20 = 0.1.3.0–0.1.3.1, 0.1.3.0: tryb "tdm" (walka drużynowa); 19 = 0.1.1.0–0.1.2.2, 0.1.1.0: wybór drużyny ("teams" od serwera, "team" od gry); 18 = 0.1.0.1–0.1.0.10, 0.1.0.1: strzał w 3 stanach i jako lista (SHOT_FIELDS), "ev" tylko po zmianie, rzadkie pola misia (PLAYER_SLOW) po zmianie i co 0,5 s; 17 = 0.0.6.33–0.1.0.0, 0.0.6.33: misie w stanie jako listy (PLAYER_FIELDS), "dr" tylko po zmianie i co 0,5 s; 16 = 0.0.6.26–0.0.6.32, 0.0.6.26: numer strzału "n" w "sh"; 15 = 0.0.6.25: stan gry pakowany zlib, "rt" w "input"; 14 = 0.0.6.10–0.0.6.24, 0.0.6.10: sniperka (broń 6), luneta w "input" ("zm"); 13 = 0.0.6.9: amunicja ("am") i broń po zabitym misiu ("dr"); 12 = 0.0.6.7–0.0.6.8: polewaczka (4) i bazia (5), lista posiadanych broni "ow"; 11 = 0.0.6.4–0.0.6.6: karabin szturmowy (broń 3); 10 = 0.0.6.2–0.0.6.3; 0.0.6.2: szerszy rozrzut śrutu (klient i serwer liczą kierunki kulek tak samo); 9 = 0.0.6.0–0.0.6.1, 8 = 0.0.4.4–0.0.5.0
 PLAYS_WITH = (PROTOCOL_VERSION,)   # 0.4.0.0: z serwerami o tych protokołach ta gra umie grać; trafia do opisu wydania (aktualizacja.py)
-GAME_VERSION = "0.4.0.5"
+GAME_VERSION = "0.5.2.4"
 GAME_PAGE = "github.com/StaryDooh/MiskiLL/releases/latest"   # stąd pobiera się nową wersję (z https:// na początku)
 TEST_BUILD = False            # True = wersja testowa: napis „WERSJA TESTOWA” w grze, w oknie serwera i w edytorze
 
@@ -61,21 +63,21 @@ RIFLE_CHAR = "K"           # kratka mapy: podłoga, na której leży karabin szt
 RIFLE_COOLDOWN = 0.1       # szturmak: seria – 10 strzałów na sekundę, dopóki trzymasz przycisk
 RIFLE_BURST = 9            # 0.0.6.5: najwyżej tyle kulek w jednej serii, potem nowe kliknięcie
 RIFLE_DAMAGE = 12          # HP za jedno trafienie (0.1.3.8; wcześniej 7, 20, 10, 6) – 9 trafień (cała seria) = miś
-RIFLE_SPREAD = 0.022       # losowe odchylenie każdej kulki serii (radiany, ~1,3°): z daleka seria się rozsiewa
+RIFLE_SPREAD = 0.03        # losowe odchylenie każdej kulki serii (radiany, ~1,7°; 0.5.2.2; było 0.022): na 15 kratkach trafia o 20% mniej kulek
 SMG_CHAR = "U"             # kratka mapy: podłoga, na której leży polewaczka (uzi, 0.0.6.7)
 SMG_COOLDOWN = 1 / 30      # polewaczka: 30 kulek na sekundę (0.0.6.14; było 20) – kulki lecą jedna za drugą
 SMG_BURST = 17             # najwyżej tyle kulek w jednej serii, potem nowe kliknięcie (0.0.6.35; było 20)
 SMG_AMMO = 100             # pociski polewaczki z podłogi (do 0.0.6.34: 5 serii po 20; zostaje 100)
 SMG_DAMAGE = 10            # HP za jedną kulkę (0.1.3.8; było 5) – 10 trafień = miś
-SMG_SPREAD = 0.03          # losowe odchylenie kulki (radiany, ~1,7°) – trochę większe niż w szturmaku
+SMG_SPREAD = 0.045         # losowe odchylenie kulki (radiany, ~2,6°; 0.5.2.2; było 0.03): na 10 kratkach trafia o 25% mniej kulek
 BAZOOKA_CHAR = "Z"         # kratka mapy: podłoga, na której leży bazia (bazooka, 0.0.6.7)
 BAZOOKA_RELOAD = 3.0       # bazia: jeden strzał co 3 sekundy
-BAZOOKA_SPEED = 15.4       # wielka kula leci wolno (kratki na sekundę; 0.0.6.14: +10%, było 14; kulki innych broni – 38)
+BAZOOKA_SPEED = 22.18      # wielka kula leci wolniej niż inne (kratki na sekundę; 0.5.2.3: +20%, wcześniej 18.48 i 15.4; kulki innych broni – 38)
 BAZOOKA_RADIUS = 0.11      # promień kuli (0.0.6.14: +10%, było 0.1)
-BAZOOKA_DAMAGE = 400       # trafienie prosto w misia: 400 HP (0.0.6.13; wcześniej 300 i 200; każdy miś odpada)
+BAZOOKA_DAMAGE = 440       # trafienie prosto w misia: 440 HP (0.5.2.2: +10%; wcześniej 400, 300 i 200; każdy miś odpada)
 BAZOOKA_FRAGMENTS = 8      # po uderzeniu kula pęka na tyle odłamków...
-BAZOOKA_FRAG_DAMAGE = BAZOOKA_DAMAGE // BAZOOKA_FRAGMENTS   # ...każdy zabiera 400 / 8 = 50 HP
-BAZOOKA_FRAG_RANGE = 5.0   # odłamki lecą najwyżej tyle kratek
+BAZOOKA_FRAG_DAMAGE = BAZOOKA_DAMAGE // BAZOOKA_FRAGMENTS   # ...każdy zabiera 440 / 8 = 55 HP
+BAZOOKA_FRAG_RANGE = 5.75  # odłamki lecą najwyżej tyle kratek (0.5.2.3: +15%, było 5)
 BAZOOKA_RANGE = 40.0       # dalej kula pęka sama (w powietrzu)
 SNIPER_CHAR = "N"          # kratka mapy: podłoga, na której leży sniperka (karabin snajperski, 0.0.6.10)
 SNIPER_RELOAD = 1.5        # snajpa: po każdym strzale samo przeładowanie 1,5 s (bez lunety; 0.0.6.21, było 1 s)
@@ -108,6 +110,16 @@ BEAR_HEIGHT = 1.5          # wysokość misia (trafienie, gdy pocisk jest międz
 JUMP_SPEED = 5.5           # prędkość wybicia przy skoku
 GRAVITY = 16.0
 MAX_JUMP_Z = 1.2           # serwer nie przyjmie stóp wyżej niż tyle nad podłogą
+
+# --- Zielona mgiełka (0.5.2.0): miś puszcza bąka klawiszem P, raz na rundę ---
+SMOKE_RADIUS = 2.6         # promień chmury (kratki)
+SMOKE_MIDDLE = 1.0         # środek chmury tyle nad stopami misia, który ją puścił
+SMOKE_GROW = 0.7           # w tyle sekund chmura rośnie do pełnej wielkości
+SMOKE_LIFE = 8.0           # po tylu sekundach znika...
+SMOKE_FADE = 2.0           # ...a przez tyle ostatnich rzednie
+SMOKE_DEPTH = 1.2          # tyle kratek gęstej mgiełki między oczami a misiem wystarcza, żeby go nie było widać
+SMOKE_CLOSE = 1.2          # z takiej odległości widać misia nawet w mgiełce
+
 
 # --- Spis broni (0.0.6.30) -----------------------------------------------
 # Jedno miejsce, w którym każda broń jest opisana: z niego korzystają serwer (can_fire, fire), gra (strzał, pasek
@@ -192,6 +204,7 @@ MODE_SHORT = {**{mode: name.lower() for mode, name in MODE_NAMES.items()}, MODE_
 # 'K' – szturmak (0.0.6.4), 'U' – polewaczka, 'Z' – bazia (0.0.6.7), 'N' – sniperka (0.0.6.10).
 # '+' = podłoga, na której leży beczułka (od 0.2.2.0, format mapy 5).
 # '1' / '2' = ul A / ul B (od 0.3.0.0, format mapy 6): stoi na podłodze i zajmuje całą kratkę; przy ulach podkłada się bombę.
+# 'T' = drzewko (od 0.5.1.0, format mapy 10): stoi na podłodze, zajmuje całą kratkę i zasłania przed strzałami.
 # Na piętrze 1 jest jeszcze '-' = pusto (nie ma tu stropu: widać parter, można spaść,
 # tędy wchodzą schody z parteru).
 # Płaski dach (od 0.4.0.2, format mapy 8) to kratki następnego piętra z podłogą 'r' (dachówka) albo 'a' (papa), więc chodzi się
@@ -211,10 +224,13 @@ ITEM_CHARS = "".join(ITEM_WEAPONS) + HEALTH_CHAR   # kratki z bronią i z beczu�
 HIVES = {"1": "A", "2": "B"}   # znaki uli i ich nazwy w grze
 HIVE_CHARS = "".join(HIVES)
 HIVE_HEIGHT = 1.6          # ul jest przeszkodą: nie da się przez niego przejść, wskoczyć na niego ani strzelać przez niego
-TILE_CHARS = WALL_CHARS + ".SbpBP" + ITEM_CHARS + HIVE_CHARS
+TREE_CHAR = "T"
+TREE_HEIGHT = 2.3          # drzewko (0.5.1.0) działa jak ul, tylko jest wyższe: nawet skacząc, nie strzeli się nad nim z tej samej podłogi
+OBSTACLES = {**{ch: HIVE_HEIGHT for ch in HIVE_CHARS}, TREE_CHAR: TREE_HEIGHT}   # rzeczy stojące na podłodze i zajmujące całą kratkę: znak -> wysokość
+TILE_CHARS = WALL_CHARS + ".SbpBP" + ITEM_CHARS + HIVE_CHARS + TREE_CHAR
 FLOOR_CHARS = "tcd"         # rodzaje podłogi: t = trawa, c = beton, d = deski
 ROOF_CHARS = "ra"           # podłoga dachu (tylko nad parterem): r = dachówka, a = papa
-UPPER_FLOOR_CHARS = "cd" + ROOF_CHARS   # na piętrze nie ma trawy (domyślnie deski)
+UPPER_FLOOR_CHARS = FLOOR_CHARS + ROOF_CHARS   # na piętrze domyślnie deski; trawa (0.4.0.6) robi z piętra poziom ziemi, a niżej są podziemia
 LEVEL_HEIGHT = 0.5         # wysokość jednego poziomu podłogi
 MAX_LEVEL = 6
 STEP_UP = 0.55             # na tyle wysoki stopień miś wchodzi bez skakania
@@ -225,13 +241,17 @@ STORY_HEIGHT = MAX_LEVEL * LEVEL_HEIGHT   # 3.0 – wysokość podłogi piętra 
 SLAB = 0.2                 # grubość stropu (podłogi piętra)
 MAX_STORIES = 3            # parter, piętro 1 i piętro 2 (nad nimi może być jeszcze jeden poziom: same dachy)
 MAP_FORMAT = "miski-ll-mapa"
-MAP_VERSION = 8            # 8 = na mapie mogą być dachy (podłogi 'r' i 'a', brzeg z murkiem '=', poziom nad piętrem 2; 0.4.0.2);
+MAP_VERSION = 10           # 10 = na mapie mogą stać drzewka ('T', 0.5.1.0);
+                           # 9 = na piętrach może być trawa (podłoga 't', 0.4.0.6);
+                           # 8 = na mapie mogą być dachy (podłogi 'r' i 'a', brzeg z murkiem '=', poziom nad piętrem 2; 0.4.0.2);
                            # 7 = na mapie mogą być ściany z betonu ('C', 0.4.0.1);
                            # 6 = na mapie mogą stać ule ('1', '2') i jest tryb "bomb" (0.3.0.0);
                            # 5 = na mapie mogą leżeć beczułki ('+', 0.2.2.0);
                            # 4 = "modes" to dokładnie te tryby, które zaznaczył autor (0.1.3.2; także żadnego);
                            # 3 = mapa z bronią na podłodze ('G'); 2 = lista pięter ("stories") i tryby gry ("modes");
                            # 1 = sam parter. Zapisujemy najstarszą wersję, w której mapa się mieści (GameMap.format_version).
+GRASS_MAP_VERSION = 9
+ROOF_MAP_VERSION = 8
 CONCRETE_MAP_VERSION = 7
 PLAIN_MAP_VERSION = 6      # 0.4.0.1: mapa bez betonowych ścian i dachów ma dalej format 6 i ten sam skrót, więc wczyta ją też gra 0.4.0.0
 MAP_MODES = (MODE_DM, MODE_TDM, MODE_CTF, MODE_BOMB)   # tryby, które mapa może mieć zaznaczone, każdy osobno (nieznane są pomijane)
@@ -343,6 +363,7 @@ class GameMap:
             if found:
                 self.flag_bases[team] = found[0]
         self.hives = [(x, y, z, ch) for ch in HIVE_CHARS for x, y, z in self.cells(ch)]   # ul A, ul B: (x, y, podłoga, znak)
+        self.trees = self.cells(TREE_CHAR)      # drzewka: (x, y, podłoga)
         # przedmioty do podniesienia (bronie i beczułki): [(x, y, z, znak)] w stałej kolejności –
         # serwer wysyła w stanie gry, które z nich leżą (lista 0/1 w tej samej kolejności)
         self.items = [(x, y, z, ch) for ch in ITEM_CHARS for x, y, z in self.cells(ch)]
@@ -361,7 +382,7 @@ class GameMap:
             col_row, surf_row, par_row = [], [], []
             for ix in range(self.width):
                 raw = []
-                tops = []                       # wierzchy murków i uli w tej kratce: na nich nikt nie stanie
+                tops = []                       # wierzchy murków, uli i drzewek w tej kratce: na nich nikt nie stanie
                 for k, st in enumerate(self.stories):
                     ch = st.tiles[iy][ix]
                     if ch == EMPTY_CHAR:
@@ -373,8 +394,8 @@ class GameMap:
                             tops.append(hi)
                     else:
                         hi = st.surface(ix, iy)
-                        if ch in HIVE_CHARS:
-                            hi += HIVE_HEIGHT
+                        if ch in OBSTACLES:
+                            hi += OBSTACLES[ch]
                             tops.append(hi)
                     raw.append((lo, hi))
                 raw.sort()
@@ -890,9 +911,13 @@ class GameMap:
     # --- zapis i odczyt ---------------------------------------------------
     @property
     def format_version(self):
-        """Najstarszy format, w którym da się zapisać tę mapę: 8 tylko z dachem, 7 z betonową ścianą, inaczej 6."""
-        if self.has_roofs:
+        """Najstarszy format, w którym da się zapisać tę mapę: 10 tylko z drzewkami, 9 z trawą na piętrze, 8 z dachem, 7 z betonową ścianą, inaczej 6."""
+        if any(TREE_CHAR in row for st in self.stories for row in st.tiles):
             return MAP_VERSION
+        if any("t" in kinds for st in self.stories[1:] for kinds in st.floors):
+            return GRASS_MAP_VERSION
+        if self.has_roofs:
+            return ROOF_MAP_VERSION
         concrete = any(CONCRETE_CHAR in row for st in self.stories for row in st.tiles)
         return CONCRETE_MAP_VERSION if concrete else PLAIN_MAP_VERSION
 
@@ -923,6 +948,8 @@ class GameMap:
         Wersja 6 (od 0.3.0.0): jak 5, ale mogą też stać ule ('1' = A, '2' = B).
         Wersja 7 (od 0.4.0.1): jak 6, ale ściany mogą też być z betonu ('C').
         Wersja 8 (od 0.4.0.2): jak 7, ale mogą też być dachy: podłogi 'r' i 'a', murek '=' i czwarty poziom na same dachy.
+        Wersja 9 (od 0.4.0.6): jak 8, ale na piętrach może też być trawa ('t').
+        Wersja 10 (od 0.5.1.0): jak 9, ale mogą też stać drzewka ('T').
         Mapy z wersji nowszej niż ta gra są odrzucane z czytelnym komunikatem, zamiast wczytać je po cichu źle."""
         if not isinstance(data, dict):
             raise ValueError("to nie jest plik mapy")
@@ -964,8 +991,8 @@ class GameMap:
             # obwódka mapy zawsze jest ścianą (także na piętrze – ściany brzegowe idą do góry)
             tiles = [row if 0 < y < h - 1 else "#" * w for y, row in enumerate(tiles)]
             tiles = ["#" + row[1:-1] + "#" for row in tiles]
-            if only_roofs and any(ch in WALL_CHARS for row in tiles[1:-1] for ch in row[1:-1]):
-                raise ValueError("nad piętrem 2 mogą być tylko dachy, bez ścian")
+            if only_roofs and any(ch in WALL_CHARS + TREE_CHAR for row in tiles[1:-1] for ch in row[1:-1]):
+                raise ValueError("nad piętrem 2 mogą być tylko dachy, bez ścian i drzewek")
             bad = {ch for row in tiles for ch in row} - set(allowed)
             if bad:
                 raise ValueError(f"nieznane znaki na mapie{where}: {''.join(sorted(bad))}")
@@ -1016,6 +1043,33 @@ def ray_circle_distance(ox, oy, angle, cx, cy, radius):
     if closest_sq > radius * radius:
         return None
     return t - math.sqrt(radius * radius - closest_sq)
+
+
+def smoke_size(age):
+    """(promień, gęstość 0–1) chmury mgiełki, która ma age sekund."""
+    grow = 1.0 - (1.0 - min(1.0, max(0.0, age) / SMOKE_GROW)) ** 2
+    return SMOKE_RADIUS * (0.25 + 0.75 * grow), max(0.0, min(1.0, (SMOKE_LIFE - age) / SMOKE_FADE))
+
+
+def smoke_hides(clouds, ax, ay, ah, bx, by, bh):
+    """Czy mgiełka zasłania punkt b przed okiem w punkcie a (h – wysokość). clouds: [(x, y, wysokość środka, wiek)].
+    Tak samo liczą to boty na serwerze i gra (nick nad misiem)."""
+    dx, dy, dh = bx - ax, by - ay, bh - ah
+    dist = math.sqrt(dx * dx + dy * dy + dh * dh)
+    if dist < SMOKE_CLOSE:
+        return False
+    dx, dy, dh = dx / dist, dy / dist, dh / dist
+    depth = 0.0
+    for x, y, h, age in clouds:
+        radius, strength = smoke_size(age)
+        radius *= 0.85                                   # brzeg chmury jest rzadki
+        ox, oy, oh = x - ax, y - ay, h - ah
+        along = ox * dx + oy * dy + oh * dh
+        half = radius * radius - (ox * ox + oy * oy + oh * oh - along * along)
+        if half > 0.0:
+            half = math.sqrt(half)
+            depth += max(0.0, min(dist, along + half) - max(0.0, along - half)) * strength
+    return depth >= SMOKE_DEPTH
 
 
 def pellet_offsets(seed, count=SHOTGUN_PELLETS, spread=SHOTGUN_SPREAD):

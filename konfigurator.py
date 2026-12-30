@@ -20,7 +20,7 @@ SECTIONS = [
     ("Podkładanie bomby", ("wybuch", "boty_same")),
     ("Boty", ("boty", "poziom", "przedrostek")),
     ("Drużyny", ("druzyny", "wyrownywanie")),
-    ("Gracze", ("haslo", "limit_graczy", "limit_z_adresu", "bezczynnosc")),
+    ("Gracze", ("haslo", "limit_graczy", "limit_z_adresu", "limit_wejsc", "limit_wiadomosci", "bezczynnosc")),
     ("Dostęp do serwera", ("port", "adres", "admin_login", "admin_haslo")),
 ]
 SECTION_NOTES = {"Dostęp do serwera": "Tych czterech ustawień nie da się zmienić z domu: „Wgraj ustawienia na serwer” je pomija. Przydają się, "
@@ -46,6 +46,8 @@ LABELS = {
     "haslo": ("Hasło do gry", "Puste = serwer bez hasła."),
     "limit_graczy": ("Ilu ludzi może grać naraz", "Boty się nie liczą."),
     "limit_z_adresu": ("...w tym z jednego adresu IP", "W internecie cały dom ma zwykle jeden adres."),
+    "limit_wejsc": ("Limit wejść do gry na minutę", "Na każde miejsce z jednego adresu IP. Przy 1 i czterech miejscach: 8 wejść od razu, potem 4 na minutę. 0 = bez limitu."),
+    "limit_wiadomosci": ("Limit wiadomości gracza", "Ile wiadomości jeden gracz może wysłać w 8 sekund."),
     "bezczynnosc": ("Wyrzucanie za bezczynność (sekundy)", "0 = nigdy."),
     "port": ("Port", "Zwykle 27960; nie może być 27961."),
     "adres": ("Adres", "Puste = serwer otwarty, 127.0.0.1 = zamknięty dla sieci i internetu."),

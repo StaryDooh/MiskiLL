@@ -169,7 +169,7 @@ class BotBrain:
         return [(x + lx, y + ly) for x, y in path[:-1]] + path[-1:]
 
     # --- wybór celu -------------------------------------------------------
-    def visible_enemy(self, server):
+    def visible_enemy(self, server, now):
         me = self.p
         best = None
         for other in server.players.values():
@@ -181,7 +181,8 @@ class BotBrain:
             ang = math.atan2(other.y - me.y, other.x - me.x)
             eye = me.z + EYE_HEIGHT
             pitch = math.atan2(other.z + BEAR_HEIGHT * 0.55 - eye, max(d, 0.01))   # celuj w brzuszek
-            if self.map.trace_shot(me.x, me.y, eye, ang, pitch, d + 1) > d - 0.35 and (best is None or d < best[0]):
+            if self.map.trace_shot(me.x, me.y, eye, ang, pitch, d + 1) > d - 0.35 and (best is None or d < best[0]) \
+                    and not server.hidden_by_smoke(me, other, now):      # 0.5.2.0: przez zieloną mgiełkę boty nie widzą
                 best = (d, ang, other, pitch)
         return best
 
@@ -592,7 +593,7 @@ class BotBrain:
         if not me.alive or server.round_over or server.rules.frozen:
             return
         self.level = getattr(server, "bot_level", DEFAULT_LEVEL)
-        seen = self.visible_enemy(server)
+        seen = self.visible_enemy(server, now)
         goal = self.ctf_goal(server) if server.rules.flags else None
         fight = bool(seen)
 

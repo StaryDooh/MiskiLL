@@ -16,10 +16,12 @@ Format pliku (wersja 6, od 0.3.0.0):
      "heights": ["00000...", ...],   # poziom podłogi 0–6 na kratkę
      "floors":  ["ttttc...", ...]},  # rodzaj podłogi: t = trawa, c = beton, d = deski
     {"tiles":   ["#####...", ...],   # piętro 1: '-' = pusto (brak stropu, otwór na schody)
-     "heights": [...], "floors": [...]},  # na piętrze podłoga: d = deski (domyślnie), c = beton
+     "heights": [...], "floors": [...]},  # na piętrze podłoga: d = deski (domyślnie), c = beton, t = trawa
     {...}                            # piętro 2 (opcjonalnie, od 0.0.3.1) – jak piętro 1, 3 m wyżej
   ]
 }
+Wersja 10 (od 0.5.1.0) różni się od 9 tylko drzewkami (znak 'T'): stoją na podłodze, zajmują całą kratkę i zasłaniają przed strzałami.
+Wersja 9 (od 0.4.0.6) różni się od 8 tylko trawą na piętrach (podłoga 't'): piętro 1 jest wtedy poziomem ziemi, a parter to podziemia.
 Wersja 8 (od 0.4.0.2) ma płaskie dachy. Dach leży na następnym piętrze: to kratki z podłogą 'r' (dachówka) albo 'a' (papa),
 a na jego brzegu może stać cienki murek (kratka dachu o znaku '='). Czwarty poziom w "stories" to dachy nad piętrem 2: bez ścian i podwyższeń.
 Wersja 7 (od 0.4.0.1) różni się od 6 tylko ścianami z betonu (znak 'C'); mapę bez nich i bez dachów zapisujemy dalej jako 6.
@@ -255,7 +257,7 @@ def save_file(game_map, path):
 # (%APPDATA%\MiskiLL\skroty_map.json), więc gra uruchomiona drugi raz od razu wie, jakie ma mapy.
 # Przy trafieniu po skrócie mapa jest i tak wczytywana i sprawdzana – stary wpis nikogo nie oszuka.
 INDEX_FILE = "skroty_map.json"
-INDEX_VERSION = 9          # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map), from_dict albo problems(): 9 = cienki murek dachu (0.4.0.3), 8 = format mapy 8 (dachy, 0.4.0.2), 7 = format mapy 7 (0.4.0.1; starsza gra zapisała mapy z betonem jako złe), 6 = bez trybu usuniętego w 0.3.0.1, 5 = format mapy 6 i tryby "m" (0.3.0.0), 4 = format mapy 5 (0.2.2.0), 3 = format mapy 4 (0.1.3.2)
+INDEX_VERSION = 11         # podnieść, gdy zmieni się GameMap.to_dict (inne skróty map), from_dict albo problems(): 11 = format mapy 10 (drzewka, 0.5.1.0), 10 = format mapy 9 (trawa na piętrach, 0.4.0.6), 9 = cienki murek dachu (0.4.0.3), 8 = format mapy 8 (dachy, 0.4.0.2), 7 = format mapy 7 (0.4.0.1; starsza gra zapisała mapy z betonem jako złe), 6 = bez trybu usuniętego w 0.3.0.1, 5 = format mapy 6 i tryby "m" (0.3.0.0), 4 = format mapy 5 (0.2.2.0), 3 = format mapy 4 (0.1.3.2)
 _index = None              # ścieżka -> {"t": czas zmiany w ns, "s": rozmiar, "n": nazwa, "h": skrót, "m": tryby} (None = zła mapa)
 _index_dirty = False
 _index_lock = threading.Lock()   # okno serwera i wątek serwera (głosowanie) mogą pytać naraz

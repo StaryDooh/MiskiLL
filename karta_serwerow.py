@@ -282,8 +282,7 @@ class ServerCard(Entity):
                 info = self.shown[i]
                 current = self.is_current(info)
                 write(row, ("Teraz: " if current else "") + server_label(info))
-                paint(row, GREEN if current else GREY if info["ok"] else color.rgb32(90, 45, 40),
-                      color.white if info["ok"] else color.light_gray)
+                paint(row, LIGHT_GREEN if info["ok"] else LIGHT_RED, color.black)      # 0.5.2.1: kolory jak w zakładce „Internet”
 
     def pick_local(self, i):
         if i >= len(self.shown):

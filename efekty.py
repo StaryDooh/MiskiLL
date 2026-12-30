@@ -36,6 +36,33 @@ def destroy_tree(entity):
 _SHARED_MODELS = {}         # klucz -> gotowa, złączona bryła (wzór do kopiowania)
 
 
+_LIGHT_BALLS = {}
+
+
+def light_ball(slices, rings):
+    """Kula o średnicy 1 z kilkudziesięciu wierzchołków (0.5.0.1). Kula Ursiny ma ich 2880 (960 trójkątów), więc jedna
+    broń z kilkunastoma małymi kulkami była cięższa niż cały miś, choć w grze ma kilkadziesiąt pikseli."""
+    ball = _LIGHT_BALLS.get((slices, rings))
+    if ball is None:
+        from panda3d.core import NodePath
+        from ursina import Mesh
+        dirs = [Vec3(math.sin(math.pi * r / rings) * math.cos(math.tau * i / slices), math.cos(math.pi * r / rings),
+                     math.sin(math.pi * r / rings) * math.sin(math.tau * i / slices))
+                for r in range(rings + 1) for i in range(slices)]
+        tris = []
+        for r in range(rings):
+            for i in range(slices):
+                a, b = r * slices + i, r * slices + (i + 1) % slices
+                if r:
+                    tris += [a, b, a + slices]
+                if r < rings - 1:
+                    tris += [b, b + slices, a + slices]
+        ball = NodePath("kula")
+        Mesh(vertices=[d * 0.5 for d in dirs], triangles=tris, normals=dirs).copyTo(ball)
+        _LIGHT_BALLS[slices, rings] = ball
+    return ball
+
+
 def merge_parts(holder):
     """Skleja wszystkie części (encje z modelem) pod holder w JEDNĄ bryłę (Geom). Zwraca NodePath z GeomNode albo None,
     gdy któraś część nie jest z trójkątów (wtedy shared_model użyje combine() Ursiny).
@@ -65,8 +92,14 @@ def merge_parts(holder):
         nodes = model.findAllMatches("**/+GeomNode")
         if model.node().isGeomNode():
             nodes = [model] + list(nodes)
-        for np in nodes:
-            mat = np.getMat(holder)
+        if model.name == "sphere":               # kule z mniejszej liczby trójkątów: drobne mogą mieć ich najmniej
+            size = max(model.getNetTransform().getMat().xformVec((0, 1, 0)).length(),
+                       model.getNetTransform().getMat().xformVec((0, 0, 1)).length())
+            whole = model.getMat(holder)
+            nodes = [(np, whole) for np in light_ball(*((12, 8) if size < 0.12 else (20, 12))).findAllMatches("**/+GeomNode")]
+        else:
+            nodes = [(np, np.getMat(holder)) for np in nodes]
+        for np, mat in nodes:
             gnode = np.node()
             for k in range(gnode.getNumGeoms()):
                 geom = gnode.getGeom(k)
@@ -269,6 +302,40 @@ void main() {
     // kolor wierzchołka: zwykle biały; w złączonych modelach (shared_model) to kolor dawnej części
     vec4 c = texture(p3d_Texture0, texcoord) * p3d_ColorScale * vertex_color;
     fragColor = vec4(c.rgb * shade, c.a);
+}
+""", geometry="")
+
+# Shader misiów (0.5.0.1): światło liczone na wierzchołkach (siatka misia jest gęsta i gładka), więc karta ma mniej
+# pracy niż przy KOLOR_SHADER, a miś ma stronę jaśniejszą, cieplejszą i delikatną, puszystą obwódkę.
+MIS_SHADER = Shader(name="miski_mis_shader", language=Shader.GLSL, vertex="""
+#version 140
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform mat4 p3d_ModelViewMatrix;
+uniform mat4 p3d_ModelMatrix;
+uniform vec4 p3d_ColorScale;
+in vec4 p3d_Vertex;
+in vec3 p3d_Normal;
+in vec4 p3d_Color;
+out vec4 fur;
+
+void main() {
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+    vec3 n = normalize(mat3(p3d_ModelMatrix) * p3d_Normal);
+    vec3 eye_n = normalize(mat3(p3d_ModelViewMatrix) * p3d_Normal);
+    vec3 to_eye = normalize(-(p3d_ModelViewMatrix * p3d_Vertex).xyz);
+    float sun = 0.5 + 0.5 * dot(n, vec3(0.36, 0.85, -0.39));       // miękkie światło, bez czarnych cieni
+    float rim = 1.0 - max(dot(eye_n, to_eye), 0.0);
+    vec3 light = mix(vec3(0.60, 0.61, 0.68), vec3(1.06, 1.04, 1.0), sun);
+    vec3 c = p3d_Color.rgb * p3d_ColorScale.rgb;
+    fur = vec4(c * light + (c * 0.35 + 0.05) * rim * rim * rim * (0.4 + 0.6 * sun), p3d_Color.a * p3d_ColorScale.a);
+}
+""", fragment="""
+#version 140
+in vec4 fur;
+out vec4 fragColor;
+
+void main() {
+    fragColor = fur;
 }
 """, geometry="")
 
@@ -635,9 +702,42 @@ class Sounds:
 
 
 # --- Pszczółki przy ścianach z plastrami miodu -------------------------------------------
-BEE_MAX = 10               # najwięcej pszczółek naraz (na całej mapie)
+BEE_MAX = 10               # najwięcej pszczółek naraz przy plastrach i tyle samo przy ulach (na całej mapie)...
+BEE_ALL = 14               # ...ale razem nie więcej niż tyle (0.5.0.3)
 BEE_RANGE = 24.0           # pszczółki pojawiają się tylko w pobliżu gracza
 BEE_SPEED = 1.6            # jednostki mapy na sekundę
+
+
+_bee_model = None
+
+
+def _bee_body():
+    """Tułów pszczółki (przód od strony +z): pasiasty odwłok, futrzany kark, główka i czułki; wspólny dla wszystkich."""
+    global _bee_model
+    if _bee_model is None:
+        from panda3d.core import NodePath
+        from beczulka import Siatka, wezel
+        s, sides = Siatka(), 8
+        gold, black, fur = (255, 190, 26), (38, 26, 14), (214, 142, 40)
+        # (z, promień, kolor) od żądła do główki; dwa pierścienie w tym samym miejscu dają ostrą granicę kolorów
+        rings = [(-0.095, 0.004, black), (-0.075, 0.024, black), (-0.075, 0.024, gold), (-0.05, 0.038, gold), (-0.05, 0.038, black),
+                 (-0.03, 0.043, black), (-0.03, 0.043, gold), (-0.01, 0.043, gold), (-0.01, 0.043, black), (0.008, 0.038, black),
+                 (0.008, 0.034, fur), (0.03, 0.038, fur), (0.052, 0.026, fur), (0.052, 0.024, black), (0.068, 0.033, black),
+                 (0.088, 0.026, black), (0.099, 0.003, black)]
+        rows = []
+        for i, (z, r, rgb) in enumerate(rings):
+            z0, r0, _ = rings[max(0, i - 2)]
+            z1, r1, _ = rings[min(len(rings) - 1, i + 2)]
+            size = math.hypot(z1 - z0, r1 - r0)
+            nr, nz = (z1 - z0) / size, (r0 - r1) / size
+            rows.append([s.v((math.cos(a) * r, math.sin(a) * r, z), (math.cos(a) * nr, math.sin(a) * nr, nz), rgb)
+                         for a in (-math.tau * k / sides for k in range(sides + 1))])
+        s.grid(rows)
+        for side in (-1, 1):                                # czułki: cienkie trójkąty widoczne z obu stron
+            a, b, c = (s.v(p, (0, 1, 0), black) for p in ((0.008 * side, 0.024, 0.08), (0.018 * side, 0.02, 0.08), (0.034 * side, 0.062, 0.115)))
+            s.tri += (a, b, c, a, c, b)
+        _bee_model = NodePath(wezel(s))
+    return _bee_model
 
 
 class _Bee:
@@ -650,13 +750,18 @@ class Bees:
 
     homes – lista (x, y, nx, ny, z, sufit): środek ściany z plastrem miodu, kierunek na zewnątrz
     (współrzędne mapy), wysokość podłogi przed plastrem i najwyższa wysokość lotu (strop piętra albo niebo).
+    hives – ule na mapie (0.5.0.3): lista list (x, y, nx, ny, z, sufit, wysokość otworu), po jednej na ul. Pszczółki wylatują
+    z otworów i wracają do nich, częściej niż z plastrów; off – numer ula, którego teraz nie ma (wybuchł), albo -1.
     is_open(x, y, z) – czy w tym punkcie jest wolne miejsce (nie ściana, nie strop).
     floor_height(x, y, z) – podłoga pod punktem; top – najwyższa wysokość lotu w ogóle.
     """
 
-    def __init__(self, homes, is_open, floor_height, top):
+    def __init__(self, homes, is_open, floor_height, top, hives=()):
         self.homes = [dict(x=h[0], y=h[1], nx=h[2], ny=h[3], z=h[4], top=min(h[5], top),
-                           next=random.uniform(1.0, 12.0)) for h in homes]
+                           hole=None, hive=-1, next=random.uniform(1.0, 12.0)) for h in homes]
+        self.homes += [dict(x=h[0], y=h[1], nx=h[2], ny=h[3], z=h[4], top=min(h[5], top), hole=h[4] + h[6], hive=i,
+                            next=random.uniform(0.5, 5.0)) for i, holes in enumerate(hives) for h in holes]
+        self.off = -1
         self.is_open = is_open
         self.floor_height = floor_height
         self.top = top
@@ -665,14 +770,9 @@ class Bees:
 
     def _make(self):
         bee = _Bee()
-        root = Entity(shader=KOLOR_SHADER, scale=1.7)       # trochę większe niż prawdziwe – żeby było je widać
-        Entity(parent=root, model="sphere", color=color.rgb32(255, 196, 24), scale=(0.09, 0.08, 0.14),
-               shader=KOLOR_SHADER)
-        for z in (-0.02, 0.025):                                     # czarne paski
-            Entity(parent=root, model="sphere", color=color.rgb32(30, 22, 12), scale=(0.093, 0.083, 0.022),
-                   z=z, shader=KOLOR_SHADER)
-        Entity(parent=root, model="sphere", color=color.rgb32(30, 22, 12), scale=0.06, z=0.07,
-               shader=KOLOR_SHADER)                                  # główka
+        # 0.5.0.3: tułów, paski i główka to jedna mała siatka (wcześniej 4 kule Ursiny, prawie 4 tysiące trójkątów na pszczółkę)
+        root = Entity(shader=MIS_SHADER, scale=1.7)         # trochę większe niż prawdziwe – żeby było je widać
+        _bee_body().copyTo(root)
         bee.wings = []
         for side in (-1, 1):
             pivot = Entity(parent=root, y=0.035, x=0.015 * side)
@@ -701,7 +801,8 @@ class Bees:
         bee = self.pool.pop() if self.pool else self._make()
         bee.home = home
         floor = self.floor_height(home["x"] + home["nx"] * 0.3, home["y"] + home["ny"] * 0.3, home["z"] + 0.5)
-        bee.pos = Vec3(home["x"], min(home["top"] - 0.3, floor + random.uniform(0.6, 2.2)), home["y"])
+        height = home["hole"] or min(home["top"] - 0.3, floor + random.uniform(0.6, 2.2))
+        bee.pos = Vec3(home["x"], height, home["y"])
         bee.age, bee.life, bee.phase = 0.0, random.uniform(5.0, 10.0), random.uniform(0, 6.3)
         bee.entity.position = bee.pos
         bee.entity.enabled = True
@@ -719,15 +820,18 @@ class Bees:
         for home in self.homes:
             home["next"] -= dt
             if home["next"] <= 0:
-                home["next"] = random.uniform(4.0, 14.0)             # „od czasu do czasu”
-                if len(self.active) < BEE_MAX and (home["x"] - lx) ** 2 + (home["y"] - lz) ** 2 < BEE_RANGE ** 2:
+                home["next"] = random.uniform(4.0, 14.0) if home["hive"] < 0 else random.uniform(4.0, 9.0)   # „od czasu do czasu”
+                if home["hive"] >= 0 and home["hive"] == self.off:
+                    continue
+                same = sum((b.home["hive"] < 0) == (home["hive"] < 0) for b in self.active)
+                if same < BEE_MAX and len(self.active) < BEE_ALL and (home["x"] - lx) ** 2 + (home["y"] - lz) ** 2 < BEE_RANGE ** 2:
                     self._spawn(home)
         for bee in list(self.active):
             bee.age += dt
             bee.retarget -= dt
-            if bee.age > bee.life:                                   # wraca do plastra
+            if bee.age > bee.life:                                   # wraca do plastra albo do otworu w ulu
                 h = bee.home
-                bee.target = Vec3(h["x"], bee.target.y, h["y"])
+                bee.target = Vec3(h["x"], h["hole"] or bee.target.y, h["y"])
                 if (bee.pos - bee.target).length() < 0.15:
                     bee.entity.enabled = False
                     self.active.remove(bee)

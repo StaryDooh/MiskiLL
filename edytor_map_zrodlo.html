@@ -97,6 +97,7 @@
 
   <h2>Narzędzia</h2>
   <div class="tools" id="tools"></div>
+  <p class="hint"><b>Drzewko</b> (klawisz <kbd>T</kbd>) zajmuje całą kratkę i osłania przed strzałami jak ściana: nie da się przez nie przejść ani przestrzelić. Z wyższego piętra można strzelać nad jego czubkiem.</p>
 
   <h2>Dachy</h2>
   <div class="tools" id="roofs"></div>
@@ -200,17 +201,21 @@ const GAME_VERSION = "/*VERSION*/";
 // Format 6 (od 0.3.0.0): mogą też stać ule ("1" = A, "2" = B) i jest tryb "bomb". 
 // Format 7 (od 0.4.0.1): ściany z betonu ("C").
 // Format 8 (od 0.4.0.2): płaskie dachy, czyli kratki następnego piętra z podłogą "r" (dachówka) albo "a" (papa), kratka dachu z cienkim murkiem przy krawędzi ("=")
-// i czwarty poziom na same dachy nad piętrem 2. Zapisujemy najstarszy format, w którym mapa się mieści.
+// i czwarty poziom na same dachy nad piętrem 2. 
+// Format 9 (od 0.4.0.6): trawa ("t") na piętrach.
+// Format 10 (od 0.5.1.0): drzewka ("T"). Zapisujemy najstarszy format, w którym mapa się mieści.
 // ---------------------------------------------------------------------------
-const MAP_VERSION = 8, CONCRETE_MAP_VERSION = 7, PLAIN_MAP_VERSION = 6;   // 8 = z dachem, 7 = ze ścianą z betonu, reszta dalej 6, żeby wczytała ją też starsza gra
+const MAP_VERSION = 10, GRASS_MAP_VERSION = 9, ROOF_MAP_VERSION = 8, CONCRETE_MAP_VERSION = 7, PLAIN_MAP_VERSION = 6;   // 10 = z drzewkiem, 9 = z trawą na piętrze, 8 = z dachem, 7 = ze ścianą z betonu, reszta dalej 6, żeby wczytała ją też starsza gra
 const HIVES = { 1: "A", 2: "B" }, HIVE_HEIGHT = 1.6;   // ule do trybu „Podkładanie bomby”: przeszkoda na całą kratkę
+const TREE = "T", TREE_HEIGHT = 2.3;                    // drzewko: przeszkoda na całą kratkę, zasłania przed strzałami
+const OBSTACLES = { 1: HIVE_HEIGHT, 2: HIVE_HEIGHT, [TREE]: TREE_HEIGHT };   // stoją na podłodze i zajmują całą kratkę: znak -> wysokość
 const MODES = [["dm", "każdy na każdego"], ["tdm", "walka drużynowa"], ["ctf", "przechwytywanie flagi"], ["bomb", "podkładanie bomby"]];
 const KIT = "+";          // kratka z beczułką
 const ITEMS = "GKUZN";    // kratki z bronią do podniesienia: G pompka (zielona), K szturmak (pomarańczowy),
                           // U polewaczka (czerwona), Z bazia (niebieska), N sniperka (szaro-brązowa)
 const CONCRETE = "C", WALLS = "#WM" + CONCRETE, EMPTY = "-";
 const EDGE = "=", EDGE_HEIGHT = 0.5, EDGE_WIDTH = 0.15;   // kratka dachu z cienkim murkiem przy krawędzi (buildRails)
-const ROOFS = "ra", UPPER_FLOORS = "cd" + ROOFS;   // podłogi dachu: r dachówka, a papa; wszystkie podłogi na piętrach
+const ROOFS = "ra", UPPER_FLOORS = "tcd" + ROOFS;   // podłogi dachu: r dachówka, a papa; wszystkie podłogi na piętrach
 // rozmiary mapy wstawia mapa.py z common.py (MIN_MAP_SIZE, EDITOR_MIN_MAP_SIZE, MAX_MAP_SIZE).
 // 0.1.3.1: edytor tworzy i zapisuje mapy od NEW_MIN_SIZE (8×8); mniejszą starą mapę (od MIN_SIZE) wczyta, ale przed zapisem trzeba ją powiększyć
 const LEVEL_HEIGHT = 0.5, MAX_LEVEL = 6, MIN_SIZE = /*MIN_SIZE*/4, NEW_MIN_SIZE = /*NEW_MIN_SIZE*/8, MAX_SIZE = /*MAX_SIZE*/64;
@@ -222,6 +227,7 @@ const TOOLS = [
   { id: "W", name: "Ściana: drewno",   color: "#dcb47c" },
   { id: "M", name: "Ściana: miód",     color: "#f0b428" },
   { id: CONCRETE, name: "Ściana: beton", color: "#5f6a78", key: "B" },   // ciemniejszy i chłodniejszy niż betonowa podłoga
+  { id: TREE, name: "Drzewko",         color: "#2f8a3c", label: "▲", key: "T" },   // razem ze ścianami, bo tak jak one osłania
   { id: "H", name: "Wysokość",         color: "#c8ba94", label: "↑" },
   { id: "b", name: "Start brunatnych", color: "#8b5a2b", label: "b" },
   { id: "p", name: "Start polarnych",  color: "#ececE6", label: "p" },
@@ -234,7 +240,7 @@ const TOOLS = [
   { id: EDGE, name: "Murek dachu",       color: "#c9a08c", label: "=", group: "roofs", key: "", upperOnly: true },
   // Ule (osobna grupa): przy nich podkłada się bombę
   { id: "1", name: "Ul A", color: "#ffcf4a", label: "A", group: "hives" },
-  { id: "2", name: "Ul B", color: "#ff9d3c", label: "B", group: "hives" },
+  { id: "2", name: "Ul B", color: "#7cc466", label: "B", group: "hives" },
   // Bronie i beczułka (osobna grupa narzędzi): podłoga, na której leży rzecz do podniesienia
   { id: "G", name: "Pompka",           color: "#3cb446", label: "G", group: "weapons" },
   { id: "K", name: "Szturmak",         color: "#ff8c1e", label: "K", group: "weapons" },
@@ -246,7 +252,7 @@ const TOOLS = [
 const NUMBERED = TOOLS.filter(t => t.key === undefined).slice(0, 10);   // klawisze 1–9 i 0; narzędzie z własnym klawiszem (key) ich nie przesuwa
 const SWAP = { b: "p", p: "b", B: "P", P: "B" };
 const FLOORS = [
-  { id: "t", name: "Trawa", color: "#6e965a", groundOnly: true },
+  { id: "t", name: "Trawa", color: "#6e965a" },
   { id: "c", name: "Beton", color: "#8f8f8a" },
   { id: "d", name: "Deski", color: "#e2c08c" },
   { id: "r", name: "Dachówka", color: "#b4553a", upperOnly: true },
@@ -321,11 +327,11 @@ function fromJSON(data) {
       if (src.tiles[y].length !== w) throw new Error(`wiersz ${y + 1}${where} ma złą długość`);
       for (let x = 0; x < w; x++) {
         const ch = src.tiles[y][x];
-        if (!(WALLS + ".SbpBP12" + ITEMS + KIT + (k ? EMPTY + EDGE : "")).includes(ch)) throw new Error(`nieznany znak '${ch}' w wierszu ${y + 1}${where}`);
+        if (!(WALLS + TREE + ".SbpBP12" + ITEMS + KIT + (k ? EMPTY + EDGE : "")).includes(ch)) throw new Error(`nieznany znak '${ch}' w wierszu ${y + 1}${where}`);
         st.t[y][x] = ch;
         const hv = src.heights ? parseInt(src.heights[y][x], 10) : 0;
         const inner = x > 0 && y > 0 && x < w - 1 && y < h - 1;
-        if (k === ROOF_STORY && ((inner && WALLS.includes(ch)) || hv > 0)) throw new Error("nad piętrem 2 mogą być tylko płaskie dachy, bez ścian i podwyższeń");
+        if (k === ROOF_STORY && ((inner && (WALLS + TREE).includes(ch)) || hv > 0)) throw new Error("nad piętrem 2 mogą być tylko płaskie dachy, bez ścian, drzewek i podwyższeń");
         st.l[y][x] = Number.isFinite(hv) ? Math.max(0, Math.min(MAX_LEVEL, hv)) : 0;
         const fk = src.floors && src.floors[y] ? src.floors[y][x] : (k ? "d" : "t");
         st.f[y][x] = (k ? UPPER_FLOORS : "tcd").includes(fk) ? fk : (k ? "d" : "t");
@@ -345,14 +351,15 @@ function fromJSON(data) {
 
 function toJSON(m) {
   enforceBorder(m);
-  const stories = m.s.slice(0, topStory(m) + 1).map(st => ({
+  const stories = m.s.slice(0, topStory(m) + 1).map((st, k) => ({
     tiles: st.t.map(r => r.join("")),
     heights: st.l.map(r => r.join("")),
-    floors: st.f.map((r, y) => r.map((f, x) => ROOFS.includes(f) && (WALLS + EMPTY).includes(st.t[y][x]) ? "d" : f).join("")),   // pod ścianą i „Pusto” dachu nie ma
+    floors: st.f.map((r, y) => r.map((f, x) => k && (ROOFS + "t").includes(f) && (WALLS + EMPTY).includes(st.t[y][x]) ? "d" : f).join("")),   // na piętrze pod ścianą i „Pusto” nie ma dachu ani trawy
   }));
   const roofs = stories.length > ROOF_STORY || stories.some(st => st.tiles.some(r => r.includes(EDGE)) || st.floors.some(r => /[ra]/.test(r)));
+  const grass = stories.some((st, k) => k > 0 && st.floors.some(r => r.includes("t")));
   return {
-    format: "miski-ll-mapa", version: roofs ? MAP_VERSION : cellsOf(CONCRETE, m).length ? CONCRETE_MAP_VERSION : PLAIN_MAP_VERSION, name: m.name, author: m.author,
+    format: "miski-ll-mapa", version: cellsOf(TREE, m).length ? MAP_VERSION : grass ? GRASS_MAP_VERSION : roofs ? ROOF_MAP_VERSION : cellsOf(CONCRETE, m).length ? CONCRETE_MAP_VERSION : PLAIN_MAP_VERSION, name: m.name, author: m.author,
     width: m.w, height: m.h, modes: MODES.map(([k]) => k).filter(k => m[k]), stories,
   };
 }
@@ -380,7 +387,7 @@ function buildWorld(m) {
   for (let y = 0; y < m.h; y++) {
     cols.push([]); surfs.push([]); parapets.push([]);
     for (let x = 0; x < m.w; x++) {
-      const raw = [], tops = [];      // tops: wierzchy murków i uli – na nich nikt nie stanie
+      const raw = [], tops = [];      // tops: wierzchy murków, uli i drzewek – na nich nikt nie stanie
       for (let k = 0; k < n; k++) {
         const st = m.s[k], ch = st.t[y][x];
         if (ch === EMPTY) continue;
@@ -394,7 +401,7 @@ function buildWorld(m) {
           else tops.push(hi = (k + 1) * STORY_HEIGHT + PARAPET);
         } else {
           hi = base + st.l[y][x] * LEVEL_HEIGHT;
-          if (HIVES[ch]) tops.push(hi += HIVE_HEIGHT);         // ul: jak murek – na wierzchu nikt nie stanie
+          if (OBSTACLES[ch]) tops.push(hi += OBSTACLES[ch]);   // ul, drzewko: jak murek – na wierzchu nikt nie stanie
         }
         raw.push([lo, hi]);
       }
@@ -682,9 +689,9 @@ function check() {
     let low = [], floors = [];
     for (let y = 1; y < map.h - 1; y++) for (let x = 1; x < map.w - 1; x++) {
       if (up.t[y][x] === EMPTY) continue;
-      if (!(WALLS + EMPTY).includes(below.t[y][x]) && !HIVES[below.t[y][x]] && !W.surfs[y][x].some(s => s >= base - STORY_HEIGHT - 0.01 && s < base - 0.5))
+      if (!(WALLS + EMPTY).includes(below.t[y][x]) && !OBSTACLES[below.t[y][x]] && !W.surfs[y][x].some(s => s >= base - STORY_HEIGHT - 0.01 && s < base - 0.5))
         low.push([x, y, k - 1]);
-      if (!WALLS.includes(up.t[y][x]) && !HIVES[up.t[y][x]]) (isRoof(k, x, y) ? roofs : floors).push([x, y, k, base + up.l[y][x] * LEVEL_HEIGHT]);
+      if (!WALLS.includes(up.t[y][x]) && !OBSTACLES[up.t[y][x]]) (isRoof(k, x, y) ? roofs : floors).push([x, y, k, base + up.l[y][x] * LEVEL_HEIGHT]);
     }
     const name = STORY_NAMES[k - 1].toLowerCase();
     if (low.length) warn(`${STORY_NAMES[k - 1]}: ${low.length} kratek jest za nisko pod stropem (miś się nie zmieści), np. ${at(low[0])} – obniż tam podłogę do poziomu 2`);
@@ -777,15 +784,26 @@ function drawMarker(ch, px, py) {
     g.fillStyle = tl.color; g.strokeStyle = "#000"; g.lineWidth = 1.5;
     g.beginPath(); g.arc(px + cell / 2, py + cell / 2, cell * 0.32, 0, Math.PI * 2); g.fill(); g.stroke();
   }
-  if (HIVES[ch]) {                 // ul: słomiana kopułka z literą
+  if (HIVES[ch]) {                 // ule: drewniany z szarym daszkiem i literą
     const mid = px + cell / 2;
-    g.fillStyle = "#3a2a14"; g.fillRect(px + cell * 0.06, py + cell * 0.84, cell * 0.88, cell * 0.1);
-    for (const [w, y0] of [[0.42, 0.6], [0.38, 0.38], [0.27, 0.16]]) {
-      g.fillStyle = ch === "1" ? "#ffcf4a" : "#ff9d3c"; g.strokeStyle = "#7a4a10"; g.lineWidth = 1;
-      g.beginPath(); g.ellipse(mid, py + cell * (y0 + 0.13), cell * w, cell * 0.15, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    }
+    g.fillStyle = "#6e4a2a"; g.fillRect(px + cell * 0.18, py + cell * 0.84, cell * 0.12, cell * 0.12);
+    g.fillRect(px + cell * 0.7, py + cell * 0.84, cell * 0.12, cell * 0.12);
+    g.fillStyle = TOOLS.find(t => t.id === ch).color; g.strokeStyle = "#3a2a14"; g.lineWidth = 1;
+    g.fillRect(px + cell * 0.14, py + cell * 0.28, cell * 0.72, cell * 0.58);
+    g.strokeRect(px + cell * 0.14, py + cell * 0.28, cell * 0.72, cell * 0.58);
+    g.fillStyle = "#80868e"; g.beginPath(); g.moveTo(px + cell * 0.04, py + cell * 0.32); g.lineTo(mid, py + cell * 0.05);
+    g.lineTo(px + cell * 0.96, py + cell * 0.32); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = "#000"; g.font = `bold ${Math.round(cell * 0.62)}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText(HIVES[ch], mid, py + cell * 0.54);
+    g.fillText(HIVES[ch], mid, py + cell * 0.6);
+  }
+  if (ch === TREE) {               // drzewko: świerk z trzech pięter gałęzi
+    const mid = px + cell / 2;
+    g.fillStyle = "#7a4a22"; g.fillRect(mid - cell * 0.07, py + cell * 0.82, cell * 0.14, cell * 0.14);
+    g.strokeStyle = "#123d1b"; g.lineWidth = 1;
+    [[0.5, 0.88, 0.46, "#226b2e"], [0.28, 0.62, 0.37, "#2f8a3c"], [0.05, 0.38, 0.26, "#45a552"]].forEach(([y0, y1, r, col]) => {
+      g.fillStyle = col; g.beginPath(); g.moveTo(mid, py + cell * y0 - cell * 0.02); g.lineTo(mid + cell * r, py + cell * y1);
+      g.lineTo(mid - cell * r, py + cell * y1); g.closePath(); g.fill(); g.stroke();
+    });
   }
   if (ch === KIT) {                // beczułka: drewniana, z obręczami i miodem wylewającym się górą
     const mid = px + cell / 2;
@@ -1046,11 +1064,22 @@ function buildMesh() {
   function markers(ch, x, y, top) {
     if ("bpS".includes(ch)) box(x + 0.3, y + 0.3, x + 0.7, y + 0.7, top, top + 0.9, hex(TOOLS.find(t => t.id === ch).color));
     if (HIVES[ch]) {
-      const straw = ch === "1" ? "#ffcf4a" : "#ff9d3c";
-      box(x + 0.05, y + 0.05, x + 0.95, y + 0.95, top, top + 0.12, hex("#7a4a22"));       // podstawka
-      [[0.1, 0.12, 0.5], [0.13, 0.5, 0.9], [0.2, 0.9, 1.25], [0.32, 1.25, 1.55]].forEach(([d, y0, y1], i) =>
-        box(x + d, y + d, x + 1 - d, y + 1 - d, top + y0, top + y1, hex(straw).map(v => v * (i % 2 ? 0.88 : 1))));
-      for (const side of [0.08, 0.9]) box(x + 0.4, y + side, x + 0.6, y + side + 0.02, top + 0.2, top + 0.4, [0.12, 0.08, 0.05]);  // wejście
+      const paint = hex(TOOLS.find(t => t.id === ch).color), roof = hex("#80868e"), wood = hex("#7a4a22");
+      for (const [d, high] of [[0.265, 1.42], [0.735, 1.16]]) {                          // dwa drewniane ule z daszkami
+        box(x + d - 0.17, y + 0.53, x + d + 0.17, y + 0.87, top, top + 0.2, wood);
+        box(x + d - 0.2, y + 0.5, x + d + 0.2, y + 0.9, top + 0.2, top + high, paint);
+        box(x + d - 0.23, y + 0.47, x + d + 0.23, y + 0.93, top + high, top + high + 0.07, roof);
+        box(x + d - 0.12, y + 0.47, x + d + 0.12, y + 0.93, top + high + 0.07, top + high + 0.14, roof);
+        box(x + d - 0.1, y + 0.9, x + d + 0.1, y + 0.91, top + 0.3, top + 0.36, [0.12, 0.08, 0.05]);  // wejście
+      }
+      box(x + 0.25, y + 0.03, x + 0.75, y + 0.52, top, top + 0.34, wood);                // słomiany na stołku
+      [[0.26, 0.34, 0.75], [0.21, 0.75, 1.05], [0.13, 1.05, 1.3]].forEach(([r, y0, y1]) =>
+        box(x + 0.5 - r, y + 0.275 - r, x + 0.5 + r, y + 0.275 + r, top + y0, top + y1, hex("#e2b05c")));
+    }
+    if (ch === TREE) {                                                                    // świerk ze schodkowych pięter gałęzi
+      box(x + 0.4, y + 0.4, x + 0.6, y + 0.6, top, top + 0.2, hex("#7a4a22"));
+      [[0.5, 0.15, 0.6], [0.42, 0.6, 1.0], [0.46, 1.0, 1.3], [0.36, 1.3, 1.7], [0.38, 1.7, 1.95], [0.25, 1.95, 2.3], [0.12, 2.3, 2.7]].forEach(([r, y0, y1], i) =>
+        box(x + 0.5 - r, y + 0.5 - r, x + 0.5 + r, y + 0.5 + r, top + y0, top + y1, hex(i % 2 ? "#2f8a3c" : "#267533")));
     }
     if (ch === KIT) {
       box(x + 0.33, y + 0.33, x + 0.67, y + 0.67, top, top + 0.55, hex("#b07038"));       // beczułka
@@ -1253,7 +1282,7 @@ function buildToolbar() {
   });
   const only = document.createElement("button");
   only.className = "tool"; only.dataset.id = "F"; only.textContent = "Zmień tylko rodzaj";
-  only.title = "Zmienia rodzaj podłogi, a starty, flagi, ule, bronie, beczułki i ściany zostawia";
+  only.title = "Zmienia rodzaj podłogi, a starty, flagi, ule, drzewka, bronie, beczułki i ściany zostawia";
   only.onclick = () => selectTool("F");
   fl.appendChild(only);
   const leg = document.getElementById("legend");
@@ -1264,9 +1293,9 @@ function buildToolbar() {
     + `<span><span class="sw" style="background:repeating-linear-gradient(135deg,#6e965a 0 3px,#3d5532 3px 4px)"></span>Na parterze: nad kratką jest strop</span>`;
 }
 
-// na parterze nie ma „Pusto” ani murka dachu, a na poziomie dachów – ścian, podwyższeń i dachu nad dachem
-function toolHidden(t, k) { return !!t && ((t.upperOnly && k === 0) || (k === ROOF_STORY && (WALLS.includes(t.id) || t.id === "H" || t.notOnRoofs))); }
-function floorHidden(f, k) { return !!f && ((f.groundOnly && k > 0) || (f.upperOnly && k === 0) || (k === ROOF_STORY && !ROOFS.includes(f.id))); }
+// na parterze nie ma „Pusto” ani murka dachu, a na poziomie dachów – ścian, drzewek, podwyższeń i dachu nad dachem
+function toolHidden(t, k) { return !!t && ((t.upperOnly && k === 0) || (k === ROOF_STORY && ((WALLS + TREE).includes(t.id) || t.id === "H" || t.notOnRoofs))); }
+function floorHidden(f, k) { return !!f && ((f.upperOnly && k === 0) || (k === ROOF_STORY && !ROOFS.includes(f.id))); }
 
 function selectTool(id) {
   const t = TOOLS.find(t => t.id === id);
@@ -1292,7 +1321,7 @@ function selectStory(k) {
   document.getElementById("floorHint").textContent = k === 0
     ? "Wybierz trawę, beton albo deski i rysuj – narzędzie „Podłoga” maluje wybranym rodzajem. „Zmień tylko rodzaj” nie rusza startów, flag, uli, broni, beczułek ani ścian. Podwyższenia i schody są zawsze betonowe."
     : k === ROOF_STORY ? "Wybierz dachówkę albo papę i rysuj – narzędzie „Podłoga” maluje wybranym pokryciem."
-    : "Wybierz deski, beton, dachówkę albo papę i rysuj – narzędzie „Podłoga” maluje wybranym rodzajem. „Zmień tylko rodzaj” nie rusza startów, flag, uli, broni, beczułek, ścian ani pustych kratek. Podwyższenia na piętrze są betonowe.";
+    : "Wybierz trawę, deski, beton, dachówkę albo papę i rysuj – narzędzie „Podłoga” maluje wybranym rodzajem. Trawa na piętrze 1 robi z niego poziom ziemi, a parter zamienia się w podziemia. „Zmień tylko rodzaj” nie rusza startów, flag, uli, broni, beczułek, ścian ani pustych kratek. Podwyższenia na piętrze są betonowe.";
   const lower = k ? STORY_NAMES[k - 1].toLowerCase() : "";
   document.getElementById("storyHint").innerHTML = k === 0
     ? "Edytujesz <b>parter</b>. Kreski = nad kratką jest strop piętra (miś musi się zmieścić: podłoga najwyżej na poziomie 2)."
@@ -1404,6 +1433,7 @@ window.addEventListener("keydown", e => {
   else if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey) selectTool(KIT);
   else if (e.key.toLowerCase() === "d" && !e.ctrlKey && !e.metaKey && !e.altKey) selectTool("D");
   else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey && !e.altKey) selectTool(CONCRETE);
+  else if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) selectTool(TREE);
   else if (!e.ctrlKey && !e.metaKey && (e.key === "+" || e.key === "=")) zoomBy(1);
   else if (!e.ctrlKey && !e.metaKey && e.key === "-") zoomBy(-1);
   else if (zoomCell && e.target.tagName !== "SELECT" && /^Arrow/.test(e.key)) {

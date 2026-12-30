@@ -3,6 +3,7 @@
 Komendy (kick, ban, map…) wykonuje serwer. Idą tym samym szyfrowanym połączeniem co okno „Serwer w internecie”
 (zarzadzanie.call), więc działają z serwerem bez okna, który ma w serwer.cfg admin_login i admin_haslo.
 Login i hasło są tylko w pamięci gry: znikają po jej zamknięciu, po komendzie logout i po zmianie serwera.
+Na zaufanym komputerze komenda remember zapisuje je w pliku (sejf.py) i konsola loguje się sama; logout kasuje zapis (0.5.0.5).
 Importuje Ursinę, więc client.py wczytuje ten plik dopiero w run_game.
 """
 import queue
@@ -10,6 +11,7 @@ import threading
 
 from ursina import Entity, Text, camera, color, held_keys
 
+import sejf
 import settings
 from common import clock
 from zarzadzanie import COMMAND_LIMIT, AdminError, call
@@ -21,9 +23,11 @@ ROW_HEIGHT, TEXT_SCALE, MARGIN = 0.026, 0.8, 0.02
 WHITE, GREY, YELLOW, RED = color.rgb32(235, 235, 235), color.rgb32(165, 165, 165), color.rgb32(255, 205, 90), color.rgb32(255, 130, 115)
 LOGIN, PASSWORD, COMMAND = "Login administratora: ", "Hasło administratora: ", "> "
 ASK_LOGIN = "Podaj login i hasło administratora (admin_login i admin_haslo z serwer.cfg)."
+REMEMBER_HINT = "To zaufany komputer? Wpisz remember, a konsola będzie logować się sama."
 HELLO = "Konsola administratora. Zamyka ją klawisz ~ albo Esc."
 LOCAL_HELP = ("Tylko w tej konsoli:\n  clear                     czyści konsolę\n"
-              "  logout                    zapomina login i hasło administratora\n"
+              "  remember                  zapamiętuje login i hasło na tym komputerze (tylko na zaufanym!)\n"
+              "  logout                    zapomina login i hasło, także zapamiętane na tym komputerze\n"
               "Komenda quit działa tylko na komputerze z serwerem.")
 
 
@@ -46,6 +50,8 @@ class GameConsole(Entity):
         super().__init__(parent=camera.ui, z=-8, enabled=False)
         self.target = target
         self.login = None                         # (serwer, login, hasło) po udanym logowaniu
+        self.saved = None                         # logowanie z pliku, które właśnie sprawdza serwer
+        self.refused = None                       # serwer, który odrzucił logowanie z pliku: nie próbujemy znowu (5 złych = 15 minut przerwy)
         self.typed_login = ""                            # login wpisany przed chwilą, czekamy na hasło
         self.prompt = COMMAND
         self.text, self.at = "", 0                # wpisywana linia i miejsce kursora
@@ -71,7 +77,7 @@ class GameConsole(Entity):
         if not self.lines:
             self.say(HELLO, GREY)
         if not self.logged_in():
-            self.ask_login()
+            self.start_login()
         self.draw()
 
     def close(self):
@@ -97,6 +103,51 @@ class GameConsole(Entity):
         if self.lines[-1:] != [(ASK_LOGIN, GREY)]:
             self.say(ASK_LOGIN, GREY)
         self.ask(LOGIN)
+
+    def start_login(self):
+        """Zapamiętanym loginem i hasłem, a gdy ich nie ma albo są nieaktualne, pytaniem."""
+        if self.busy:
+            return
+        target = self.target()
+        saved = sejf.console_login(target) if target and target != self.refused else None
+        if saved is None:
+            self.ask_login()
+            return
+        self.say(f"Loguję się jako „{saved[0]}” (zapamiętane na tym komputerze)…", GREY)
+        self.saved = (target, *saved)
+        self.send(self.saved, "stan")
+
+    def remember(self):
+        """Zapisuje obecne logowanie na tym komputerze."""
+        try:
+            sejf.remember_console(*self.login)
+        except OSError as exc:
+            self.say(f"Nie udało się zapamiętać loginu i hasła: {exc}", RED)
+            return
+        self.refused = None
+        self.say("Login i hasło są zapamiętane na tym komputerze. Każdy, kto włączy tu grę na tym samym koncie, będzie administratorem. "
+                 "Cofa to komenda logout.")
+
+    def logout(self, target):
+        self.login = self.refused = None
+        try:
+            saved = sejf.forget_console(target)
+        except OSError as exc:
+            self.say(f"Nie udało się skasować zapisanego loginu i hasła: {exc}. Skasuj sam plik {sejf.console_path()}", RED)
+        else:
+            self.say("Login i hasło są zapomniane" + (", także te zapisane na tym komputerze." if saved else "."))
+        self.ask_login()
+
+    def logged(self, login, answer):
+        """Serwer przyjął login i hasło."""
+        self.login = login
+        self.say(f"Zalogowano. Serwer {answer.get('wersja')}: {answer.get('mapa')}, {str(answer.get('tryb')).lower()}. Listę komend pokazuje help.")
+        if login is self.saved:
+            return
+        if self.refused == login[0]:              # ten komputer pamiętał stare dane, więc zapamiętuje nowe
+            self.remember()
+        else:
+            self.say(REMEMBER_HINT, GREY)
 
     # --- wpisywanie ---
     def text_input(self, char):
@@ -169,11 +220,11 @@ class GameConsole(Entity):
         if word in ("clear", "cls"):
             self.lines = []
         elif word == "logout":
-            self.login = None
-            self.say("Login i hasło są zapomniane.")
-            self.ask_login()
+            self.logout(target)
         elif not self.logged_in():
-            self.ask_login()
+            self.start_login()
+        elif word == "remember":
+            self.remember()
         else:
             self.send(self.login, "komenda", linia=text)
 
@@ -209,12 +260,14 @@ class GameConsole(Entity):
             if error:
                 self.say(error, RED)
                 if command == "stan":
+                    if login is self.saved and error.startswith("Zły login"):
+                        self.refused = login[0]
+                        self.say("Zapamiętany login albo hasło już nie pasuje. Podaj nowe, a ten komputer je zapamięta.", GREY)
                     if error.startswith("Nie da się połączyć"):
                         self.say("Konsola działa tylko z serwerem bez okna (np. na VPS), który ma ustawione admin_login i admin_haslo.", GREY)
                     self.ask_login()
             elif command == "stan":
-                self.login = login
-                self.say(f"Zalogowano. Serwer {answer.get('wersja')}: {answer.get('mapa')}, {str(answer.get('tryb')).lower()}. Listę komend pokazuje help.")
+                self.logged(login, answer)
             else:
                 self.say(str(answer.get("odpowiedz")))
                 if data["linia"].casefold() in ("help", "?", "pomoc"):

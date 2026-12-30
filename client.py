@@ -28,7 +28,7 @@ from common import (
     EYE_HEIGHT, FIRE_COOLDOWN, GAME_PORT, GAME_VERSION, GRAVITY,
     MAP_VERSION, BOMB_REACH, HIVES, JUMP_SPEED, LEVEL_HEIGHT, MAX_HP, MODE_BOMB, MODE_CTF, ROUND_MODES, TEAMPLAY_MODES, MOVE_SPEED, PROTOCOL_VERSION, RESPAWN_TIME,
     EDGE_HEIGHT, EMPTY_CHAR, SLAB, STEP_UP, STORY_HEIGHT, UPPER_FLOOR_CHARS, BEAR_HEIGHT,
-    TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, chat_text, clean_text, decode, encode, enlarge_buffers, quiet_udp_errors,
+    TEAM_NAMES, TICK_RATE, WALL_CHARS, GameMap, MapDownload, SMOKE_MIDDLE, chat_text, clean_text, decode, encode, enlarge_buffers, quiet_udp_errors,
     clock, keep_apart, pellet_offsets,
     SHOTGUN_PELLETS, SHOTGUN_RANGE, TEST_BUILD, WEAPON_NAMES, WEAPON_PISTOL, WEAPON_SHOTGUN,
     RIFLE_BURST, WEAPON_RIFLE, SHOTGUN_CHAR,
@@ -37,6 +37,7 @@ from common import (
     RELOAD_TIMES, WEAPON_STATS, parse_json, player_from_list, shot_from_list, PLAYER_SLOW,
 )
 import modele
+from ruch_misia import STRIDE, animate_bear
 from modele import (BAZOOKA_MUZZLE_Z, PISTOL_SCALE, RIFLE_BARREL_Y, RIFLE_MUZZLE_Z,
                     SHOTGUN_BARREL_Y, SHOTGUN_MUZZLE_Z, SMG_BARREL_Y, SMG_MUZZLE_Z, SNIPER_BARREL_Y, SNIPER_MUZZLE_Z)
 from mapa import builtin_map, cached_map, ensure_user_maps_dir, save_cached, scan_maps, share_download
@@ -47,6 +48,7 @@ from siec import AddressSearch, ServerFinder, ServerProbe, local_addresses, pass
 SESSION_ID = secrets.token_hex(8)
 
 CONNECT_TIME = 6.0          # serwer wybrany na karcie milczy tyle sekund: wracamy do karty
+BLAST_QUIET = 1.3           # po wybuchu bomby tyle sekund bez napisu na środku ekranu
 SEND_RATE = 30              # wysyłki pozycji na sekundę
 # 0.0.6.25: płynne odtwarzanie ruchu innych misiów. Gra rysuje misie tak, jak stały INTERP_TICKS ticków
 # serwera temu, i wylicza położenie między dwoma stanami (zamiast gonić ostatni stan). Pakiety przez sieć
@@ -223,7 +225,7 @@ def clean_player(row):
         return fast
     return {
         **fast, "full": True,
-        "n": str(pl["n"])[:40], "s": _int(pl.get("s", 0)), "d": _int(pl.get("d", 0)), "c": _int(pl.get("c", 0)),
+        "n": clean_text(pl["n"], 40), "s": _int(pl.get("s", 0)), "d": _int(pl.get("d", 0)), "c": _int(pl.get("c", 0)),
         "ow": {w for w in _list(pl.get("ow", [])) if w in WEAPONS and w != WEAPON_PISTOL},   # podniesione bronie
         # zapas pocisków każdej podniesionej broni (lista w kolejności rosnących numerów broni z "ow")
         "am": {w: _int(n, 0, 10 ** 6) for w, n in zip(sorted(w for w in _list(pl.get("ow", []))
@@ -286,7 +288,7 @@ def clean_vote(v):
     """Głosowanie po rundzie: rodzaj, numer, opcje (napisy), liczba głosów, sekundy do końca."""
     if not isinstance(v, dict) or v.get("k") not in ("map", "mode"):
         raise ValueError("złe głosowanie")
-    labels = [str(o).replace("<", "(").replace(">", ")")[:40] for o in _list(v.get("o", []))][:9]
+    labels = [clean_text(str(o).replace("<", "(").replace(">", ")"), 40) for o in _list(v.get("o", []))][:9]
     counts = [_int(c, 0, 10 ** 6) for c in _list(v.get("c", []))][:len(labels)]
     if not labels or len(counts) != len(labels):
         raise ValueError("złe opcje głosowania")
@@ -305,26 +307,31 @@ def clean_teams(msg):
 
 
 def clean_state(msg):
-    """Wiadomość "state" sprawdzona i przepisana; ValueError (albo KeyError/TypeError), gdy jest zła."""
+    """Wiadomość "state" sprawdzona i przepisana; ValueError (albo KeyError/TypeError), gdy jest zła. Każdy napis od serwera
+    przechodzi przez clean_text (0.5.0.6): znacznik Ursiny, np. „<image:…>”, kazałby grze szukać plików na dysku gracza."""
     mode = msg.get("m", "")
     if not isinstance(mode, str):
         raise ValueError("zły tryb gry")
     state = {
-        "m": mode,
+        "m": clean_text(mode, 40),
         "tick": _int(msg.get("tick", 0), 0),
         "p": [clean_player(pl) for pl in _list(msg.get("p", []))],
         # zdarzenia; None = bez zmian (0.1.0.1: lista idzie tylko po zmianie i co 0,5 s)
-        "ev": None if "ev" not in msg else [str(e)[:200] for e in _list(msg["ev"])][:20],
+        "ev": None if "ev" not in msg else [clean_text(e, 200) for e in _list(msg["ev"])[:20]],
         "sh": [clean_shot(sh) for sh in _list(msg.get("sh", []))],
         "tp": {},                                   # tryby drużynowe: wynik drużyn, limit, flagi (tylko ctf)
-        "ms": str(msg.get("ms", ""))[:64],          # początek skrótu mapy serwera (zmienia się po głosowaniu)
-        "rw": str(msg.get("rw", ""))[:120],         # kto wygrał rundę ("" – runda trwa)
+        "ms": clean_text(msg.get("ms", ""), 64),    # początek skrótu mapy serwera (zmienia się po głosowaniu)
+        "rw": clean_text(msg.get("rw", ""), 120),   # kto wygrał rundę ("" – runda trwa)
         "flim": _int(msg.get("flim", 0), 0, 1000),  # „każdy na każdego”: fragi do wygranej
         "vote": clean_vote(msg["vote"]) if msg.get("vote") is not None else None,
         "it": [bool(v) for v in _list(msg.get("it", []))][:4096],   # które bronie leżą na mapie
         # broń po zabitych misiach: (numer, x, y, z, broń); None = bez zmian (0.0.6.33: lista idzie tylko po zmianie)
         "dr": None if "dr" not in msg else [(_int(d[0]), _num(d[1]), _num(d[2]), _num(d[3]), d[4]) for d in _list(msg.get("dr", []))[:200]
                if isinstance(d, list) and len(d) == 5 and d[4] in WEAPONS and d[4] != WEAPON_PISTOL],
+        # 0.5.2.0: zielone mgiełki (numer, kto, x, y, z, wiek) i kto już ją w tej rundzie puścił; None = bez zmian
+        "sm": None if "sm" not in msg else [(_int(s[0]), _int(s[1]), _num(s[2]), _num(s[3]), _num(s[4]), _num(s[5], 0.0, 60.0))
+                                            for s in _list(msg["sm"])[:64]],
+        "su": None if "su" not in msg else {_int(v) for v in _list(msg["su"])[:64]},
     }
     if mode in TEAMPLAY_MODES:
         ts = _list(msg.get("ts", [0, 0]))
@@ -364,7 +371,7 @@ def main():
         cfg["fullscreen"] = False
     elif args.fullscreen:
         cfg["fullscreen"] = True
-    name = settings.clean_name(args.name) if args.name is not None else cfg["name"]
+    name = settings.clean_name(settings.strip_bot_prefix(settings.clean_name(args.name))) if args.name is not None else cfg["name"]
     run_game(args.host, args.port, cfg, name, first_run, args.screenshot, finder, updater,
              settings.clean_password(args.haslo or ""))
 
@@ -503,11 +510,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     from ursina.shaders import basic_lighting_shader, unlit_shader
 
     from ekran_startowy import SplashScreen
+    from mgielka import SmokeClouds
     from karta_serwerow import ServerCard
-    from tabela_wynikow import MapIntro, ScoreBoard
+    from tabela_wynikow import MapIntro, ScoreBoard, text_width
     from czat import KEY as CHAT_KEY, Chat
     from konsola_gry import KEY as CONSOLE_KEY, GameConsole
     from efekty import BALL_SIZE, BAZOOKA_BALL_SIZE, FRAGMENT_SIZE, SMG_BALL_SIZE, KOLOR_SHADER, MUR_SHADER, PELLET_SIZE, RIFLE_BALL_SIZE, TRAWA_SHADER, Bees, ShotEffects, Sounds, destroy_tree, install_fast_update, shared_model   # efekty strzałów (importują Ursinę, więc dopiero tutaj)
+    from wybuch import HoneyBlast
 
     fullscreen = cfg["fullscreen"]
     import os
@@ -665,6 +674,13 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                 for key, value in (inputs or {}).items():
                     group.set_shader_input(key, value)
 
+        def meadow(cells, y0, y1):
+            """Trawa na piętrze: ta sama łąka co na ziemi, w tej samej skali."""
+            if cells and grass_tex is not None:
+                solid(modele.blocks_mesh(cells, y0, y1, GRASS_TILE), y1 - y0, grass_tex, color.white, TRAWA_SHADER)
+            else:
+                block_group(cells, y0, y1, "white_cube", rgb(LEVEL_COLORS[0]))
+
         def floor_style(kind):
             """Tekstura płyty podłogi: c = beton, d = deski (na parterze i na piętrze), r = dachówka, a = papa (dach)."""
             if kind in ROOF_STYLES:
@@ -707,7 +723,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                 for end, cells in by_top.items():
                     block_group(cells, y0, end, *args)
         for k, st in enumerate(stories[1:], 1):
-            # strop = podłoga piętra (deski albo beton) albo dach, a na nim podwyższenia piętra
+            # strop = podłoga piętra (deski, beton albo trawa) albo dach, a na nim podwyższenia piętra
             for kind in UPPER_FLOOR_CHARS:
                 cells = [(ix, iy) for ix, iy in all_cells if st.cell(ix, iy) not in WALL_CHARS + EMPTY_CHAR
                          and m.floor_kind(ix, iy, k) == kind]
@@ -715,7 +731,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                 if kind in ROOF_STYLES:                    # od spodu, w budynku, dach to zwykły sufit z desek
                     block_group(cells, low, low + 0.02, *floor_style("d"))
                     low += 0.02
-                block_group(cells, low, st.base, *floor_style(kind))
+                if kind == "t":                            # trawa na piętrze (0.4.0.6): betonowy strop, a na nim 2 cm łąki
+                    block_group(cells, low, st.base - 0.02, *floor_style("c"))
+                    meadow(cells, st.base - 0.02, st.base)
+                else:
+                    block_group(cells, low, st.base, *floor_style(kind))
             for lvl in range(1, m.max_level(k) + 1):
                 cells = [(ix, iy) for ix, iy in all_cells if st.level(ix, iy) == lvl
                          and st.cell(ix, iy) not in WALL_CHARS + EMPTY_CHAR]
@@ -731,11 +751,15 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                 style = WALL_STYLES[ch]
                 solid(modele.rails_mesh(found), EDGE_HEIGHT, style["texture"], style["color"], style.get("shader"),
                       style.get("inputs"))
+        plant_trees(root, m)
         return root
 
     # --- Modele broni i misia: modele.py (0.0.6.31) ------------------------
     modele.init()
-    from modele import (TEAM_TAG_COLORS, PICKUP_MODELS, make_bazooka, make_bear, make_bomb, make_hive, make_pistol, make_rifle,
+    from beczulka import make_honey_barrel
+    from drzewko import plant_trees
+    from ule import HOLES, make_hive
+    from modele import (TEAM_TAG_COLORS, PICKUP_MODELS, make_bazooka, make_bear, make_bomb, make_pistol, make_rifle,
                         make_shotgun, make_smg, make_sniper, show_bear_weapon)
 
     def make_pickup(x, y, z, kind=SHOTGUN_CHAR, dropped=False):
@@ -746,8 +770,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
         root.spot = x, y              # miejsce na mapie
         root.spin = None              # obracająca się część (beczułka jej nie ma)
         if kind == HEALTH_CHAR:
-            shared_model(("podłoga", kind), lambda h: PICKUP_MODELS[kind](h, detail=False, scale=1.15), root, KOLOR_SHADER,
-                         y=0.02, rotation_y=(x * 47 + y * 31) % 360)     # każda trochę inaczej obrócona
+            make_honey_barrel(root, y=0.02, rotation_y=(x * 47 + y * 31) % 360)     # każda trochę inaczej obrócona
             return root
         Entity(parent=root, model="circle", shader=KOLOR_SHADER, rotation_x=90, y=0.035,   # nad płytą z betonu (0.02)
                color=color.rgba32(255, 255, 255, 120) if dropped else color.rgba32(255, 215, 70, 150),
@@ -758,57 +781,6 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
         shared_model(("podłoga", kind), lambda h: make(h, detail=False, scale=1.1, rotation_z=90), spin, KOLOR_SHADER)
         root.spin = spin
         return root
-
-    STRIDE = 2.0                  # tyle kratek miś przechodzi na jeden pełny cykl kroków (0.0.4.7: było 1.25 –
-                                  # nogi przebierały za szybko; teraz w biegu 4,5 kroku na sekundę)
-
-    def animate_bear(bear, dt, alive, airborne, pitch):
-        """Chód i bieg (kończyny wahadłowo, ciało lekko podskakuje), skok (podkulone nogi).
-
-        Zwraca True, gdy w tej klatce łapa misia stanęła na ziemi (krok albo lądowanie po skoku)."""
-        pos = bear.position
-        if bear.last is None:
-            bear.last = Vec3(pos)
-        moved = math.hypot(pos.x - bear.last.x, pos.z - bear.last.z)
-        bear.last = Vec3(pos)
-        if moved > 1.5:                         # odrodzenie / teleport – to nie był krok
-            moved = 0.0
-        bear.speed += (moved / max(dt, 1e-3) - bear.speed) * min(1.0, dt * 10)
-        landed = bear.was_airborne and not airborne
-        bear.was_airborne = airborne
-        if not alive:
-            for joint in (*bear.legs, *bear.arms[:1]):
-                joint.rotation_x = 0
-            bear.body.rotation_z, bear.body.y = 85, 0.3
-            return False
-        bear.body.rotation_z = 0
-        amount = min(1.0, bear.speed / MOVE_SPEED)          # 0 = stoi, 1 = pełny bieg
-        old_foot = math.floor(bear.walk / math.pi)
-        bear.walk += moved * 2 * math.pi / STRIDE
-        # „człap” przy każdym postawieniu łapy (raz lewa, raz prawa) – dźwięk w rytm ruchu nóg
-        stepped = math.floor(bear.walk / math.pi) != old_foot and amount > 0.25
-        swing = math.sin(bear.walk)
-        gun_arm = bear.arms[1]
-        gun_arm.rotation_x = -math.degrees(pitch) * 0.8      # celuje w górę i w dół
-        if airborne:                                         # skok: nogi podkulone, wolna ręka w górze
-            bear.legs[0].rotation_x, bear.legs[1].rotation_x = -40, 15
-            bear.arms[0].rotation_x, bear.arms[0].rotation_z = -120, -20
-            bear.body.y = 0.0
-            bear.neck.rotation_x = 0
-            return False
-        legs_amp = 38 * amount
-        bear.legs[0].rotation_x = swing * legs_amp
-        bear.legs[1].rotation_x = -swing * legs_amp
-        bear.arms[0].rotation_x = -swing * 42 * amount
-        bear.arms[0].rotation_z = -6 * amount
-        gun_arm.rotation_x += swing * 5 * amount            # broń lekko kołysze się w biegu
-        bear.body.y = abs(math.cos(bear.walk)) * 0.06 * amount
-        bear.body.rotation_x = 8 * amount                    # w biegu miś pochyla się do przodu
-        # na postoju: spokojny oddech i lekko kiwająca się głowa
-        breath = math.sin(clock() * 2.2 + id(bear) % 7)
-        bear.neck.rotation_x = breath * 3 * (1 - amount)
-        bear.neck.rotation_z = breath * 2 * (1 - amount)
-        return stepped or landed
 
     # --- Flagi i bazy (tryb CTF) -----------------------------------------
     FLAG_CLOTH = [(120, 70, 30), (245, 245, 250)]
@@ -837,7 +809,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
         """Ul na mapie; stoi w każdym trybie (jest przeszkodą), litera nad nim – tylko w trybie bomby."""
         x, y, z, kind = hive
         root = Entity(position=map_to_world(x, y, z))
-        root.body = shared_model("ul-" + kind, lambda h: make_hive(h, kind), root, KOLOR_SHADER)
+        root.body = make_hive(root, kind)
         root.letter = Text(HIVES[kind], parent=root, y=2.05, scale=19.55, origin=(0, 0), billboard=True,
                            color=color.rgb32(255, 225, 90), enabled=False)
         return root
@@ -846,8 +818,11 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     crosshair = Text("+", origin=(0, 0), scale=2, color=color.white)   # bez lunety ze sniperką – niewidoczny
     hp_text = Text("", position=(-0.85, -0.42), origin=(-0.5, 0), scale=2.2, color=color.white)
     score_text = Text("", position=(0.85, -0.42), origin=(0.5, 0), scale=1.6, color=color.white)
+    gas_text = Text("", position=(-0.85, -0.31), origin=(-0.5, 0), scale=1.1, color=color.rgb32(196, 236, 120))
     feed_text = Text("", position=(0.85, 0.33), origin=(0.5, 0.5), scale=1.1, color=color.white)
     center_text = Text("", position=(0, 0.12), origin=(0, 0), scale=2.5, color=color.white)
+    center_bg = Entity(parent=camera.ui, model="quad", color=color.rgba32(70, 36, 6, 190), position=(0, 0.12, 0.5),
+                       shader=KOLOR_SHADER, enabled=False)       # pod napisem, gdy na ekranie jest miód
     status_text = Text(f"Łączę z {host}:{port}..." if host else "", position=(-0.85, 0.47), origin=(-0.5, 0.5),
                        scale=1.0, color=color.white)
     board = ScoreBoard()                   # tabela wyników pod Tab
@@ -907,7 +882,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     sounds = Sounds(app.loader, os.path.join(here, "dzwieki"),
                     names=("strzal", "plask", "trafienie", "krok1", "krok2", "krok3", "krok4", "krok5",
                            "strzelba", "przeladowanie", "podniesienie", "karabin",
-                           "polewaczka", "bazia", "wybuch", "sniperka", "pik", "rozbrojona"))
+                           "polewaczka", "bazia", "wybuch", "sniperka", "pik", "rozbrojona", "bomba", "roj", "bak1", "bak2", "bak3"))
 
     def ball_burst(position, tag):
         # tag: True/False (kulka pistoleciku – czy TWOJA trafiła przeciwnika) albo (grupa, trafiła) dla śrutu:
@@ -948,6 +923,10 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
                         "sniperka", 0.8),                                     # bardzo szybka kulka
     }
     effects = ShotEffects(floor_height=lambda wx, wz, wy: game.map.floor_at(wx, wz, wy), on_burst=ball_burst)
+    # 0.5.0.0: wybuch bomby przy ulu (miód na mapie i na ekranie)
+    honey_blast = HoneyBlast(camera.ui, lambda name, volume, where: sounds.play(
+        name, volume, where=where, listener=camera.world_position, hear_range=60.0, quietest=0.45 if name == "bomba" else 0.1))
+    smokes = SmokeClouds()                 # 0.5.2.0: zielone mgiełki (klawisz P)
     # 0.0.6.1: bez błysku ognia przy wystrzale (życzenie autora) – widać tylko kulki
     # Broń na dole ekranu (na środku – lewy dół zajmuje HP i drużyna) i pasek przeładowania strzelby.
     weapon_text = Text("", position=(0, -0.455), origin=(0, 0), scale=1.15, color=color.white)
@@ -1350,6 +1329,9 @@ void main() { col = texture(scene, uv); }
             self.respawn_left = 0.0         # sekundy do odrodzenia (z serwera, odliczane co klatkę)
             self.respawn_total = RESPAWN_TIME
             self.shot_seq = 0
+            self.gas_seq = 0               # 0.5.2.0: ile razy nacisnęliśmy P (zielona mgiełka)
+            self.gassed = None             # czy w tej rundzie już ją puściliśmy; None = serwer jest starszy i jej nie zna
+            self.smoke_ticks = {"sm": -1, "su": -1}   # tick ostatniej przyjętej listy (spóźniony stan nie przywraca chmury)
             self.input_seq = 0             # numer ostatniego wysłanego pakietu "input"
             self.snapshots = []            # [(tick, {id: (x, y, z, a, alive, p)})] – ostatnie stany, najstarszy pierwszy
             self.tick_offset = None        # zegar gry minus czas ticku serwera (wygładzony) – do odtwarzania ruchu
@@ -1522,7 +1504,7 @@ void main() { col = texture(scene, uv); }
                 # zablokowany nick: wylatujemy z gry, dopóki miś nie dostanie innej nazwy
                 if self.world is not None:
                     self.reset_world("")
-                ban_text.text = str(msg.get("why") or "Zmień nazwę użytkownika!")
+                ban_text.text = clean_text(msg.get("why") or "Zmień nazwę użytkownika!", 120)
                 if not self.banned:
                     self.banned = True
                     self.open_menu()               # od razu pole „Nazwa misia” z napisem
@@ -1531,7 +1513,7 @@ void main() { col = texture(scene, uv); }
                 # za długo bez ruchu: wylatujemy z gry, ale nie na stałe – kliknięcie łączy od nowa
                 if self.world is not None or self.my_id is not None:
                     self.reset_world("")
-                self.idle_kicked = str(msg.get("why") or "Twój miś za długo stał bez ruchu.")
+                self.idle_kicked = clean_text(msg.get("why") or "", 120) or "Twój miś za długo stał bez ruchu."
                 look.capture(False)                # kursor wolny: gracz kliknie, gdy wróci
                 set_text(status_text, "Wyrzucono z gry za bezczynność.")
             elif t == "reject" and msg.get("kick"):
@@ -1691,7 +1673,7 @@ void main() { col = texture(scene, uv); }
             try:
                 self.download = MapDownload(info)
             except (TypeError, ValueError) as exc:
-                set_text(status_text, f"Serwer przysłał zły opis mapy: {exc}")
+                set_text(status_text, clean_text(f"Serwer przysłał zły opis mapy: {exc}", 160))
                 return
             self.download_seen = clock()
             print(f"Pobieram mapę: {self.download.name} ({sha[:8]}, {self.download.size} B)", flush=True)
@@ -1710,7 +1692,7 @@ void main() { col = texture(scene, uv); }
             try:
                 m = GameMap.from_dict(parse_json(raw.decode("utf-8")))
             except BAD_PACKET_ERRORS as exc:
-                set_text(status_text, f"Serwer przysłał błędną mapę: {exc}")
+                set_text(status_text, clean_text(f"Serwer przysłał błędną mapę: {exc}", 160))
                 self.download = None
                 self.next_hello = clock() + 3.0
                 return
@@ -1744,6 +1726,9 @@ void main() { col = texture(scene, uv); }
             self.pending_shots = []
             self.owned, self.weapon, self.ammo, self.server_ammo = set(), WEAPON_PISTOL, {}, {}
             self.rockets = {}
+            honey_blast.clear()
+            smokes.clear()
+            self.gassed, self.smoke_ticks = None, {"sm": -1, "su": -1}
             effects.clear()                # 0.0.6.26: kulki i kawałki poprzedniej mapy / serwera znikają od razu
             self.seen_shots = {}           # nowy serwer liczy strzały od nowa
             if self.bees is not None:
@@ -1785,8 +1770,11 @@ void main() { col = texture(scene, uv); }
                             roof = m.ceiling_height(ix + 0.5 + dx, iy + 0.5 + dy, z, 0.0)
                             homes.append((ix + 0.5 + dx * 0.52, iy + 0.5 + dy * 0.52, dx, dy, z,
                                           min(roof, z + 3.0)))
-            self.bees = Bees(homes, lambda x, y, z: not m.solid_at(x, y, z), m.floor_at, m.wall_top()) \
-                if homes else None
+            # i przy ulach – tylko z tych otworów, przed którymi jest wolne miejsce (0.5.0.3)
+            hives = [[(x + hx, y + hy, nx, ny, z, min(m.ceiling_height(x + nx, y + ny, z, 0.0), z + 3.0), high)
+                      for hx, hy, high, nx, ny in HOLES if not m.solid_at(x + nx, y + ny, z + 1.0)] for x, y, z, _ in m.hives]
+            self.bees = Bees(homes, lambda x, y, z: not m.solid_at(x, y, z), m.floor_at, m.wall_top(), hives) \
+                if homes or any(hives) else None
             self.pickups = [make_pickup(x, y, z, kind) for x, y, z, kind in m.items]
             self.next_pickup_check = 0.0
             if len(m.flag_bases) == 2:
@@ -1824,6 +1812,7 @@ void main() { col = texture(scene, uv); }
                 if item.lying != up:
                     item.lying = up
                     self.next_pickup_check = 0.0
+            self.take_smokes(msg)
             self.take_drops(msg)
             if self.new_drops is not None:     # brak nowej listy = leżące bronie bez zmian
                 seen_drops = set()
@@ -1950,6 +1939,31 @@ void main() { col = texture(scene, uv); }
             tick = msg["tick"]
             if msg["dr"] is not None and (tick >= self.drops_tick or tick < self.drops_tick - 2 * TICK_RATE):
                 self.drops_tick, self.new_drops = tick, msg["dr"]
+
+        def take_smokes(self, msg):
+            """Zielone mgiełki (0.5.2.0). Zgubione albo pominięte listy nie szkodzą: serwer powtarza je po zmianie i co 0,5 s."""
+            for name in ("sm", "su"):
+                if msg[name] is None or not self.newer(msg["tick"], self.smoke_ticks[name]):
+                    continue
+                self.smoke_ticks[name] = msg["tick"]
+                if name == "su":
+                    self.gassed = self.my_id in msg["su"]
+                    continue
+                for sid, owner, x, y, z, age in smokes.take(msg["sm"], self.map):
+                    if owner == self.my_id:
+                        self.pickup_msg, self.pickup_until = "Prrrt! Uciekaj w zielonej mgiełce!", clock() + 2.5
+                    sounds.play(f"bak{sid % 3 + 1}", 0.9, where=map_to_world(x, y, z + SMOKE_MIDDLE), listener=camera.world_position)
+
+        def pass_gas(self):
+            """Klawisz P: prośba do serwera o zieloną mgiełkę (raz na rundę)."""
+            if self.my_id is None or not self.alive or not self.can_shoot():
+                return
+            if self.gassed is False:
+                self.gas_seq += 1
+            else:
+                self.pickup_msg = ("Bąk może być tylko jeden na rundę!" if self.gassed else
+                                   "Ten serwer jest starszy i nie zna zielonej mgiełki.")
+                self.pickup_until = clock() + 2.5
 
         def add_snapshot(self, msg):
             """Zapamiętuje pozycje misiów z tego stanu i dopasowuje zegar odtwarzania do zegara serwera."""
@@ -2087,13 +2101,16 @@ void main() { col = texture(scene, uv); }
                 elif state == "defused" and old == "planted":
                     sounds.play("rozbrojona", 0.9)
                 elif state == "boom" and old == "planted":
-                    spot = map_to_world(bomb["x"], bomb["y"], bomb["z"] + 0.6)
-                    for _ in range(3):                 # wielki rozprysk miodu
-                        effects.blast(spot, (255, 180, 30), count=70, size=BAZOOKA_BALL_SIZE * 1.5)
-                    sounds.play("wybuch", 1.0)
+                    hives = self.map.hives
+                    spot = hives[bomb["h"]][:3] if 0 <= bomb["h"] < len(hives) else (bomb["x"], bomb["y"], bomb["z"])
+                    honey_blast.burst(self.map, *spot, hives[bomb["h"]][3] if 0 <= bomb["h"] < len(hives) else "1")
+                if state != "boom":
+                    honey_blast.leave()
                 if self.mode == MODE_BOMB:
                     for i, hive in enumerate(self.hives):  # ul, przy którym wybuchła bomba, znika do następnej rundy
                         show(not (state == "boom" and bomb["h"] == i), hive.body)
+                    if self.bees is not None:
+                        self.bees.off = bomb["h"] if state == "boom" else -1
 
         def hive_name(self, i):
             return HIVES[self.map.hives[i][3]] if 0 <= i < len(self.map.hives) else "?"
@@ -2268,6 +2285,8 @@ void main() { col = texture(scene, uv); }
                     role = "Twoja drużyna podkłada bombę!\n" if self.team == r["at"] else "Twoja drużyna broni uli!\n"
                 return f"Runda {r['n']}\n{role}Zaczynamy za {left}"
             if r["s"] == "pause":
+                if self.bomb_state == "boom" and honey_blast.active:      # wybuch mówi sam za siebie: tylko kto wygrał
+                    return f"Rundę wygrywają\nmisie {TEAM_NAMES[r['w']].lower()}!" if r["w"] >= 0 else ""
                 return "\n".join(textwrap.wrap(r["x"], 38))
             if self.alive or self.spawn_id < 0 or r["s"] == "wait":
                 return None
@@ -2467,7 +2486,8 @@ void main() { col = texture(scene, uv); }
             elif self.card is not None and self.card.enabled:
                 self.card.refresh()
             if self.menu is not None:
-                self.menu.ban_note.text = ban_text.text + "  Wpisz inną nazwę:" if self.banned else ""
+                note = self.menu.name_problem or (ban_text.text + "  Wpisz inną nazwę:" if self.banned else "")
+                set_text(self.menu.ban_note, note)
             connected = self.my_id is not None and now - self.last_state < 2.0
             if connected:
                 others = len(self.other_servers())
@@ -2610,6 +2630,9 @@ void main() { col = texture(scene, uv); }
                 self.view = self.watch_camera(dt)
                 camera.position = map_to_world(*self.view[:3])
                 camera.rotation = Vec3(-math.degrees(self.view[4]), angle_to_rot_y(self.view[3]), 0)
+            up, side, roll = honey_blast.shake()
+            if up or side or roll:
+                camera.rotation = camera.rotation + Vec3(up, side, roll)
             self.recoil = max(0.0, self.recoil - dt * 8)
             held = self.weapon if self.owns(self.weapon) else WEAPON_PISTOL
             with_shotgun = held == WEAPON_SHOTGUN
@@ -2689,7 +2712,7 @@ void main() { col = texture(scene, uv); }
                 self.input_seq += 1                  # 0.0.6.32: numer kolejny – serwer pomija pakiety, które przyszły za późno
                 msg = {"t": "input", "q": self.input_seq, "x": round(self.x, 3), "y": round(self.y, 3), "z": round(self.z, 3),
                        "a": round(self.a, 3), "p": round(self.p, 3), "sp": self.spawn_id,
-                       "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0, "f": self.fix}
+                       "shot": self.shot_seq, "w": self.weapon, "zm": 1 if self.zoomed else 0, "f": self.fix, "g": self.gas_seq}
                 if self.using:
                     msg["u"] = 1                     # 0.3.0.0: podkłada albo rozbraja bombę
                 if self.menu_open() or self.console_open() or self.chat.opened:
@@ -2711,9 +2734,10 @@ void main() { col = texture(scene, uv); }
                     bear.position += (target - bear.position) * k
                 bear.rotation_y = angle_to_rot_y(ta)
                 airborne = tz - self.map.floor_at(tx, ty, tz) > 0.12
-                if animate_bear(bear, dt, alive, airborne, tp):
+                if animate_bear(bear, dt, now, alive, airborne, tp):
                     footstep(bear)
-                show(alive and bear is not watched, bear.tag)     # nick oglądanego misia jest w napisie na dole
+                hidden = bool(smokes.clouds) and smokes.hides(camera.world_position, bear.position)   # nick nie zdradza misia w mgiełce
+                show(alive and bear is not watched and not hidden, bear.tag)     # nick oglądanego misia jest w napisie na dole
                 show(bear.seen, bear)
 
             # flagi
@@ -2742,6 +2766,8 @@ void main() { col = texture(scene, uv); }
 
             # HUD
             effects.update(dt)
+            smokes.update(dt)
+            set_text(gas_text, "P – puść bąka (raz na rundę)" if self.alive and self.gassed is False else "")
             if self.bees is not None:
                 self.bees.update(dt, camera.world_position)
             self.update_team_hud()
@@ -2788,7 +2814,11 @@ void main() { col = texture(scene, uv); }
             if show(held_keys["tab"] and not covered and self.world is not None, board):
                 board.fill(self.map.name, self.mode, self.players, self.teamplay.get("ts"), TEAM_TAG_COLORS,
                            rounds=self.round() is not None)
-            show(not board.enabled, center_text)       # duży napis na środku przebijałby przez tabelę
+            honey_blast.update(dt, covered or board.enabled or self.choosing())
+            quiet = honey_blast.active and honey_blast.age < BLAST_QUIET      # najpierw sam wybuch, potem napis
+            show(not board.enabled and not quiet, center_text)       # duży napis na środku przebijałby przez tabelę
+            if show(center_text.enabled and bool(center_text.text) and honey_blast.active, center_bg):
+                center_bg.scale = Vec3(text_width(center_text) + 0.08, len(center_text.text.split("\n")) * 0.064 + 0.045, 1)
             map_intro.update_intro(dt, look.captured and not covered and not board.enabled and not self.choosing()
                                    and self.world is not None and not self.round_text, self.map.name, self.mode)
 
@@ -2914,9 +2944,9 @@ void main() { col = texture(scene, uv); }
             text = "\n".join(lines)
             if vote_text.text != text:
                 set_text(vote_text, text)                  # nazwy map są bez „<” i „>” (clean_vote)
-                vote_text.x = -vote_text.width / 2
+                vote_text.x = -text_width(vote_text) / 2
                 # wysokość z liczby wierszy (Text.height nie liczy wierszy ze znacznikami koloru)
-                vote_bg.scale = (vote_text.width + 0.06, len(lines) * 0.042 + 0.035)
+                vote_bg.scale = (text_width(vote_text) + 0.06, len(lines) * 0.042 + 0.035)
 
         def cast_vote(self, i):
             v = self.vote
@@ -2957,7 +2987,8 @@ void main() { col = texture(scene, uv); }
 
         def close_menu(self):
             if self.menu is not None:
-                self.menu.commit_name()
+                if not self.menu.commit_name():
+                    return                         # nazwa z „Bot-”: menu zostaje z wyjaśnieniem, następny Esc już je zamknie
                 self.menu.enabled = False
             settings.save(cfg)                     # od teraz to już nie jest pierwsze uruchomienie
             unsaved["sliders"] = False
@@ -2995,14 +3026,18 @@ void main() { col = texture(scene, uv); }
             application.quit()
 
         def set_name(self, new_name):
+            """Zmienia nazwę misia. Zwraca False, gdy zaczyna się od „Bot-” (0.4.0.7) – wtedy zostaje stara."""
             new_name = settings.clean_name(new_name)
+            if settings.strip_bot_prefix(new_name) != new_name:
+                return False
             if new_name == cfg["name"] and new_name == self.name:
-                return
+                return True
             cfg["name"] = new_name
             settings.save(cfg)
             if new_name != self.name:          # 0.0.6.40: także pusta – serwer nada „Wstydliwy_N”
                 self.name = new_name
                 send({"t": "name", "name": new_name})
+            return True
 
         def key_pressed(self, key):
             if self.chat.opened and key != "f11":
@@ -3039,6 +3074,8 @@ void main() { col = texture(scene, uv); }
             elif key == "left mouse down" and not look.captured and not self.menu_open():
                 if not self.connecting() or self.idle_kicked:
                     look.capture(True)
+            elif key == "p" and look.captured and not self.menu_open():
+                self.pass_gas()
             elif key == CHAT_KEY:
                 self.open_chat()
             elif key in ("1", "2", "3", "4", "5", "6", "7", "8", "9") and self.vote is not None \
@@ -3126,7 +3163,7 @@ void main() { col = texture(scene, uv); }
 
         def __init__(self, game):
             super().__init__(parent=camera.ui, z=-5)
-            self.game = game
+            self.game, self.name_problem = game, ""
             Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.88), scale=(0.95, 0.97), z=1)
             Text("Miśki LL – ustawienia", parent=self, y=0.445, origin=(0, 0), scale=2)
             self.ban_note = Text("", parent=self, y=0.395, origin=(0, 0), scale=1.2, color=color.red)
@@ -3147,7 +3184,7 @@ void main() { col = texture(scene, uv); }
                                          on_click=self.toggle_fullscreen)
             self.res_btn = Button(parent=self, text="", scale=(0.86, 0.055), y=0.052, on_click=self.next_resolution)
             self.server_btn = Button(parent=self, text="", color=color.rgb32(70, 80, 130), scale=(0.86, 0.055), y=-0.05,
-                                     on_click=game.open_card)      # 0.3.0.18: karta wyboru serwera
+                                     on_click=self.change_server)      # 0.3.0.18: karta wyboru serwera
             self.team_btn = Button(parent=self, text="", scale=(0.86, 0.045), y=-0.13, text_size=0.8, enabled=False,
                                    on_click=self.change_team)     # 0.1.1.0
             self.back_btn = Button(parent=self, text="Wróć do gry (Esc)", color=color.rgb32(60, 130, 60), scale=(0.42, 0.065),
@@ -3172,6 +3209,8 @@ void main() { col = texture(scene, uv); }
             self.confirm_n = None
 
         def refresh(self):
+            if not self.enabled:
+                self.name_problem = ""            # menu otwierane od nowa
             self.invert_btn.text = "Odwrócona oś Y: " + ("TAK" if cfg["invert_y"] else "NIE")
             self.fullscreen_btn.text = "Pełny ekran (F11): " + ("TAK" if cfg["fullscreen"] else "NIE")
             self.res_btn.text = "Rozdzielczość: " + resolution_label(current_resolution()) + "  (kliknij, by zmienić)"
@@ -3183,7 +3222,19 @@ void main() { col = texture(scene, uv); }
                 self.name_field.active = True     # pierwsze uruchomienie: od razu wpisz nazwę
 
         def commit_name(self):
-            self.game.set_name(self.name_field.text)
+            """Zapisuje nazwę z pola. Zwraca False, gdy zaczyna się od „Bot-”: w pole wraca stara nazwa i widać, dlaczego."""
+            typed = self.name_field.text
+            if self.game.set_name(typed):
+                self.name_problem = ""
+                return True
+            self.name_problem = "„Bot-” na początku nazwy mają tylko boty. Wpisz inną nazwę:"
+            self.name_field.text = self.game.name
+            invoke(setattr, self.name_field, "active", True, delay=0.05)     # po Enterze pole Ursiny samo się wyłącza
+            return False
+
+        def change_server(self):
+            if self.commit_name():
+                self.game.open_card()
 
         def show_confirm(self, n):
             """n – sekundy do powrotu ustawień fabrycznych, None = nie ma próby rozdzielczości."""
