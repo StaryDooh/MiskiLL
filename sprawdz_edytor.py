@@ -6,7 +6,7 @@ w Node.js i dla każdej mapy z folderu mapy/ (wszystkie tryby) oraz dla wielu je
 (ściany, wysokości, usunięte starty, flagi i ule) porównuje werdykt: „da się grać” / „nie da się”.
 
 Od 0.2.2.0 w odmianach pojawiają się też beczułki ('+'), a od 0.3.0.0 w trybie bomby ule przestawione w losowe miejsca.
-Od 0.4.0.2 część odmian dostaje losowe dachy (także nad piętrem 2), z murkami i otworami w złych miejscach.
+Od 0.4.0.2 część odmian dostaje losowe dachy (także nad piętrem 2), z murkami i otworami w złych miejscach, a od 0.4.0.6 trawę na piętrach.
 
 Uruchomienie:  python sprawdz_edytor.py [ile_odmian_na_mapę=40] [kawałek nazwy pliku mapy – tylko te mapy]
 Kod wyjścia 0 = edytor i gra zgadzają się wszędzie, 1 = są różnice (wypisuje przykłady), 2 = brak Node.js.
@@ -82,7 +82,7 @@ def mutate(data, rng, mode):
         heights = [list(r) for r in st.get("heights") or ["0" * w] * h]
         kind = rng.random()
         if kind < 0.35:
-            tiles[y][x] = rng.choice("#WMC")
+            tiles[y][x] = rng.choice("#WMCT")            # T: drzewko (0.5.1.0)
         elif kind < 0.7:
             if tiles[y][x] not in "#WMC-":
                 heights[y][x] = str(rng.randint(0, 6))
@@ -112,6 +112,16 @@ def mutate(data, rng, mode):
                         tiles[y][x] = "=" if edge and (x in (x0, x1) or y in (y0, y1)) else "."
                         floors[y][x] = kind
             stories[k]["tiles"], stories[k]["floors"] = ["".join(r) for r in tiles], ["".join(r) for r in floors]
+    if "stories" in d and len(stories) > 1 and rng.random() < 0.3:      # 0.4.0.6: trawa na części podłóg piętra
+        st = stories[rng.randrange(1, min(len(stories), MAX_STORIES))]
+        spots = [(x, y) for y in range(1, h - 1) for x in range(1, w - 1)
+                 if st["tiles"][y][x] not in "#WMC-=" and st["floors"][y][x] in "cd" and rng.random() < 0.5]
+        if spots:
+            d["version"] = MAP_VERSION
+            floors = [list(r) for r in st["floors"]]
+            for x, y in spots:
+                floors[y][x] = "t"
+            st["floors"] = ["".join(r) for r in floors]
     if mode == "bomb" and rng.random() < 0.6:       # ul w innym miejscu (czasem ciasnym albo odciętym)
         hive = rng.choice("12")
         for st in stories:

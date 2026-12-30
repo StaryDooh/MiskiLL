@@ -4,11 +4,15 @@ Wszystkie modele są z prostych brył Ursiny (kostki, kule, rurki) z KOLOR_SHADE
 wielkość psikacza, kolory misiów) nie potrzebują Ursiny – client.py bierze je przy starcie. Funkcje modeli działają
 dopiero po init(), które gra woła po utworzeniu okna Ursiny (tak jak efekty.py).
 """
+import base64
 import math
 import random
+import struct
+import zlib
 
-from common import (BAZOOKA_CHAR, HEALTH_CHAR, RIFLE_CHAR, SHOTGUN_CHAR, SMG_CHAR, SNIPER_CHAR, TEAM_FUR,
+from common import (BAZOOKA_CHAR, RIFLE_CHAR, SHOTGUN_CHAR, SMG_CHAR, SNIPER_CHAR, TEAM_FUR,
                     WEAPON_BAZOOKA, WEAPON_PISTOL, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SMG, WEAPON_SNIPER)
+from mis_siatka import PARTS
 
 # --- Wymiary (w układzie modelu: z = do przodu, y = w górę) – też dla widoku z pierwszej osoby w client.py ---
 PISTOL_SCALE = 0.51                  # 0.0.6.4: -40% (był wielki jak karabin), 0.0.6.5: jeszcze -15%
@@ -30,15 +34,15 @@ BEAR_COLORS = [
     (184, 116, 70), (250, 200, 72), (172, 120, 82), (212, 156, 98),
 ]
 
-Entity = Mesh = Text = Vec3 = color = KOLOR_SHADER = shared_model = None   # ustawiane w init()
+Entity = Mesh = Text = Vec3 = color = KOLOR_SHADER = MIS_SHADER = shared_model = None   # ustawiane w init()
 TEAM_TAG_COLORS = None     # kolory nicków nad misiami drużyn (init)
 
 
 def init():
     """Wczytuje Ursinę i efekty (wołać po utworzeniu okna gry)."""
-    global Entity, Mesh, Text, Vec3, color, KOLOR_SHADER, shared_model, TEAM_TAG_COLORS
+    global Entity, Mesh, Text, Vec3, color, KOLOR_SHADER, MIS_SHADER, shared_model, TEAM_TAG_COLORS
     from ursina import Entity, Mesh, Text, Vec3, color
-    from efekty import KOLOR_SHADER, shared_model
+    from efekty import KOLOR_SHADER, MIS_SHADER, shared_model
     TEAM_TAG_COLORS = [color.rgb32(255, 200, 140), color.rgb32(170, 220, 255)]
 
 
@@ -86,10 +90,11 @@ def tube_mesh(sides=20):
 
 
 # --- Bryły świata (ściany, podłogi, podwyższenia) ---------------------
-def blocks_mesh(cells, y0, y1):
+def blocks_mesh(cells, y0, y1, tile=None):
     """Jedna siatka z prostopadłościanów 1×1 na kratkach cells, od wysokości y0 do y1 (0.1.3.5).
 
-    Ścianki między sąsiednimi kratkami tej samej bryły są niewidoczne, więc ich nie ma."""
+    Ścianki między sąsiednimi kratkami tej samej bryły są niewidoczne, więc ich nie ma.
+    tile – tekstura liczona ze współrzędnych świata, 1 kafelek na tile kratek (trawa; None = 1 kafelek na ściankę)."""
     # (sąsiad, za którym ścianka jest niewidoczna; normalna; rogi: x, góra?, z)
     faces = (
         ((0, -1), (0, 0, -1), ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0))),
@@ -109,7 +114,7 @@ def blocks_mesh(cells, y0, y1):
             i = len(verts)
             verts += [(ix + x, y1 if up else y0, iy + z) for x, up, z in corners]
             norms += [normal] * 4
-            uvs += corner_uvs
+            uvs += corner_uvs if tile is None else [((ix + x) / tile, (iy + z) / tile) for x, _, z in corners]
             tris += (i, i + 1, i + 2, i + 2, i + 3, i)
     return Mesh(vertices=verts, triangles=tris, normals=norms, uvs=uvs)
 
@@ -561,86 +566,86 @@ def make_sniper(parent, detail=True, **kw):
 
 # --- Model misia (placeholder z prostych brył) ----------------------
 
+_BEAR_MESHES = {}          # nazwa części -> rozpakowana siatka z mis_siatka.py (wspólna dla wszystkich kolorów futra)
+_BEAR_PARTS = {}           # (nazwa części, kolor futra) -> gotowa bryła do kopiowania
+
+
+def bear_part(name, fur, light):
+    """Bryła części misia w danym kolorze futra (0.5.0.1). Kształt jest z mis_siatka.py (robi go model_misia.py),
+    a tu dochodzą tylko kolory wierzchołków. Kolejne misie w tym samym kolorze dzielą jedną siatkę."""
+    from panda3d.core import (Geom, GeomEnums, GeomNode, GeomTriangles, GeomVertexArrayFormat, GeomVertexData,
+                              GeomVertexFormat)
+    key = (name, tuple(fur))
+    if key in _BEAR_PARTS:
+        return _BEAR_PARTS[key]
+    count, tri_count, text = PARTS[name]
+    if name not in _BEAR_MESHES:
+        raw = memoryview(zlib.decompress(base64.b64decode(text)))
+        cuts = [0]
+        for size in (6 * count, 3 * count, count, count, count, 6 * tri_count):
+            cuts.append(cuts[-1] + size)
+        pos, nor, kind, mix, shade, tris = (raw[i:j] for i, j in zip(cuts, cuts[1:]))
+        _BEAR_MESHES[name] = (struct.pack(f"={3 * count}f", *(v / 16384 for v in struct.unpack(f"<{3 * count}h", pos))),
+                              struct.pack(f"={3 * count}f", *(v / 127 for v in struct.unpack(f"{3 * count}b", nor))),
+                              bytes(kind), bytes(mix), bytes(shade),
+                              struct.pack(f"={3 * tri_count}H", *struct.unpack(f"<{3 * tri_count}H", tris)))
+    pos, nor, kind, mix, shade, tris = _BEAR_MESHES[name]
+    colors = bytearray()
+    for k, m, s in zip(kind, mix, shade):
+        if k:                                            # 1 = oczy i nosek, 2 = błysk w oku
+            colors += b"\x1c\x16\x12\xff" if k == 1 else b"\xff\xff\xff\xff"
+        else:
+            for f, li in zip(fur, light):
+                colors.append(int((f + (li - f) * m / 255) * s / 255))
+            colors.append(255)
+    fmt = GeomVertexFormat()
+    fmt.addArray(GeomVertexArrayFormat("vertex", 3, GeomEnums.NT_float32, GeomEnums.C_point))
+    fmt.addArray(GeomVertexArrayFormat("normal", 3, GeomEnums.NT_float32, GeomEnums.C_normal))
+    fmt.addArray(GeomVertexArrayFormat("color", 4, GeomEnums.NT_uint8, GeomEnums.C_color))
+    vdata = GeomVertexData("miś-" + name, GeomVertexFormat.registerFormat(fmt), Geom.UHStatic)
+    vdata.setNumRows(count)
+    for i, data in enumerate((pos, nor, bytes(colors))):
+        vdata.modifyArray(i).modifyHandle().setData(data)
+    prim = GeomTriangles(Geom.UHStatic)
+    prim.setIndexType(GeomEnums.NT_uint16)
+    array = prim.modifyVertices()
+    array.setNumRows(3 * tri_count)
+    array.modifyHandle().setData(tris)
+    geom = Geom(vdata)
+    geom.addPrimitive(prim)
+    node = GeomNode("miś-" + name)
+    node.addGeom(geom)
+    _BEAR_PARTS[key] = node
+    return node
+
+
 def make_bear(pid, label, team=None):
     """Miś z ruchomymi kończynami. team=None: tryb każdy na każdego (kolor wg numeru gracza).
 
-    Części są przypięte do „stawów” (biodra, barki, szyja), które animate_bear obraca
+    Części są przypięte do „stawów” (biodra, kolana, barki, szyja), które ruch_misia.animate_bear obraca
     przy chodzeniu, bieganiu i skakaniu. Pozycja (0, 0, 0) to miejsce między stopami."""
     fur = BEAR_COLORS[(pid - 1) % len(BEAR_COLORS)] if team is None else TEAM_FUR[team]
     if sum(fur) > 600:                                   # jasne futro: kremowy pyszczek i brzuszek
-        light = color.rgb32(int(fur[0] * 0.93), int(fur[1] * 0.86), int(fur[2] * 0.72))
-    else:
-        light = rgb(fur, 1.4)
-    dark = rgb(fur, 0.72)
-    furc = rgb(fur)
-    ink = color.rgb32(28, 22, 18)
+        light = (fur[0] * 0.95, fur[1] * 0.88, fur[2] * 0.75)
+    else:                                                # ciemniejsze: plamy jaśniejsze, w stronę kremowego
+        k = 0.5 if sum(fur) > 250 else 0.38
+        light = tuple(f + (c - f) * k for f, c in zip(fur, (255, 226, 180)))
 
-    def part(parent, model="sphere", col=furc, **kw):
-        return Entity(parent=parent, model=model, color=col, shader=KOLOR_SHADER, **kw)
-
-    # 0.0.6.27: części, które nie ruszają się względem siebie, są jedną bryłą na każdy staw (tułów, każda noga,
-    # głowa, każda ręka) – zamiast ok. 30 osobnych brył misia jest 6 (+ broń). Bryły składane są raz dla danego
-    # koloru futra i kopiowane (efekty.shared_model). Wygląd ten sam.
-    key = tuple(fur)
-
-    def solid(name, build, parent, **kw):
-        return shared_model(("miś-" + name, key), build, parent, KOLOR_SHADER, **kw)
-
-    def torso(h):                         # tułów: okrągły brzuszek, szerszy na dole
-        part(h, scale=(0.62, 0.62, 0.5), y=0.66)
-        part(h, scale=(0.5, 0.42, 0.42), y=0.92)
-        part(h, col=light, scale=(0.38, 0.42, 0.12), y=0.64, z=0.17)
-        part(h, col=dark, scale=0.12, y=0.6, z=-0.25)                     # ogonek
-
-    def leg(h):                           # udo + stopa z jasną poduszeczką (względem biodra)
-        part(h, scale=(0.24, 0.36, 0.25), y=-0.16)
-        part(h, scale=(0.22, 0.12, 0.3), y=-0.4, z=0.05)
-        part(h, col=light, scale=(0.15, 0.08, 0.04), y=-0.4, z=0.19)
-
-    def head(h):                          # duża, okrągła, z pyszczkiem, noskiem, oczkami i uszkami
-        part(h, scale=(0.52, 0.48, 0.48), y=0.18)
-        part(h, scale=(0.4, 0.3, 0.36), y=0.08)                            # policzki
-        part(h, col=light, scale=(0.26, 0.18, 0.2), y=0.1, z=0.2)          # pyszczek
-        part(h, col=ink, scale=(0.1, 0.07, 0.07), y=0.16, z=0.3)           # nosek
-        part(h, col=ink, scale=(0.08, 0.02, 0.02), y=0.04, z=0.29)         # uśmiech
-        for side in (-1, 1):
-            part(h, col=ink, scale=(0.07, 0.08, 0.05), x=0.11 * side, y=0.25, z=0.2)          # oczko
-            part(h, col=color.white, scale=0.025, x=0.11 * side + 0.012, y=0.27, z=0.225)    # błysk
-            part(h, scale=(0.17, 0.17, 0.09), x=0.19 * side, y=0.39)                         # ucho
-            part(h, col=light, scale=(0.1, 0.1, 0.05), x=0.19 * side, y=0.38, z=0.03)
-
-    def gun_arm(h):                       # prawa ręka wyciągnięta do przodu (trzyma broń)
-        part(h, scale=(0.15, 0.15, 0.34), z=0.12, y=-0.06)
-        part(h, scale=0.15, z=0.3, y=-0.08)
-
-    def free_arm(h):                      # lewa ręka w dół
-        part(h, scale=(0.15, 0.36, 0.15), y=-0.16)
-        part(h, scale=0.15, y=-0.34, z=0.02)
+    def joint(parent, name, **kw):                       # staw razem z częścią, którą porusza
+        j = Entity(parent=parent, shader=MIS_SHADER, **kw)
+        j.attachNewNode(bear_part(name, fur, light))
+        return j
 
     root = Entity()
-    body = Entity(parent=root)            # całe ciało: przechylane przy śmierci, bujane w biegu
-    solid("tułów", torso, body)
-    # nogi (staw w biodrze)
-    legs = []
-    for side in (-1, 1):
-        hip = Entity(parent=body, x=0.15 * side, y=0.46)
-        solid("noga", leg, hip)
-        legs.append(hip)
-    # głowa (staw w szyi)
-    neck = Entity(parent=body, y=1.05)
-    solid("głowa", head, neck)
-    # ręce (staw w barku). Prawa trzyma kolorowy pistolecik i celuje tam, gdzie patrzy miś.
-    arms = []
-    for side in (-1, 1):
-        shoulder = Entity(parent=body, x=0.29 * side, y=0.98)
-        if side == 1:
-            solid("ręka z bronią", gun_arm, shoulder)
-            root_pistol = shared_model("miś-psikacz", lambda h: make_pistol(h, z=0.36, y=0.04, scale=0.8 * PISTOL_SCALE),
-                                       shoulder, KOLOR_SHADER)      # jedna bryła (0.0.6.26)
-            root_shoulder = shoulder
-        else:
-            solid("ręka", free_arm, shoulder)
-        arms.append(shoulder)
+    body = joint(root, "tulow")           # całe ciało: przechylane przy śmierci, bujane w biegu
+    legs = [joint(body, "udo", x=0.15 * side, y=0.46) for side in (-1, 1)]
+    knees = [joint(leg, "lydka", y=-0.21) for leg in legs]
+    neck = joint(body, "glowa", y=1.05)
+    # ręce (staw w barku): lewa wolna, prawa trzyma broń i celuje tam, gdzie patrzy miś
+    arms = [joint(body, name, x=0.29 * side, y=0.98) for side, name in ((-1, "reka"), (1, "reka_z_bronia"))]
+    root_shoulder = arms[1]
+    root_pistol = shared_model("miś-psikacz", lambda h: make_pistol(h, z=0.36, y=0.04, scale=0.8 * PISTOL_SCALE),
+                               root_shoulder, KOLOR_SHADER)      # jedna bryła (0.0.6.26)
     tag = Text(text=label, parent=root, y=1.75, scale=8, origin=(0, 0), billboard=True,
                color=color.white if team is None else TEAM_TAG_COLORS[team])
     root.team = team
@@ -650,14 +655,22 @@ def make_bear(pid, label, team=None):
     root.weapon = WEAPON_PISTOL
     root.body = body
     root.legs = legs
+    root.knees = knees
     root.arms = arms
     root.neck = neck
     root.tag = tag
     root.nick = label         # nick na napisie (apply_state zmienia napis, gdy serwer przyśle inny)
+    # stan ruchu (ruch_misia.animate_bear)
     root.walk = 0.0           # faza kroku (rośnie z przebytą drogą)
     root.was_airborne = False # do wykrycia lądowania po skoku (dźwięk kroku)
     root.speed = 0.0          # wygładzona prędkość pozioma
     root.last = None          # poprzednia pozycja (do liczenia prędkości)
+    root.heading = 0.0        # w którą stronę biegną nogi względem ciała (stopnie)
+    root.backward = False     # biegnie tyłem
+    root.air = 0.0            # 0 = na ziemi, 1 = w skoku (płynnie)
+    root.squash = 0.0         # ugięcie kolan po lądowaniu (1 -> 0)
+    root.fall = 0.0           # przewracanie się po śmierci (0 -> 1)
+    root.seed = pid * 1.7     # każdy miś oddycha w innej chwili
     return root
 
 BEAR_WEAPONS = {      # broń w łapie innego misia: (model, położenie i skala przy ramieniu)
@@ -683,92 +696,6 @@ def show_bear_weapon(bear, weapon):
         model.enabled = w == weapon
 
 # --- Broń na podłodze (do podniesienia) -------------------------------
-def turned_mesh(profile, slices=24, start=0, step=1):
-    """Bryła toczona wokół osi y (np. beczułka): profile to [(wysokość, promień)] od dołu do góry.
-    start, step – które z wąskich pionowych pasków zrobić (np. co drugi, żeby klepki miały dwa kolory)."""
-    verts, norms, tris = [], [], []
-    for i in range(start, slices, step):
-        for (y0, r0), (y1, r1) in zip(profile, profile[1:]):
-            n = len(verts)
-            for ang in (2 * math.pi * i / slices, 2 * math.pi * (i + 1) / slices):
-                for y, r in ((y0, r0), (y1, r1)):
-                    verts.append(Vec3(math.cos(ang) * r, y, math.sin(ang) * r))
-                    size = math.hypot(y1 - y0, r1 - r0)
-                    norms.append(Vec3(math.cos(ang) * (y1 - y0) / size, (r0 - r1) / size, math.sin(ang) * (y1 - y0) / size))
-            tris += [n, n + 2, n + 1, n + 1, n + 2, n + 3]
-    return Mesh(vertices=verts, triangles=tris, normals=norms)
-
-
-def make_honey_barrel(parent, detail=True, **kw):
-    """Beczułka z miodkiem (0.2.2.3): drewniane klepki, dwie obręcze, miód wylewający się górą i drewniany nabierak.
-    Stoi na ziemi: dno jest na y = 0."""
-    root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
-    _, ball, tube, _ = parts(root)
-    honey, shine = (255, 176, 20), (255, 214, 90)
-
-    def turned(col, profile, **which):
-        Entity(parent=root, model=turned_mesh(profile, **which), color=color.rgb32(*col), shader=KOLOR_SHADER)
-
-    def radius(y):                                       # beczułka jest najgrubsza w połowie wysokości
-        return 0.205 - 0.055 * ((y - 0.23) / 0.23) ** 2
-
-    staves = [(0.46 * i / 8, radius(0.46 * i / 8)) for i in range(9)]
-    turned((176, 112, 56), staves, start=0, step=2)
-    turned((150, 92, 44), staves, start=1, step=2)
-    for y in (0.09, 0.37):                               # obręcze
-        turned((92, 96, 104), [(y - 0.022, radius(y - 0.022)), (y - 0.022, radius(y - 0.022) + 0.009),
-                               (y + 0.022, radius(y + 0.022) + 0.009), (y + 0.022, radius(y + 0.022))])
-    ball(honey, (0.315, 0.09, 0.315), y=0.46)            # miód z górką
-    for ang, length in ((0.3, 0.17), (1.2, 0.09), (2.2, 0.21), (3.3, 0.11), (4.1, 0.18), (5.3, 0.13)):
-        x, z = math.cos(ang), math.sin(ang)              # zacieki: dłuższe i krótsze, z kroplą na końcu
-        count = round(length / 0.04) + 1
-        for i in range(count):                           # kulki jedna przy drugiej, po krzywiźnie beczułki
-            y = 0.45 - length * i / (count - 1)
-            last = i == count - 1
-            ball(honey, (0.066, 0.08, 0.066) if last else (0.052, 0.13, 0.052), x=x * (radius(y) - 0.004), y=y, z=z * (radius(y) - 0.004))
-    ball(shine, (0.1, 0.02, 0.07), x=-0.06, y=0.5, z=-0.05)
-    stick = Entity(parent=root, x=0.03, y=0.49, z=0.02, rotation_z=24, rotation_x=-14)      # nabierak
-    tube((206, 160, 100), 0.026, 0.3, parent=stick, y=0.1, rotation_x=90)
-    for i in range(3):
-        ball((222, 178, 116), (0.085, 0.03, 0.085), parent=stick, y=0.21 + i * 0.032)
-    return root
-
-
-HIVE_STRAW = {"1": (240, 190, 70), "2": (238, 146, 58)}     # ul A jest żółty, ul B pomarańczowy
-
-
-def make_hive(parent, kind, **kw):
-    """Ul (0.3.0.0): słomiana kopułka z wałków na drewnianej podstawce, z wejściem i zaciekami miodu; dno na y = 0,
-    wysokość common.HIVE_HEIGHT. kind – znak kratki ('1' = A, '2' = B)."""
-    root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
-    box, ball, _, _ = parts(root)
-    straw = HIVE_STRAW[kind]
-    dark = tuple(int(c * 0.8) for c in straw)
-    box((120, 78, 40), (0.94, 0.1, 0.94), y=0.05)
-    for x in (-0.36, 0.36):
-        for z in (-0.36, 0.36):
-            box((92, 58, 30), (0.14, 0.12, 0.14), x=x, y=0.02, z=z)
-
-    def radius(y):                                       # kopułka: prawie prosta na dole, zaokrąglona u góry
-        k = max(0.0, (y - 0.45) / 1.1)
-        return 0.46 * math.sqrt(max(0.0, 1.0 - k * k))
-
-    rolls = 9
-    for i in range(rolls):                               # wałki słomy, na zmianę jaśniejsze i ciemniejsze
-        low, high = 0.1 + 1.45 * i / rolls, 0.1 + 1.45 * (i + 1) / rolls
-        r0, r1 = radius(low), radius(high)
-        profile = [(low, r0 * 0.93), (low + 0.3 * (high - low), max(r0, r1) * 1.0), (low + 0.7 * (high - low), (r0 + r1) / 2 * 1.02),
-                   (high, r1 * 0.93)]
-        Entity(parent=root, model=turned_mesh(profile), color=color.rgb32(*(straw if i % 2 else dark)), shader=KOLOR_SHADER)
-    ball(straw, (0.16, 0.1, 0.16), y=1.55)
-    for ang in range(4):                                 # wejście z każdej strony – widać, skąd latają pszczoły
-        x, z = math.cos(ang * math.pi / 2), math.sin(ang * math.pi / 2)
-        ball((58, 34, 16), (0.2, 0.17, 0.2), x=x * 0.395, y=0.33, z=z * 0.395)
-        ball((255, 176, 20), (0.13, 0.05, 0.13), x=x * 0.43, y=0.235, z=z * 0.43)
-        ball((255, 190, 40), (0.06, 0.16, 0.06), x=x * 0.452, y=0.17, z=z * 0.452)
-    return root
-
-
 def make_bomb(parent, **kw):
     """Bomba (0.3.0.0): okrągła, granatowa, z uśmiechem, lontem i czerwoną lampką (root.lamp – gra nią mruga). Środek na y = 0.17."""
     root = Entity(parent=parent, shader=KOLOR_SHADER, **kw)
@@ -785,6 +712,6 @@ def make_bomb(parent, **kw):
     return root
 
 
-PICKUP_MODELS = {HEALTH_CHAR: make_honey_barrel, SHOTGUN_CHAR: make_shotgun, RIFLE_CHAR: make_rifle, SMG_CHAR: make_smg, BAZOOKA_CHAR: make_bazooka,
+PICKUP_MODELS = {SHOTGUN_CHAR: make_shotgun, RIFLE_CHAR: make_rifle, SMG_CHAR: make_smg, BAZOOKA_CHAR: make_bazooka,
                  SNIPER_CHAR: make_sniper}
 

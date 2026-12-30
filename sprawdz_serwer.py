@@ -32,11 +32,15 @@
 27. Komunikat o innej wersji, szukanie adresu serwera w tle i strzał przy opóźnieniu 200 ms (0.3.0.29).
 28. Samoaktualizacja gry (0.4.0.0) z udawaną stroną wydań: opis wydania, pobranie, suma kontrolna, zepsute i obce pliki.
 29. Płaskie dachy (0.4.0.2): zapis i odczyt, wejście po schodach aż nad piętro 2, murek i otwarta krawędź, kulki, boty.
+30. Trawa na piętrach (0.4.0.6): zapis i odczyt, ruch jak na każdej innej podłodze, odmowa dla starszej gry.
+31. Blokady adresów IP na czas i grup adresów (0.4.0.8): komendy, koniec blokady, zapis w pliku, oba okna.
+32. Zielona mgiełka (0.5.2.0): raz na rundę, tylko w czasie gry, zasłania przed botami, dochodzi do gier i mieści się w stanie.
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
 Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
 Komunikaty są bez polskich znaków (konsola Windows).
 """
+import argparse
 import contextlib
 import functools
 import glob
@@ -67,6 +71,7 @@ os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = TEMP      # przed import
 import aktualizacja  # noqa: E402
 import common  # noqa: E402
 import mapa  # noqa: E402
+import sejf  # noqa: E402
 import server  # noqa: E402
 import settings  # noqa: E402
 import siec  # noqa: E402
@@ -185,6 +190,7 @@ def random_value(rng, depth=0):
 
 def test_random(count):
     game = new_server()
+    game.join_limit = 0                  # losowe pakiety w kółko wyrzucają gracza z gry
     game.send = lambda data, addr: True
     seed = random.randrange(10 ** 9)
     rng = random.Random(seed)
@@ -392,7 +398,7 @@ def stop_console_server(number, options=("--konsola",), env=None, script=None):
             end = time.monotonic() + 15
             while not joined and time.monotonic() < end:     # serwer wstaje chwilę: pytamy, aż odpowie
                 with contextlib.suppress(OSError):
-                    gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha, "k": token}), ("127.0.0.1", port))
+                    gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha, "mf": common.MAP_VERSION, "k": token}), ("127.0.0.1", port))
                     msg = decode(gamer.recv(65536)) or {}
                     sha, token = msg.get("sha", sha), msg.get("k", token)
                     joined = msg.get("t") == "welcome"
@@ -685,7 +691,8 @@ def test_probe():
           "zle haslo na liscie serwerow nie konczy sie przerwa dla calego domu")
     game.handle({**hello(game), "pw": password_proof(password_key("Miód 7"), game.token(PLAYER))}, PLAYER)
     check(len(game.players) == 1 and ask(game, probes[2]) == "ok" and "pełny" in probes[2].text, "pelny serwer tez dziala")
-    game.banned_ips = {"127.0.0.1"}
+    game.banned_ips = server.IpBanList(os.path.join(tempfile.mkdtemp(dir=TEMP), "ip.json"))
+    game.banned_ips.add("127.0.0.1")
     check(ask(game, probes[2]) == "refused" and not probes[2].available, "serwer, ktory blokuje ten komputer")
     close(game)
     check(ask(None, probes[2]) == "off", "wylaczony serwer: nie odpowiada")
@@ -843,6 +850,30 @@ def test_update():
     close(game)
     for p in probes:
         p.close()
+
+
+def test_bot_prefix():
+    """0.4.0.7: „Bot-” mają tylko boty, a dopisanie go nie omija blokady nicków."""
+    for name, want in (("BOT-Panda", "Panda"), ("bot Panda", "Panda"), ("_B.o.t_Panda", "Panda"), ("b_o_t-Panda", "Panda"), ("[BOT]Panda", "Panda"),
+                       ("Bot-Bot-Panda", "Panda"), ("ВОТ-Panda", "Panda"), ("80T-Panda", "Panda"), ("Bo\u0301t-Panda", "Panda"), ("BOT", ""), ("Bot-", ""),
+                       ("Botek", "Botek"), ("Robot", "Robot"), ("Robot-Panda", "Robot-Panda"), ("Boberek", "Boberek"), ("Miś Bot", "Miś Bot"), ("", "")):
+        got = settings.strip_bot_prefix(name)
+        check(got == want, f"przedrostek „Bot-”: {name!r} -> {got!r}")
+    check([settings.normalize({"name": n})["name"] for n in ("BOT-Panda", "Bot-", "Miś")] == ["Panda", "", "Miś"], "„Bot-” z zapisanych ustawien gry znika")
+    game = new_server()
+    game.banned = server.BanList(os.path.join(tempfile.mkdtemp(dir=TEMP), "nicki.json"))
+    game.banned.add("Psotnik")
+    for i, (name, enters) in enumerate((("Psotnik", False), ("Bot-Psotnik", False), ("bot psotn1k", False), ("BOT-Panda", True))):
+        addr = ("127.0.0.1", 41000 + i)
+        game.handle({**hello(game, addr), "name": name}, addr)
+        check((addr in game.players) == enters, f"wejscie z nazwa {name!r}: {'wpuszczony' if enters else 'zablokowany'}")
+    check(game.players[addr].name == "Panda", "serwer zdejmuje „BOT-” przy wejsciu")
+    game.players[addr].renamed_at = -100.0
+    say(game, {"t": "name", "name": "BOT-Miodek"}, addr)
+    check(game.players[addr].name == "Miodek", "serwer zdejmuje „BOT-” przy zmianie nazwy")
+    say(game, {"t": "name", "name": "Bot-Psotnik"}, addr)
+    check(addr not in game.players, "zmiana na zablokowany nick z „Bot-” wyrzuca z gry")
+    close(game)
 
 
 def test_server_name():
@@ -1192,6 +1223,32 @@ def wait_for(test, seconds=20):
     return None
 
 
+def test_console_memory():
+    """0.5.0.5: login i hasło konsoli w grze zapamiętane na zaufanym komputerze, osobno dla każdego serwera."""
+    old, one, two = settings._data_dir, ("203.0.113.10", 27960), ("203.0.113.10", 27970)
+    settings.use_data_dir(tempfile.mkdtemp(dir=TEMP))
+    try:
+        path = sejf.console_path()
+        check(sejf.console_login(one) is None and not sejf.forget_console(one) and not os.path.exists(path), "konsola: bez remember nic nie jest zapisane")
+        sejf.remember_console(one, ADMIN, SECRET)
+        sejf.remember_console(two, "inny", SECRET + "2")
+        sejf.remember_console(one, "nowy login", SECRET)
+        private = sys.platform == "win32" or os.stat(path).st_mode & 0o777 == 0o600
+        check((sejf.console_login(one), sejf.console_login(two)) == (("nowy login", SECRET), ("inny", SECRET + "2")) and private,
+              "konsola: kazdy serwer ma swoj login i haslo, plik czyta tylko wlasciciel")
+        first = sejf.forget_console(one), sejf.console_login(one), sejf.console_login(two)
+        last = sejf.forget_console(two), os.path.exists(path)
+        check(first == (True, None, ("inny", SECRET + "2")) and last == (True, False), "konsola: logout kasuje dane tylko tego serwera, z ostatnim znika plik")
+        broken = []
+        for text in ("{", "[]", json.dumps({"203.0.113.10:27960": 5}), json.dumps({"203.0.113.10:27960": {"login": ADMIN, "haslo": {}}})):
+            write_file(path, text)
+            broken.append(sejf.console_login(one))
+        sejf.remember_console(one, ADMIN, SECRET)
+        check(broken == [None] * 4 and sejf.console_login(one) == (ADMIN, SECRET), "konsola: zepsuty plik = pytanie o login, potem zapis dziala")
+    finally:
+        settings._data_dir = old
+
+
 def test_remote():
     """Cała droga na prawdziwym serwerze: ustawienia, mapy i restart, bez utraty dostępu."""
     with console_server(f'admin_login "{ADMIN}"\nadmin_haslo "{SECRET}"\nhaslo "dla-graczy"\nboty "4"\n') as (port, folder):
@@ -1248,7 +1305,7 @@ def test_remote():
             types, asked, busy = [], None, ""
             end = time.monotonic() + 15
             while "restart" not in types and time.monotonic() < end:
-                gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha, "k": token,
+                gamer.sendto(encode({"t": "hello", "v": PROTOCOL_VERSION, "name": "Test", "map": sha, "mf": common.MAP_VERSION, "k": token,
                                      "pw": password_proof(password_key("dla-graczy"), token)}), ("127.0.0.1", port))
                 msg = decode(gamer.recv(65536)) or {}
                 sha, token = msg.get("sha", sha), msg.get("k", token)
@@ -1292,6 +1349,72 @@ class CommandHost:
         return 5
 
 
+def test_timed_bans():
+    """Blokady adresów IP na czas i grup adresów (0.4.0.8)."""
+    game = new_server()
+    path = os.path.join(tempfile.mkdtemp(dir=TEMP), "ip.json")
+    game.banned_ips = bans = server.IpBanList(path)
+    game.start()
+    host, sent, logs = CommandHost(game), [], []
+    game.send = lambda data, addr: sent.append((decode(data), addr)) or True
+    game.log = logs.append
+    real, shift = time.time, [0.0]
+
+    def run(line):
+        try:
+            return server.console_command(host, line)
+        except zarzadzanie.AdminError as exc:
+            return f"BLAD {exc}"
+
+    def join(name, ip, port=5000):
+        game.handle({**hello(game, (ip, port)), "name": name, "sid": name}, (ip, port))
+        return game.players.get((ip, port))
+    try:
+        time.time = lambda: real() + shift[0]
+        a, _, c = join("Raz", "203.0.113.1"), join("Dwa", "203.0.113.200"), join("Trzy", "198.51.100.3")
+        # na czas: gracz wylatuje, widzi, kiedy moze wrocic, a po tym czasie wchodzi
+        check(run(f"banip {c.id} 30m") == "Zablokowano adres IP 198.51.100.3 na 30 min (gracz „Trzy”)." and c.addr not in game.players, "banip na czas")
+        why = [m["why"] for m, addr in sent if addr == c.addr and m.get("ipban")]
+        check(why and why[0] == server.IP_BAN_MESSAGE + " Spróbuj za 30 min.", "gracz widzi, na jak dlugo jest blokada")
+        shift[0] = 29 * 60
+        check(join("Trzy", "198.51.100.3") is None and "jeszcze 1 min" in run("listip"), "minute przed koncem blokada dziala")
+        check(server.IpBanList(path).entries == bans.entries and "198.51.100.3" in server.IpBanList(path), "blokada na czas zostaje po restarcie")
+        shift[0] = 30 * 60 + 2
+        check(join("Trzy", "198.51.100.3") is not None, "po czasie gracz wchodzi")
+        game.step()
+        check(not bans.entries and server.read_json(path) == [] and any("Koniec blokady adresu IP 198.51.100.3" in x for x in logs), "skonczona blokada znika z listy i z pliku")
+        # grupa adresow
+        answer = run(f"banip {a.id}/24 2h")
+        check("203.0.113.0/24 (grupa adresów: 256) na 2 godz. (gracz „Raz”)" in answer and [p.name for p in game.humans()] == ["Trzy"], "grupa adresow na czas wyrzuca wszystkich z grupy")
+        check(join("Cztery", "203.0.113.77") is None and join("Piec", "203.0.114.77") is not None, "nowy adres z grupy nie wchodzi, a spoza grupy wchodzi")
+        check("unban 203.0.113.0/24" in run("unban 203.0.113.77"), "unban adresu z grupy podpowiada grupe")
+        run("banip 203.0.113.9")
+        check("Nadal obejmuje" in run("unban 203.0.113.9"), "unban adresu, ktory jest tez w grupie")
+        check("na stałe" in run("banip 203.0.113.*") and len(bans) == 1 and "do" not in bans.entries[0] and bans.entries[0]["nick"] == "Raz", "nowy czas zastepuje stary")
+        check("203.0.0.0/16" in run("banip 203.0.*.* 7d Zly Mis") and bans.until("203.0.113.5") == math.inf and 0 < bans.until("203.0.5.5") < math.inf, "dwie grupy: liczy sie dluzsza blokada")
+        run("unban 203.0.113.*"), run("unban 203.0.*.*")
+        check(not bans.entries, "unban grup")
+        # zapisy komendy
+        for line, end in (("banip 9.9.9.9 0", None), ("addip 30 9.9.9.9", 1800), ("addip 0 9.9.9.9", None), ("ban 9.9.9.9 1D", 86400), ("banip 9.9.9.9 0 7d", None), ("banip 9.9.9.9 Mis 7", None)):
+            ok = run(line).startswith("Zablokowano") and len(bans) == 1
+            left = bans.entries[0].get("do") if ok else -1
+            check(ok and (left is None if end is None else left is not None and abs(left - time.time() - end) < 3), "czas w komendzie: " + line)
+        before = list(bans.entries)
+        for line in ("banip 9.9.9.8 30", "banip 9.9.9.8 99999d", "banip 9.9.9.8 " + "9" * 90 + "m", "banip 30m", "banip 777/24", "banip 1.2.3.4/99", "banip 1.*.3.*", "banip 0.0.0.0/0", "banip 127.0.0.* 5m", "ban Mis 30m"):
+            check(run(line).startswith("BLAD") and bans.entries == before and not game.banned.names, "zly zapis: " + line[:30])
+    finally:
+        time.time = real
+        game.sock.close()
+    # plik: stare wpisy, zepsuty czas
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(["10.0.0.1", {"ip": "10.0.0.2", "nick": "x", "data": "2026-12-17"}, {"ip": "10.0.0.3", "do": "jutro"}, {"ip": "10.0.0.4", "do": True}, {"ip": "10.0.0.5", "do": 5}], f)
+    bans = server.IpBanList(path)
+    check([bans.until(f"10.0.0.{i}") for i in range(1, 6)] == [math.inf] * 4 + [0], "stare i zepsute wpisy blokuja na stale, dawno skonczone wcale")
+    texts = [zarzadzanie.ban_time_text(s) for s in (1, 60, 3600, 5400, 86400, 2 * 86400, 7 * 86400 - 1, 60 * 3600)]
+    check(texts == ["1 min", "1 min", "1 godz.", "1 godz. 30 min", "24 godz.", "2 dni", "7 dni", "2 dni 12 godz."], f"czas po polsku {texts}")
+    check(all(zarzadzanie.ban_seconds(t) is not None for t in zarzadzanie.BAN_TIMES.values()), "czasy z okien sa dobre")
+
+
 def test_commands():
     """Komendy konsoli (0.3.0.25): kick, ban, map i inne, także po polsku."""
     game = new_server()
@@ -1325,7 +1448,7 @@ def test_commands():
     check("Zły Miś" in answer or "zły miś" in answer, "komenda ban")
     check(bad.addr not in game.players and "ZŁY MIŚ." in game.banned and "zły miś" in run("banlist").casefold(), "ban wyrzuca i zostaje na liscie")
     miś = next(p for p in game.humans() if p.name == "Miś")
-    check(run(f"banip {miś.id}") == 'Zablokowano adres IP 203.0.113.1 (gracz „Miś”).' and not game.humans(), "komenda banip z numerem gracza")
+    check(run(f"banip {miś.id}") == 'Zablokowano adres IP 203.0.113.1 na stałe (gracz „Miś”).' and not game.humans(), "komenda banip z numerem gracza")
     run("banip 203.0.113.9 Zły Nick"), run("ban 198.51.100.0/24")
     check([(e["ip"], e["nick"]) for e in game.banned_ips.entries] == [("203.0.113.1", "Miś"), ("203.0.113.9", "Zły Nick"), ("198.51.100.0/24", "")]
           and "203.0.113.9" in run("zablokowaneip") and "203.0.113.9" not in run("listid"), "banip z nickiem, ban z adresem sieci")
@@ -1367,6 +1490,164 @@ def test_commands():
     check(run("koniec") == "Wyłączam serwer." and host.stop.is_set(), "komenda quit")
     words = {line.split()[0] for line in run("help").splitlines() if line.startswith("  ")}
     check(words <= set(server.COMMAND_NAMES) and run("?") == run("pomoc") == run("help"), "help pokazuje tylko prawdziwe komendy")
+    close(game)
+
+
+def test_join_limit():
+    """0.5.0.4: limit wejść z adresu IP, powrót po zerwanym połączeniu i limit wiadomości po ponownym wejściu."""
+    now, real = [1000.0], server.clock
+    server.clock = lambda: now[0]
+    game = new_server()
+    out, logs = replies(game), []
+    game.log = logs.append
+
+    def enter(ip, port, name="Psotnik", sid=None):
+        addr = (ip, port)
+        out.clear()
+        game.handle({**hello(game, addr), "name": name, "sid": sid or f"{port:016x}"}, addr)
+        return game.players.get(addr)
+
+    def leave(p):
+        game.handle({"t": "bye", "k": game.token(p.addr)}, p.addr)
+
+    def cycles(ip, count, start=5000):
+        """Ile razy z rzędu da się wejść i wyjść, za każdym razem jako inna gra z innym nickiem."""
+        done = 0
+        for i in range(count):
+            p = enter(ip, start + i, f"Psotnik{i}")
+            if p is None:
+                break
+            leave(p)
+            done += 1
+        return done
+
+    def chat(p, count):
+        """Ile z tylu wiadomości serwer przyjął."""
+        out.clear()
+        for n in range(count):
+            game.handle({"t": "chat", "k": game.token(p.addr), "n": 1000 * p.id + n + int(now[0] * 10), "x": "a"}, p.addr)
+        return sum(m.get("ok", 0) for m, *_ in out)
+    try:
+        check(cycles("10.0.0.1", 50) == 8, "limit wejsc: 8 od razu przy limicie 4 osob z adresu")
+        check(out[-1][0].get("full") == 1 and out[-1][0]["wait"] == 15 and "15 s" in out[-1][0]["why"] and len(out[-1][0]["why"]) <= 120, "odmowa mowi, ile czekac")
+        for _ in range(200):
+            enter("10.0.0.1", 6000)
+        check(sum("Za dużo wejść" in line for line in logs) == 1, "odmowy nie zasypuja dziennika")
+        check(cycles("10.0.0.2", 1) == 1, "limit jednego adresu nie dotyczy innych")
+        now[0] += 15
+        check(cycles("10.0.0.1", 9) == 1, "co 15 s przybywa jedno wejscie")
+        now[0] += 60
+        check(cycles("10.0.0.1", 9) == 4, "potem 4 na minute")
+        now[0] += 1000
+        check(cycles("10.0.0.1", 50) == 8 and len(game.visits) == 1, "zapas nie rosnie ponad 8, stare adresy znikaja z pamieci")
+        check(cycles("127.0.0.1", 30) == 30, "gry z komputera serwera bez limitu")
+        # zdarzenia: jeden gracz to najwyzej jeden napis o wejsciu i wyjsciu
+        now[0] += 1000
+        game.events.clear()
+        for _ in range(3):
+            leave(enter("10.0.0.3", 5000, "Miotacz"))
+        check(sum("Miotacz" in text and "ustępuje" not in text for _, text in game.events) == 1 and "wychodzi" in [t for _, t in game.events if t.startswith("Miotacz")][0],
+              "wejscia i wyjscia jednego gracza to jeden napis")
+        # klasa: 20 osob z jednego adresu, wszyscy wychodza i wracaja
+        now[0] += 1000
+        game.max_players = game.max_per_address = 20
+        kids = [enter("10.0.0.4", 5000 + i, f"Uczen{i}") for i in range(20)]
+        check(all(kids) and enter("10.0.0.4", 9000, "Nadmiar") is None, "20 osob z jednego adresu wchodzi naraz, 21. nie")
+        for p in kids:
+            leave(p)
+        kids = [enter("10.0.0.4", 5000 + i, f"Uczen{i}") for i in range(20)]
+        check(all(kids), "cala klasa moze wyjsc i zaraz wrocic")
+        # zerwane polaczenie calej klasy: powrot nie zuzywa zapasu (ten jest juz pusty)
+        def drop(players):
+            now[0] += server.CLIENT_TIMEOUT + 0.1
+            for p in players:
+                game.update_bear(p.addr, p, now[0])
+        empty = game.join_supply("10.0.0.4", now[0])[0]
+        drop(kids)
+        check(empty < 1 and not game.humans(), "zapas klasy jest pusty, polaczenia zerwane")
+        kids = [enter("10.0.0.4", 7000 + i, f"Uczen{i}", f"{5000 + i:016x}") for i in range(20)]
+        check(all(kids) and game.join_supply("10.0.0.4", now[0])[0] >= empty, "powrot po zerwanym polaczeniu nie zuzywa zapasu")
+        check(enter("10.0.0.4", 9000, "Obcy") is None, "nowa gra dalej ma limit")
+        # udawane zerwane polaczenia: najwyzej drugie tyle wejsc co limit
+        game.max_players, game.max_per_address = 16, 4
+        now[0] += 1000
+        for p in game.humans():
+            leave(p)
+        game.lost.clear()
+        entered, end = 0, now[0] + 600
+        while now[0] < end:
+            p = enter("10.0.0.5", 5000, "Udawacz")
+            if p is None:
+                now[0] += 1
+                continue
+            entered += 1
+            drop([p])
+        check(entered <= 2 * (8 + 4 * 10), f"udawane zerwania: {entered} wejsc w 10 minut")
+        # przejmowanie wlasnego misia w kolko tez nie zasypuje zdarzen
+        now[0] += 1000
+        logs.clear()
+        for i in range(100):
+            enter("10.0.0.6", 5000 + i, f"Nick{i}", "tasamagra")
+        check(len(game.humans()) == 1 and sum("Nick" in line and "ustępuje" not in line for line in logs) <= 4, "to samo polaczenie z wielu portow nie zasypuje zdarzen")
+        now[0] += server.RENAME_EVERY
+        game.rename_waiting(game.humans()[0], now[0])
+        check(game.humans()[0].name == "Nick99", "ostatni nick wchodzi po chwili")
+        leave(game.humans()[0])
+        # wiadomosci
+        now[0] += 1000
+        p = enter("10.0.0.7", 5000, "Gadula")
+        first = chat(p, 9)
+        leave(p)
+        p = enter("10.0.0.7", 5001, "Ktos inny")
+        again = chat(p, 9)
+        other = chat(enter("10.0.0.7", 5002, "Kolega"), 9)
+        check((first, again, other) == (4, 0, 4), f"limit wiadomosci po ponownym wejsciu z innym nickiem, kolega z tego samego adresu pisze {first, again, other}")
+        now[0] += server.CHAT_WINDOW
+        check(chat(p, 9) == 4, "po 8 s mozna pisac dalej")
+        now[0] += 1000
+        for q in game.humans():
+            leave(q)
+        total = 0
+        for i in range(60):                          # wchodzi, pisze i wychodzi przez 6 s
+            p = enter("10.0.0.8", 5000 + i, f"Spam{i}")
+            if p is not None:
+                total += chat(p, 9)
+                leave(p)
+            now[0] += 0.1
+        check(total == 4, f"wchodzenie i wychodzenie nie daje wiecej wiadomosci ({total})")
+        # komendy: dzialaja od razu i zapisuja serwer.cfg
+        path = os.path.join(tempfile.mkdtemp(dir=TEMP), "serwer.cfg")
+        write_file(path, '// moj plik\nboty "3"\nlimit_wejsc "1"   // moj komentarz\n')
+        config = ServerConfig(path)
+        config.load()
+        host = CommandHost(game)
+        host.args = argparse.Namespace(config=config)
+
+        def run(line):
+            try:
+                return server.console_command(host, line, True)
+            except zarzadzanie.AdminError as exc:
+                return f"BLAD {exc}"
+        before = open(path, encoding="utf-8").read()
+        check('limit_wejsc "1"' in run("limit_wejsc") and "8 od razu, potem 4 na minutę" in run("limit_wejsc") and open(path, encoding="utf-8").read() == before,
+              "komenda bez liczby tylko pokazuje limit")
+        check(all(run(line).startswith("BLAD") for line in ("limit_wejsc 21", "limit_wejsc duzo", "limit_wejsc -1", "limit_wiadomosci 0", "limit_graczy 33", "limit_z_adresu 0"))
+              and open(path, encoding="utf-8").read() == before and game.chat_limit == 4, "zle liczby nic nie zmieniaja")
+        check(cycles("10.0.0.9", 50) == 8, "przed zmiana 8 wejsc")
+        answers = [run(line) for line in ("limit_wejsc 3", 'LIMIT_WIADOMOSCI "2"', "limit_z_adresu 20", "limit_graczy 24")]
+        saved = ServerConfig(path).read()
+        check(all("zapisane w serwer.cfg" in a for a in answers) and (game.join_limit, game.chat_limit, game.max_per_address, game.max_players) == (3, 2, 20, 24)
+              and (saved["limit_wejsc"], saved["limit_wiadomosci"], saved["limit_z_adresu"], saved["limit_graczy"], saved["boty"]) == (3, 2, 20, 24, 3)
+              and 'limit_wejsc "3"   // moj komentarz' in open(path, encoding="utf-8").read(), "komendy zmieniaja gre i serwer.cfg, komentarze zostaja")
+        check("120 od razu, potem 60 na minutę" in answers[2] and "limit_graczy to 16" in answers[2], "odpowiedz tlumaczy limity")
+        check(cycles("10.0.0.9", 200) == 120, "nowy limit dziala od razu")
+        check(chat(enter("10.0.0.10", 5000, "Mowca"), 9) == 2, "nowy limit wiadomosci dziala od razu")
+        run("limit_wejsc 0")
+        check(cycles("10.0.0.9", 300, 20000) == 300 and "bez limitu" in run("limit_wejsc"), "0 wylacza limit wejsc")
+        host.restarting = True
+        check(run("limit_wejsc 5").startswith("BLAD") and not run("limit_wejsc").startswith("BLAD"), "w czasie restartu limitu nie da sie zmienic")
+    finally:
+        server.clock = real
     close(game)
 
 
@@ -1569,7 +1850,35 @@ want((window.players["gracze"], window.players["nicki"], len(window.ban_buttons)
 window.tabs.set("Blokady")
 window.ban_entry.insert(0, "203.0.113.0/24")
 window.ban_btn.invoke()
-expect(ready(), "Zablokowano adres IP 203.0.113.0/24")
+expect(ready(), "Zablokowano adres IP 203.0.113.0/24", "na stałe")
+expect(window.ban_list.winfo_children()[-2].cget("text"), "grupa adresów", "na stałe")
+window.ban_time.set("1 godzina")
+window.ban_entry.insert(0, "nick na czas")
+window.ban_typed()
+expect(window.note.get("1.0", "end"), "tylko adres IP")
+window.ban_entry.delete(0, "end")
+window.ban_entry.insert(0, "203.0.113.*")
+window.ban_typed()
+expect(ready(), "Zablokowano adres IP 203.0.113.0/24", "na 1 godz.")
+expect(window.ban_list.winfo_children()[-2].cget("text"), "grupa adresów", "do ")
+if len(sys.argv) > 4:
+    window.lift(); wait(0.5)
+    subprocess.run(["import", "-window", "root", sys.argv[4].replace(".png", "-blokady.png")])
+sent_lines, real_command = [], window.command      # pytanie o gracza: czas i grupa
+window.command = lambda *lines, done=None: sent_lines.append(lines)
+stranger = {"nick": "Zly 5", "ip": "198.51.100.7", "ja": False}
+for times, how_long, group in ((1, "7 dni", True), (1, "Na stałe", False), (0, "Na stałe", False), (0, "7 dni", False)):
+    window.players["czas"] = times
+    window.ask_block(stranger)
+    window.dialog.time.set(how_long)
+    if group:
+        window.dialog.group.select()
+    wait(0.2)
+    window.dialog.buttons[2].invoke()
+want(sent_lines, [('ban "Zly 5"', "banip 198.51.100.0/24 7d Zly 5"), ('ban "Zly 5"', "banip 198.51.100.7 0 Zly 5"), ('ban "Zly 5"', "banip 198.51.100.7 Zly 5")])
+expect(window.note.get("1.0", "end"), "0.4.0.8")   # stary serwer: blokada na czas nie wychodzi z okna
+window.command, window.players["czas"] = real_command, 1
+window.ban_time.set("Na stałe")
 want((len(window.ban_buttons), window.ban_entry.get()), (2, ""))
 window.ban_entry.insert(0, "777")
 window.ban_typed()
@@ -1871,8 +2180,8 @@ def test_concrete_walls():
     """0.4.0.1: betonowa ściana ('C') na parterze i na piętrze działa jak każda inna, stare mapy zostają bez zmian, a gra,
     która jej nie zna, dostaje odmowę z numerem wersji (wtedy proponuje aktualizację), a nie mapę, której nie wczyta."""
     all_maps = [mapa.load_file(path) for path in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapy", "*.json"))]
-    old_maps = [m for m in all_maps if not m.has_roofs and not any("C" in row for story in m.stories for row in story.tiles)]
-    check(len(old_maps) > 5 and all(m.to_dict()["version"] == 6 for m in old_maps), "mapy bez betonowych scian i dachow: dalej format 6")
+    old_maps = [m for m in all_maps if not m.has_roofs and not m.trees and not any("C" in row for story in m.stories for row in story.tiles)]
+    check(len(old_maps) > 5 and all(m.to_dict()["version"] == 6 for m in old_maps), "mapy bez betonowych scian, dachow i drzewek: dalej format 6")
     plain = mapa.load_file(mapa.find_map("domki_64_64"))
     data = plain.to_dict()
     for story in data["stories"]:
@@ -2023,6 +2332,137 @@ def test_roofs():
     game.handle(known, PLAYER)
     check(rejected_version(sent[-1].get("why")), "gra 0.4.0.1 dostaje na mapie z dachem odmowe z numerem wersji")
     close(game)
+
+
+def test_upper_grass():
+    """0.4.0.6: trawa na piętrze (podziemia pod poziomem ziemi) to sam wygląd, ale starsza gra takiej mapy nie wczyta."""
+    plain = mapa.GameMap.from_dict(roof_map("="))
+    data = roof_map("=")
+    data["version"] = 9
+    for story in data["stories"][1:3]:
+        story["floors"] = ["".join("t" if ch == "." else kind for ch, kind in zip(*rows)) for rows in zip(story["tiles"], story["floors"])]
+    m = mapa.GameMap.from_dict(data)
+    check(m.to_dict() == data and "t" in "".join(data["stories"][1]["floors"]), "trawa na pietrach: zapis i odczyt, format 9")
+    check(plain.format_version == 8, "mapa z dachem, ale bez trawy na pietrze: dalej format 8")
+    check(m.columns == plain.columns and m.rails == plain.rails and mapa.playable_modes(m) == mapa.playable_modes(plain), "po trawie na pietrze chodzi sie jak po deskach")
+    sent = []
+    for known in (8, 9):
+        game = new_server()
+        game.send = lambda data, addr: True
+        game.switch_map(m, server.MapPackage(m))
+        sent.clear()
+        game.send = lambda data, addr: sent.append(decode(data)) or True
+        game.handle({**hello(game), "map": "", "mf": known}, PLAYER)
+        check(sent[-1]["t"] == "map" if known == 9 else rejected_version(sent[-1].get("why")),
+              "nowa gra dostaje mape z trawa na pietrze" if known == 9 else "gra 0.4.0.5 dostaje na niej odmowe z numerem wersji")
+        close(game)
+
+
+def test_trees():
+    """0.5.1.0: drzewko ('T') zajmuje całą kratkę i zatrzymuje kulki, z piętra strzela się nad nim, a starsza gra dostaje odmowę."""
+    size = 12
+    rows = ["#" * size] + ["#" + "." * (size - 2) + "#"] * (size - 2) + ["#" * size]
+    rows[5] = "#S...T...S.#"
+    data = {"format": "miski-ll-mapa", "version": 10, "name": "Las", "author": "", "width": size, "height": size, "modes": ["dm"],
+            "stories": [{"tiles": rows, "heights": ["0" * size] * size, "floors": ["t" * size] * size}]}
+    m = mapa.GameMap.from_dict(data)
+    check(m.to_dict() == data and m.trees == [(5.5, 5.5, 0.0)] and mapa.playable_modes(m) == ["dm"], "drzewko: zapis i odczyt, format 10")
+    check(all(abs(m.trace_shot(2.5, 5.5, z, 0.0, 0.0) - 2.5) < 0.01 for z in (0.2, common.EYE_HEIGHT, common.EYE_HEIGHT + 0.95)),
+          "drzewko zatrzymuje kulki, takze w skoku")
+    check(m.trace_shot(2.5, 5.5, 3 + common.EYE_HEIGHT, 0.0, 0.0) > 7, "z wysokosci pietra strzela sie nad drzewkiem")
+    x, y = 4.5, 5.5
+    for _ in range(40):
+        x, y = m.move_with_collision(x, y, 0.1, 0.0, 0.0)
+    path = m.find_path(2.5, 5.5, 8.5, 5.5)
+    check(x < 5 and path and (5.5, 5.5) not in path and not m.cell_surfaces(5, 5), "przez drzewko nie da sie przejsc, boty je obchodza")
+    sent = []
+    for known in (9, 10):
+        game = new_server()
+        game.send = lambda data, addr: True
+        game.switch_map(m, server.MapPackage(m))
+        sent.clear()
+        game.send = lambda data, addr: sent.append(decode(data)) or True
+        game.handle({**hello(game), "map": "", "mf": known}, PLAYER)
+        check(sent[-1]["t"] == "map" if known == 10 else rejected_version(sent[-1].get("why")),
+              "nowa gra dostaje mape z drzewkiem" if known == 10 else "gra 0.5.0.6 dostaje na niej odmowe z numerem wersji")
+        close(game)
+    up = dict(data, stories=data["stories"] + [{"tiles": ["#" * size] + ["#" + "-" * (size - 2) + "#"] * (size - 2) + ["#" * size]} for _ in range(3)])
+    up["stories"][3] = {"tiles": [r.replace("-", "T", 1) if i == 3 else r for i, r in enumerate(up["stories"][3]["tiles"])]}
+    try:
+        mapa.GameMap.from_dict(up)
+        check(False, "drzewko nad pietrem 2 powinno byc odrzucone")
+    except ValueError:
+        check(True, "nad pietrem 2 nie ma drzewek")
+
+
+def test_smoke():
+    """0.5.2.0: zielona mgiełka po bąku (klawisz P)."""
+    size = 16
+    rows = ["#" * size] + ["#" + "." * (size - 2) + "#"] * (size - 2) + ["#" * size]
+    rows[1] = "#S" + "." * (size - 4) + "S#"
+    m = mapa.GameMap.from_dict({"format": "miski-ll-mapa", "version": 10, "name": "Polana", "author": "", "width": size, "height": size, "modes": ["dm"],
+                                "stories": [{"tiles": rows, "heights": ["0" * size] * size, "floors": ["t" * size] * size}]})
+    now = [server.clock()]
+    real, server.clock = server.clock, lambda: now[0]
+    game = server.GameServer(0, m, MODE_DM, bot_slots=2)
+    game.log = lambda text: None
+    game.send = lambda data, addr: True
+    try:
+        game.start()
+        game.handle(hello(game), PLAYER)
+        p, bot = game.players[PLAYER], next(b for b in game.players.values() if b.is_bot)
+        number = itertools.count(1)
+
+        def press(gas, **more):
+            say(game, {"t": "input", "q": next(number), "x": p.x, "y": p.y, "z": p.z, "a": 0, "sp": p.spawn_id, "shot": 0, "g": gas, **more}, PLAYER)
+
+        def state():
+            game.tick += 1
+            return decode(game.state_message())
+        press(3)
+        check(not game.smokes and not p.gassed, "pierwszy pakiet gry tylko ustala licznik mgielki")
+        p.x, p.y, bot.x, bot.y, bot.z = 8.0, 8.0, 2.0, 8.0, 0.0
+        see = lambda: bot.brain.visible_enemy(game, now[0])  # noqa: E731
+        check(see() is not None and see()[2] is p, "bot widzi misia bez mgielki")
+        press(4)
+        first = state()
+        check(len(game.smokes) == 1 and first["sm"][0][:5] == [1, p.id, 8.0, 8.0, 0.0] and first["su"] == [p.id], "bak daje chmure, stan gry ja przekazuje")
+        now[0] += 1.0
+        check(see() is None, "przez mgielke bot nie widzi misia")
+        bot.x = 7.2
+        check(see() is not None, "z bliska bot widzi misia takze w mgielce")
+        bot.x, bot.y, p.x, p.y = 2.0, 13.0, 13.0, 13.0
+        check(see() is not None, "mgielka z boku nie przeszkadza")
+        press(5)
+        game.knock_out(p)
+        game.respawn(p)
+        press(6)
+        press(7)
+        check(len(game.smokes) == 1, "drugi bak w tej samej rundzie nie dziala, takze po odrodzeniu")
+        now[0] += common.SMOKE_LIFE
+        p.last_seen = now[0]
+        game.update()
+        rows_later = [s["sm"] for s in (state() for _ in range(20)) if "sm" in s]
+        check(not game.smokes and len(rows_later) >= 3 and rows_later[-1] == [], "chmura znika po czasie")
+        game.end_round("Koniec", -1)
+        press(8)
+        check(not game.smokes, "po koncu rundy P nie dziala")
+        game.restart_round()
+        check(not p.gassed, "nowa runda: znowu mozna")
+        press(9)
+        check(len(game.smokes) == 1, "bak w nowej rundzie")
+        for bad in ("x", None, [1], 1e400):
+            press(bad)
+        press(-5)
+        check(len(game.smokes) == 1, "zepsuty licznik nic nie robi")
+        game.clear_floor()
+        for b in list(game.players.values()):
+            b.alive = True
+            game.pass_gas(b, now[0])
+        check(len(game.smokes) == len(game.players), "kazdy mis ma swoja mgielke")
+    finally:
+        server.clock = real
+        close(game)
 
 
 def test_map_index():
@@ -2217,6 +2657,74 @@ def test_items():
         close(game)
     finally:
         server.clock = real
+
+
+def test_weapon_power():
+    """Szturmak: z bliska trafia zawsze, na 15 kratkach ok. 65% kulek. Polewaczka: tyle samo na 10 kratkach. Bazia: prędkość kuli, trafienie wprost i odłamki."""
+    import random
+    from common import GameMap, BAZOOKA_DAMAGE, BAZOOKA_FRAG_DAMAGE, BAZOOKA_SPEED, MODE_DM, WEAPON_BAZOOKA, WEAPON_RIFLE, WEAPON_SMG
+    rows = ["#" * 40] + ["#" + "." * 38 + "#" for _ in range(10)] + ["#" * 40]
+    rows[1] = "#b" + "." * 36 + "p#"
+    arena = GameMap.from_dict({"version": 5, "name": "Test", "modes": ["dm"], "stories": [{"tiles": rows}]})
+    real, now, state = server.clock, [1000.0], random.getstate()
+    server.clock = lambda: now[0]
+    try:
+        random.seed(1)
+        old = new_server()
+        close(old)
+        game = server.GameServer(old.port, arena, MODE_DM, bot_slots=2)
+        game.log = lambda text: None
+        game.sync_bots()
+        shooter, target = list(game.players.values())
+        shooter.x, shooter.y, shooter.z, shooter.a, shooter.p = 3.5, 5.5, 0.0, 0.0, 0.0
+        hurts = []
+        game.hurt = lambda who, victim, damage: hurts.append((now[0], damage))
+
+        def hits(weapon, distance, shots=4000):
+            target.x, target.y, target.z = shooter.x + distance, shooter.y, 0.0
+            hurts.clear()
+            for _ in range(shots):
+                shooter.owned, shooter.weapon, shooter.ammo = {weapon}, weapon, {weapon: 9}
+                game.fire(shooter)
+            game.shots.clear()
+            return len(hurts) / shots
+
+        near, far = hits(WEAPON_RIFLE, 4), hits(WEAPON_RIFLE, 15)
+        check(near > 0.99 and 0.61 < far < 0.69, f"szturmak: z bliska {near:.0%}, na 15 kratkach {far:.0%} trafien")
+        near, far = hits(WEAPON_SMG, 4), hits(WEAPON_SMG, 10)
+        check(near > 0.97 and 0.61 < far < 0.69, f"polewaczka: z bliska {near:.0%}, na 10 kratkach {far:.0%} trafien")
+
+        def rocket(x, y):
+            target.x, target.y, target.z = x, y, 0.0
+            hurts.clear()
+            shooter.owned, shooter.weapon, shooter.ammo = {WEAPON_BAZOOKA}, WEAPON_BAZOOKA, {WEAPON_BAZOOKA: 6}
+            start = now[0]
+            game.fire(shooter)
+            while game.rockets:
+                now[0] += 1 / TICK_RATE
+                game.update_rockets(now[0])
+            return [(t - start, damage) for t, damage in hurts]
+
+        (flight, damage), = rocket(shooter.x + 20, shooter.y)
+        check(damage == BAZOOKA_DAMAGE == 440 and abs(flight - 19.6 / BAZOOKA_SPEED) < 0.06, f"bazia: 20 kratek w {flight:.2f} s, wprost {damage} HP")
+        shards = [damage for _ in range(40) for _, damage in rocket(38.0, 6.6)]
+        check(BAZOOKA_FRAG_DAMAGE == 55 and shards and all(d % 55 == 0 for d in shards), "bazia: odlamek zabiera 55 HP")
+
+        def burst(distance, count=600):              # wybuch przy podłodze, miś w podanej odległości
+            target.x, target.y, target.z = 10.0 + distance, 5.5, 0.0
+            hurts.clear()
+            for _ in range(count):
+                shot = server.Rocket(1, shooter, 10.0, 5.5, 0.3, 0.0, 0.0, 30.0, now[0])
+                game.rockets.append(shot)
+                game.explode_rocket(shot, 0.0, None)
+            game.shots.clear()
+            return len(hurts)
+
+        check(burst(5.9) > 0 and burst(6.2) == 0, "bazia: odlamki dolatuja na 5,75 kratki")
+        close(game)
+    finally:
+        server.clock = real
+        random.setstate(state)
 
 
 def test_skill():
@@ -2521,6 +3029,54 @@ def test_rounds():
         check(good and len(keys) >= (7 if mode == MODE_BOMB else 11), f"lista map do trybu {mode}: {len(keys)}, na kazdej da sie grac")
 
 
+def test_server_texts():
+    """0.5.0.6: żaden napis ze stanu gry nie może być znacznikiem Ursiny, nawet z przerobionego serwera."""
+    try:
+        from client import clean_state, clean_vote
+    except ImportError:
+        print("[--]   napisy od serwera: pominiete (brak Ursiny)")
+        return
+    tag = "<image:nic>\nA<scale:9>"
+
+    def texts(value):
+        """Wszystkie napisy z wiadomości, także z list i słowników w środku."""
+        if isinstance(value, str):
+            return [value]
+        parts = value.values() if isinstance(value, dict) else value if isinstance(value, (list, tuple)) else ()
+        return [text for part in parts for text in texts(part)]
+
+    def spoiled(value):
+        """Kopie wiadomości; w każdej jeden napis (na dowolnej głębokości) jest zamieniony na znacznik."""
+        if isinstance(value, str):
+            yield tag
+        elif isinstance(value, (dict, list)):
+            for key in value if isinstance(value, dict) else range(len(value)):
+                for bad in spoiled(value[key]):
+                    copy = value.copy()
+                    copy[key] = bad
+                    yield copy
+
+    run = RoundGame(MODE_BOMB)
+    try:
+        run.stage("play")
+        state = {**decode(run.game.state_message()), "ev": ["Miś wchodzi do gry"], "rw": "Wygrywa Miś!",
+                 "vote": {"k": "map", "id": 1, "o": ["Las", "Domki"], "c": [0, 0], "t": 5, "n": 1}}
+    finally:
+        run.close()
+    good = clean_state(state)
+    check(good["ev"] == state["ev"] and good["rw"] == state["rw"] and any(pl["n"] for pl in good["p"]), "zwykle napisy od serwera bez zmian")
+    passed, dirty = 0, []
+    for bad in spoiled(state):
+        try:
+            found = texts(clean_state(bad))
+        except (ValueError, KeyError, TypeError):
+            continue                                 # cała wiadomość odrzucona: też dobrze
+        passed += 1
+        dirty += [text for text in found if set(text) & set("<>\n")]
+    check(passed >= 4 and not dirty, f"napisy od serwera bez znacznikow (sprawdzone miejsca: {passed})")
+    check(not any(set(o) & set("<>") for o in clean_vote({**state["vote"], "o": [tag, tag]})["o"]), "opcje glosowania bez znacznikow")
+
+
 def test_folders():
     """Foldery ustawień i map na Linuksie: każdy przypadek w osobnym programie i osobnym folderze domowym."""
     if sys.platform == "win32":
@@ -2603,6 +3159,33 @@ def use(window):
     wait(0.5)
     window.unban("Lobuz")
     window.unban_ip("10.0.0.77")
+    window.ip_window.entry.insert(0, "203.0.113.*")   # 0.4.0.8: grupa na czas
+    window.ip_window.time.set("15 minut")
+    window.ip_typed()
+    if [(e["ip"], "do" in e) for e in window.banned_ips.entries] != [("203.0.113.0/24", True)]:
+        errors.append("grupa na czas z okna IP")
+    window.banned_ips.entries[0]["do"] = 1
+    window.banned_ips.changed()
+    wait(1.5)
+    if window.banned_ips.entries or window.ip_window.shown:
+        errors.append("skonczona blokada zostala w oknie IP")
+    window.ask_block("Obcy", "203.0.113.5")
+    dialog = [w for w in window.winfo_children() if hasattr(w, "group")][-1]
+    dialog.time.set("1 dzień")
+    dialog.group.select()
+    dialog.buttons[1].invoke()
+    if [(e["ip"], e["nick"], "do" in e) for e in window.banned_ips.entries] != [("203.0.113.0/24", "Obcy", True)]:
+        errors.append("grupa na czas z pytania o gracza")
+    window.unban_ip("203.0.113.0/24")
+    for name, value in (("limit_graczy", 20), ("limit_z_adresu", 20), ("limit_wejsc", 0), ("limit_wiadomosci", 7)):      # 0.5.0.4
+        window.people[name][1].set(value)
+    window.update_labels()
+    if "bez limitu" not in window.people["limit_wejsc"][0].cget("text"):
+        errors.append("napis o wylaczonym limicie wejsc")
+    window.people["limit_wejsc"][1].set(2)
+    window.update_labels()
+    if "80 od razu, potem 40 na minutę" not in window.people["limit_wejsc"][0].cget("text"):
+        errors.append("napis o limicie wejsc")
     window.skill.set(7)                            # 0.2.3.0: wyrównywanie co 7 meczów, ale tylko z autobalansem
     window.teams_btn.set("Wybierają gracze")
     window.update_labels()
@@ -2700,6 +3283,8 @@ def use(window):
         errors.append("wyrownywanie co 7 meczow nie zadzialalo po [Restart]")
     elif window.game.vote_maps != {wanted} or ServerConfig().read()["mapy_losowane"] != wanted:
         errors.append("mapy do losowania nie zadzialaly po [Restart]")
+    elif [ServerConfig().read()[n] for n in window.people] != [getattr(window.game, f) for f in server.LIVE_SETTINGS.values()] or window.game.join_limit != 2 or window.game.chat_limit != 7:
+        errors.append("limity z okna nie zadzialaly po [Restart]")
     elif window.game.mode != "bomb":
         errors.append("po [Restart] nie dziala wybrany tryb")
     window.on_close()
@@ -2747,14 +3332,18 @@ def main():
         test_broken_bot()
         test_concrete_walls()
         test_roofs()
+        test_upper_grass()
+        test_trees()
         test_map_index()
         test_write_file()
         test_crash_log()
         test_vote_maps()
         test_state_size()
         test_items()
+        test_weapon_power()
         test_skill()
         test_rounds()
+        test_server_texts()
         test_folders()
         test_window()
         test_stop()
@@ -2766,6 +3355,7 @@ def main():
         test_probe()
         test_versions()
         test_update()
+        test_bot_prefix()
         test_server_name()
         test_saved_servers()
         test_trust()
@@ -2777,8 +3367,12 @@ def main():
         test_packages()
         test_closed_at_first()
         test_admin_login()
+        test_timed_bans()
         test_commands()
         test_chat()
+        test_smoke()
+        test_join_limit()
+        test_console_memory()
         test_remote()
         test_remote_window()
         test_no_screen()

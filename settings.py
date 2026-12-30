@@ -6,6 +6,7 @@ Folder użytkownika, a nie folder gry, bo tam zapis działa zawsze (także gdy g
 leży w "Program Files" albo na pendrivie) i każdy użytkownik ma swoje ustawienia.
 """
 import os
+import re
 import sys
 import tempfile
 import unicodedata
@@ -95,6 +96,40 @@ def settings_path():
     return os.path.join(settings_dir(), "ustawienia.json")
 
 
+# Litery z innych alfabetów, które wyglądają jak łacińskie (cyrylica, greka), i cyfry udające litery.
+LOOKALIKES = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c",
+    "т": "t", "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ɡ": "g", "ⅼ": "l",
+    "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t",
+    "υ": "u", "χ": "x", "ω": "w", "ł": "l", "ø": "o", "ß": "ss",
+})
+
+
+def plain_letters(name):
+    """Małe litery bez ogonków i bez udających je znaków z innych alfabetów („Zły Мiś” → „zly mis”)."""
+    text = unicodedata.normalize("NFKC", str(name)).casefold().translate(LOOKALIKES)
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).translate(LOOKALIKES)
+
+
+BOT_PREFIX = re.compile(r"^[\W_]*[b8][\W_]*[o0][\W_]*t(?:[\W_]|$)")   # „Bot-…”, „bot …”, „_B.o.t_…”, „B0t:…”, „80T-…”
+
+
+def strip_bot_prefix(name):
+    """Przedrostek „Bot-” mają tylko boty serwera: człowiekowi go zdejmujemy („Bot-Panda” → „Panda”).
+    Zwraca nick bez zmian (poza spacjami na brzegach), gdy przedrostka nie ma. Używa go i serwer, i gra (0.4.0.7)."""
+    name = str(name).strip()
+    while True:
+        m = BOT_PREFIX.match(plain_letters(name))
+        if not m:
+            return name
+        # ogonki i ligatury zmieniają długość napisu, więc miejsce cięcia liczymy w prawdziwym nicku
+        end = next(i for i in range(1, len(name) + 1) if len(plain_letters(name[:i])) >= m.end())
+        while end < len(name) and unicodedata.combining(name[end]):
+            end += 1
+        name = name[end:].strip()
+
+
 def clean_name(name):
     """Nick bez znaków niedrukowalnych i bez < > – Ursina czyta „<red>”, „<scale:…>” itp. jako znaczniki
     wyglądu napisu, więc nick z nawiasami ostrymi mógłby zmienić kolor/rozmiar tabeli wyników czy zdarzeń."""
@@ -125,7 +160,7 @@ def normalize(data):
     out = dict(DEFAULTS)
     if isinstance(data, dict):
         out.update({k: data[k] for k in DEFAULTS if k in data})
-    out["name"] = clean_name(out["name"])
+    out["name"] = clean_name(strip_bot_prefix(clean_name(out["name"])))      # 0.4.0.7: „Bot-” mają tylko boty
     try:
         out["sensitivity"] = round(min(SENS_MAX, max(SENS_MIN, float(out["sensitivity"]))), 2)
     except (TypeError, ValueError, OverflowError):

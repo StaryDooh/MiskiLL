@@ -42,6 +42,7 @@ import mapa
 import okno_zarzadzania
 import server
 import settings
+from zarzadzanie import BAN_TIMES, ban_about, ban_seconds, ip_group
 from serwer_cfg import BOMB_FUSE_MAX, BOMB_FUSE_MIN, BOTS_ALONE_MAX, BOTS_ALONE_MIN, BY_NAME, FRAG_LIMIT_MAX, ROUNDS_LIMIT_MAX, TEAM_FRAG_LIMIT_MAX, random_name
 
 # „Żadna mapa wybrana do losowania nie ma trybu …” (0.3.0.9)
@@ -162,8 +163,8 @@ class ServerWindow(ctk.CTk):
         self.bomb_box = ctk.CTkFrame(form, fg_color="transparent")
         self.bomb_box.grid(row=11, column=0, columnspan=2, sticky="ew", padx=8)
         self.bomb_box.grid_columnconfigure(0, weight=1)
-        self.fuse_label, self.fuse = self.bomb_slider(0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
-        self.alone_label, self.alone = self.bomb_slider(2, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
+        self.fuse_label, self.fuse = self.labelled_slider(self.bomb_box, 0, BOMB_FUSE_MIN, BOMB_FUSE_MAX)
+        self.alone_label, self.alone = self.labelled_slider(self.bomb_box, 2, BOTS_ALONE_MIN, BOTS_ALONE_MAX)
 
         # 0.3.0.24: nazwa serwera; 0.3.0.17: hasło serwera i port (hasło widoczne, bo trzeba je podać graczom)
         password_box = ctk.CTkFrame(form, fg_color="transparent")
@@ -198,9 +199,19 @@ class ServerWindow(ctk.CTk):
                                    command=lambda _v: self.update_labels())
         self.skill.grid(row=17, column=0, columnspan=2, sticky="ew", padx=8)
 
+        # 0.5.0.4: limity dla ludzi; suwak -> (napis, suwak)
+        limits = ctk.CTkFrame(form, fg_color="transparent")
+        limits.grid(row=18, column=0, columnspan=2, sticky="ew", padx=8)
+        limits.grid_columnconfigure(0, weight=1)
+        self.people = {}
+        for i, name in enumerate(server.LIVE_SETTINGS):
+            setting = BY_NAME[name]
+            low = 0 if setting.off_zero else setting.low
+            self.people[name] = self.labelled_slider(limits, 2 * i, low, setting.high)
+
         # 0.3.0.9: z których map losuje głosowanie po rundzie (na końcu, bo lista bywa długa)
         self.vote_title = ctk.CTkLabel(form, text="")
-        self.vote_title.grid(row=18, column=0, columnspan=2, sticky="w", padx=8, pady=(16, 0))
+        self.vote_title.grid(row=19, column=0, columnspan=2, sticky="w", padx=8, pady=(16, 0))
         buttons = ctk.CTkFrame(form, fg_color="transparent")
         buttons.grid(row=20, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 6))
         for text, on in (("Zaznacz wszystkie", True), ("Odznacz wszystkie", False)):
@@ -224,11 +235,11 @@ class ServerWindow(ctk.CTk):
         self.note.grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 8))
         self.show_cfg(self.cfg)
 
-    def bomb_slider(self, row, low, high):
-        """Napis i suwak w ustawieniach bomby."""
-        label = ctk.CTkLabel(self.bomb_box, text="")
+    def labelled_slider(self, box, row, low, high):
+        """Napis i pod nim suwak."""
+        label = ctk.CTkLabel(box, text="", justify="left")
         label.grid(row=row, column=0, sticky="w", pady=(12, 0))
-        slider = ctk.CTkSlider(self.bomb_box, from_=low, to=high, number_of_steps=high - low,
+        slider = ctk.CTkSlider(box, from_=low, to=high, number_of_steps=high - low,
                                command=lambda _v: self.update_labels())
         slider.grid(row=row + 1, column=0, sticky="ew")
         return label, slider
@@ -386,6 +397,8 @@ class ServerWindow(ctk.CTk):
         self.level.set(cfg["poziom"])
         self.fuse.set(cfg["wybuch"])
         self.alone.set(cfg["boty_same"])
+        for name, (_, slider) in self.people.items():
+            slider.set(cfg[name])
         self.show_name(cfg["nazwa"])
         self.password.delete(0, "end")
         if cfg["haslo"]:                            # pusty wpis zasłoniłby podpowiedź
@@ -427,11 +440,21 @@ class ServerWindow(ctk.CTk):
         self.level_label.configure(text=f"Poziom botów: {level}  (trafiają {level} na 100 strzałów)")
         self.alone_label.configure(text=f"Bez ludzi w rundzie boty odpadają po: {round(self.alone.get())} s")
         self.fuse_label.configure(text=f"Wybuch bomby po podłożeniu: {round(self.fuse.get())} s")
+        limits = self.people_limits()
+        for name, text in (("limit_graczy", f"Ilu ludzi może grać naraz: {limits['limit_graczy']}"),
+                           ("limit_z_adresu", f"...w tym z jednego adresu IP: {limits['limit_z_adresu']}"),
+                           ("limit_wejsc", f"Limit wejść do gry na minutę: {limits['limit_wejsc'] or 'wyłączony'}\n"
+                                           f"(z jednego adresu IP: {server.joins_text(limits['limit_wejsc'], limits['limit_z_adresu'])})"),
+                           ("limit_wiadomosci", f"Wiadomości jednego gracza w {server.CHAT_WINDOW:.0f} s: {limits['limit_wiadomosci']}")):
+            self.people[name][0].configure(text=text)
         auto = TEAM_LABELS[self.teams_btn.get()] == server.TEAMS_AUTO
         every = self.skill_every()
         self.skill.configure(state="normal" if auto else "disabled")
         self.skill_label.configure(text="Według skuteczności: " + (f"co {server.count_word(every, 'mecz', 'mecze', 'meczów')}" if every else
                                                                    "wyłączone" if auto else "tylko z autobalansem"))
+
+    def people_limits(self):
+        return {name: round(slider.get()) for name, (_, slider) in self.people.items()}
 
     def skill_every(self):
         """Co ile meczów wyrównywać drużyny; 0 = wyłączone (też wtedy, gdy drużyny wybierają gracze)."""
@@ -447,6 +470,7 @@ class ServerWindow(ctk.CTk):
                 "wybuch": round(self.fuse.get()), "boty_same": round(self.alone.get()),
                 "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
                 "druzyny": TEAM_LABELS[self.teams_btn.get()], "wyrownywanie": self.skill_every(),
+                **self.people_limits(),
                 "nazwa": settings.clean_server_name(self.name.get()), "haslo": settings.clean_password(self.password.get()),
                 "port": BY_NAME["port"].parse(self.port.get().strip() or str(server.GAME_PORT))[0]}
 
@@ -515,7 +539,8 @@ class ServerWindow(ctk.CTk):
                                      team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE,
                                      skill_every=cfg["wyrownywanie"], stats=self.stats, vote_maps=vote_maps,
                                      address=cfg["adres"], password=cfg["haslo"], max_players=cfg["limit_graczy"],
-                                     max_per_address=cfg["limit_z_adresu"], name=cfg["nazwa"], announce=cfg["rozglaszaj"])
+                                     max_per_address=cfg["limit_z_adresu"],
+                                     join_limit=cfg["limit_wejsc"], chat_limit=cfg["limit_wiadomosci"], name=cfg["nazwa"], announce=cfg["rozglaszaj"])
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -653,7 +678,7 @@ class ServerWindow(ctk.CTk):
         """Co pół sekundy. 0.3.0.12: następne odświeżenie jest zamawiane zawsze, a błąd w jednej części okna nie
         zatrzymuje pozostałych – zwłaszcza pilnowania, czy serwer działa (watch_server)."""
         try:
-            for part in (self.show_log, self.show_players, self.update_ban_button, self.watch_server, self.show_status):
+            for part in (self.show_log, self.show_players, self.update_ban_button, self.watch_bans, self.watch_server, self.show_status):
                 try:
                     part()
                 except Exception:                   # noqa: BLE001
@@ -761,13 +786,15 @@ class ServerWindow(ctk.CTk):
     def ask_block(self, name, ip):
         """Pyta, czy gracza wyrzucić, czy zablokować mu nick, adres IP albo jedno i drugie."""
         own = server.blocks_own_ip(server.parse_ip(ip)) if server.parse_ip(ip) else True
+        group = ip_group(ip)
+        near = bool(group) and server.blocks_own_ip(server.parse_ip(group))      # sieć domowa: grupa objęłaby też ten komputer
 
-        def act(nick, addr):
+        def act(nick, addr, how_long):
             if nick:
                 self.ban(name)
             if addr:
-                self.ban_ip(ip, name)
-        okno_zarzadzania.ask_player(self, name, ip, "Ten gracz gra na tym komputerze, więc jego IP nie da się zablokować." if own else "", act, no_ip=own,
+                self.ban_ip(addr, name, how_long)
+        okno_zarzadzania.ask_player(self, name, ip, "Ten gracz gra na tym komputerze, więc jego IP nie da się zablokować." if own else "", act, no_ip=own, no_group=near,
                                     kick=lambda: self.kick(name, ip))
 
     def kick(self, name, ip):
@@ -844,18 +871,19 @@ class ServerWindow(ctk.CTk):
                           command=lambda n=name: self.unban(n)).grid(row=i, column=1, padx=6, pady=3)
 
     # --- blokowanie adresów IP ---------------------------------------------
-    def ban_ip(self, ip, nick=""):
-        """Blokuje adres IP. Zwraca tekst błędu albo None, gdy się udało."""
+    def ban_ip(self, ip, nick="", how_long="0"):
+        """Blokuje adres IP albo grupę adresów na czas z BAN_TIMES („0” = na stałe). Zwraca tekst błędu albo None, gdy się udało."""
         net = server.parse_ip(ip)
         if net is None:
             return f"„{ip}” to nie jest adres IP (np. 192.168.1.23)."
         if server.blocks_own_ip(net):
-            return f"{server.ip_label(net)} to adres tego komputera – gra tutaj też by nie weszła."
+            return f"{server.ip_label(net)} to {'adres' if net.num_addresses == 1 else 'grupa z adresem'} tego komputera – gra tutaj też by nie weszła."
+        seconds = ban_seconds(how_long)
         with self.lock:
             if self.game is not None:
-                self.game.ban_ip(ip, nick)
+                self.game.ban_ip(ip, nick, seconds)
             else:
-                label = self.banned_ips.add(ip, nick)
+                label = self.banned_ips.add(ip, nick, seconds)
                 self.write_log(time.strftime("[%H:%M:%S] ") + f"Adres IP {label} zablokowany")
         self.refresh_ip_window()
         return None
@@ -875,25 +903,27 @@ class ServerWindow(ctk.CTk):
             return
         win = ctk.CTkToplevel(self)
         win.title("Zablokowane adresy IP")
-        win.geometry("480x480")
+        win.geometry("540x520")
         win.transient(self)
         win.grid_columnconfigure(0, weight=1)
         win.grid_rowconfigure(1, weight=1)
         ctk.CTkLabel(win, text="Z tych komputerów nie wpuszczamy do gry – pod żadną nazwą.\n"
                                "Gracz zobaczy: " + server.IP_BAN_MESSAGE + "\n"
                                "Uwaga: router może kiedyś dać komputerowi inny adres.",
-                     justify="left", anchor="w").grid(row=0, column=0, columnspan=2, sticky="ew", padx=14,
+                     justify="left", anchor="w").grid(row=0, column=0, columnspan=3, sticky="ew", padx=14,
                                                       pady=(14, 8))
         win.list = ctk.CTkScrollableFrame(win)
-        win.list.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=14)
+        win.list.grid(row=1, column=0, columnspan=3, sticky="nsew", padx=14)
         win.list.grid_columnconfigure(0, weight=1)
-        win.entry = ctk.CTkEntry(win, placeholder_text="dopisz adres, np. 192.168.1.23")
+        win.entry = ctk.CTkEntry(win, placeholder_text="adres 203.0.113.7 albo grupa 203.0.113.*")
         win.entry.grid(row=2, column=0, sticky="ew", padx=(14, 6), pady=(14, 4))
+        win.time = ctk.CTkOptionMenu(win, values=list(BAN_TIMES), width=120)
+        win.time.grid(row=2, column=1, padx=(0, 6), pady=(14, 4))
         win.entry.bind("<Return>", lambda _e: self.ip_typed())
-        ctk.CTkButton(win, text="Zablokuj", width=100, command=self.ip_typed).grid(row=2, column=1,
+        ctk.CTkButton(win, text="Zablokuj", width=100, command=self.ip_typed).grid(row=2, column=2,
                                                                                    padx=(0, 14), pady=(14, 4))
         win.error = ctk.CTkLabel(win, text="", text_color="#ff7a7a", anchor="w")
-        win.error.grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 10))
+        win.error.grid(row=3, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 10))
         self.ip_window = win
         self.refresh_ip_window()
         win.after(100, win.lift)                    # CTkToplevel na Windows potrafi schować się pod oknem
@@ -903,10 +933,18 @@ class ServerWindow(ctk.CTk):
         text = win.entry.get().strip()
         if not text:
             return
-        error = self.ban_ip(text)
+        error = self.ban_ip(text, how_long=BAN_TIMES[win.time.get()])
         win.error.configure(text=error or "")
         if error is None:
             win.entry.delete(0, "end")
+
+    def watch_bans(self):
+        """0.4.0.8: skończyła się blokada na czas, więc otwarta lista adresów też się zmienia."""
+        if self.game is None:                       # gdy serwer działa, pilnuje tego sam
+            self.banned_ips.expire()
+        win = self.ip_window
+        if win is not None and win.winfo_exists() and win.shown != self.banned_ips.entries:
+            self.refresh_ip_window()
 
     def refresh_ip_window(self):
         self.update_ban_button()
@@ -915,13 +953,13 @@ class ServerWindow(ctk.CTk):
             return
         for child in win.list.winfo_children():
             child.destroy()
+        win.shown = list(self.banned_ips.entries)
         if not self.banned_ips.entries:
             ctk.CTkLabel(win.list, text="Lista jest pusta.", text_color="gray60").grid(row=0, column=0, pady=8)
         for i, entry in enumerate(list(self.banned_ips.entries)):
-            info = "  ".join(x for x in (f"„{entry['nick']}”" if entry["nick"] else "", entry["data"]) if x)
             ctk.CTkLabel(win.list, text=entry["ip"], anchor="w",
                          font=ctk.CTkFont(family="Consolas", size=13)).grid(row=i, column=0, sticky="w", padx=6, pady=3)
-            ctk.CTkLabel(win.list, text=info, anchor="w", text_color="gray70").grid(row=i, column=1, sticky="w",
+            ctk.CTkLabel(win.list, text=ban_about(entry), anchor="w", justify="left", text_color="gray70").grid(row=i, column=1, sticky="w",
                                                                                     padx=6, pady=3)
             ctk.CTkButton(win.list, text="Odblokuj", width=90, fg_color="gray35", hover_color="gray25",
                           command=lambda ip=entry["ip"]: self.unban_ip(ip)).grid(row=i, column=2, padx=6, pady=3)

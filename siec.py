@@ -482,7 +482,7 @@ class ServerProbe:
             if msg["pw"] == "wrong":
                 self.key = b""                 # tego hasła już nie wysyłamy, żeby serwer nie liczył kolejnych prób
         elif t == "reject" and msg.get("full"):
-            self._done("ok", "serwer jest teraz pełny")
+            self._done("ok", "za dużo wejść, spróbuj za chwilę" if msg.get("wait") else "serwer jest teraz pełny")
         elif t == "reject":
             self._done("refused", clean_text(msg.get("why") or "serwer odmawia", 90))
 

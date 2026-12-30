@@ -1,4 +1,4 @@
-"""Hasło administratora zapamiętane na tym komputerze (0.3.0.23, okno „Serwer w internecie”).
+"""Hasło administratora zapamiętane na tym komputerze: okno „Serwer w internecie” (0.3.0.23) i konsola w grze (0.5.0.5).
 
 Windows: szyfruje je sam system (DPAPI) kluczem konta, więc odczyta je tylko to samo konto Windows na tym samym komputerze; skopiowany plik
 jest bezużyteczny. Linux nie ma takiej funkcji bez dodatkowych bibliotek: hasło jest zapisane zwykłym tekstem, a plik czyta tylko właściciel.
@@ -7,7 +7,10 @@ import base64
 import os
 import sys
 
-from common import write_json
+import settings
+from common import read_json, write_json
+
+CONSOLE_FILE = "konsola_administratora.json"      # 0.5.0.5: {"adres:port": {"login": …, "haslo": lock()}}
 
 
 def _dpapi(data, protect):
@@ -62,3 +65,50 @@ def write_private(path, data):
     os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
     os.chmod(path, 0o600)
     write_json(path, data)
+
+
+# --- konsola w grze (0.5.0.5): plik powstaje dopiero po komendzie remember -------
+def console_path():
+    return os.path.join(settings.settings_dir(), CONSOLE_FILE)
+
+
+def _console_logins():
+    """Zapisane logowania. Brak pliku albo zepsuty plik = nic nie zapisano; inny błąd odczytu = OSError."""
+    try:
+        saved = read_json(console_path())
+    except (FileNotFoundError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def _server_key(target):
+    return f"{target[0]}:{target[1]}"
+
+
+def console_login(target):
+    """(login, hasło) zapamiętane dla serwera (adres, port) albo None."""
+    try:
+        entry = _console_logins().get(_server_key(target))
+    except OSError:
+        return None
+    if not isinstance(entry, dict):
+        return None
+    login, password = entry.get("login"), unlock(entry.get("haslo"))
+    return (login, password) if login and isinstance(login, str) and password else None
+
+
+def remember_console(target, login, password):
+    """Niepowodzenie = OSError."""
+    write_private(console_path(), {**_console_logins(), _server_key(target): {"login": login, "haslo": lock(password)}})
+
+
+def forget_console(target):
+    """Kasuje zapisane logowanie do tego serwera; z ostatnim znika cały plik. True = coś było zapisane. Niepowodzenie = OSError."""
+    saved = _console_logins()
+    if saved.pop(_server_key(target), None) is None:
+        return False
+    if saved:
+        write_private(console_path(), saved)
+    else:
+        os.remove(console_path())
+    return True

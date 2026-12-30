@@ -1,10 +1,9 @@
 # Miśki LL – problemy do rozwiązania i plany
 
-Stan na **28.12.2026, wersja 0.4.0.5**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
+Stan na **30.12.2026, wersja 0.5.2.4**. W tym pliku jest tylko to, co zostało do zrobienia. Rozwiązane sprawy
 są opisane w `CHANGELOG.md`.
 
-**Jak czytać:** każda sprawa ma numer i jest rozbita na kroki, które można robić po kolei. W obrębie części najważniejsze są
-na górze. Numer w nawiasie, np. (dawny 14), to numer z poprzedniej wersji tej listy.
+**Jak czytać:** każda sprawa ma numer i jest rozbita na kroki, które można robić po kolei.
 
 - 🔴 **Wysoki** – może popsuć grę wszystkim graczom.
 - 🟠 **Średni** – gracze mogą to zauważyć w zwykłej grze.
@@ -15,87 +14,52 @@ na górze. Numer w nawiasie, np. (dawny 14), to numer z poprzedniej wersji tej l
 
 | Nr | Sprawa | Priorytet |
 |----|--------|-----------|
-| V6 | Plan: serwer na VPS w internecie | 🌐 |
-| V8–V9 | Plan: serwery publiczne (zabezpieczenia, wspólna lista) | 🌐 |
-| P7 | Skórki: inny wygląd postaci, uli i beczułek | 🟢 |
+| V8 | Zabezpieczenia serwerów publicznych bez hasła (3 poprawki) | 🌐 |
+| V6 | Próba serwera na VPS | 🌐 |
+| V9 | Wspólna lista serwerów publicznych | 🌐 |
 | V5 | Odłożone: serwer na Windows Server | 🟢 |
 
----
-
-# Część 1. Stabilność
-
-Na razie nic do zrobienia. Nowe sprawy dostaną numery od S12.
+Sprawy są w proponowanej kolejności prac. W częściach „Stabilność”, „Wydajność”, „Drobiazgi” i „Plany gry” nie ma teraz nic do zrobienia.
+Nowe sprawy dostaną numery od S12, W6, D7, P8 i V10.
 
 ---
 
-# Część 2. Wydajność
+# Część 1. Serwery publiczne i VPS
 
-Na razie nic do zrobienia. Nowe sprawy dostaną numery od W6.
+**Cel:** serwer w internecie, na który może wejść każdy bez hasła, działa całą dobę, a gracz od razu widzi go na liście w grze.
 
----
+### V8. Zabezpieczenia serwerów publicznych bez hasła
+> Przemyśleć zabezpieczenia, aby można było tworzyć serwery publiczne, bez haseł z ograniczoną liczbą graczy.
 
-# Część 3. Drobiazgi
+Analiza wersji 0.5.0.3 (29.12.2026) pokazała, że wydajność wystarcza, a brakuje ochrony przed dokuczaniem. Do czasu tych poprawek
+serwer bez hasła powinien działać tylko wtedy, gdy administrator pilnuje gry.
 
-Na razie nic do zrobienia. Nowe sprawy dostaną numery od D7.
+1. **Ślad po graczu, który już wyszedł.** Dziś dziennik nie zapisuje adresu IP przy wejściu ani treści wiadomości, więc po wyjściu gracza
+   nie wiadomo, kogo zablokować.
+   - zapisywać w dzienniku nick i adres IP przy wejściu do gry;
+   - pokazać ostatnich graczy, którzy wyszli, w oknie „Serwer w internecie” i pozwolić ich zablokować;
+   - do decyzji autora: czy zapisywać też treść wiadomości.
+2. **Zarządzanie z domu dostępne także w czasie ataku.** Dziś obce połączenia mogą zająć wszystkie miejsca i administrator się nie zaloguje.
+   Gra i logowanie do VPS przez SSH działają wtedy dalej.
+   - połączenia, które się nie logują, mają szybko zwalniać miejsce i nie mogą blokować administratora.
+3. **Wiadomości.** Dziś nie da się ich wyłączyć ani wyciszyć gracza, a obcy może nazwać się „Administrator”.
+   - ustawienie `czat` (tak/nie) w `serwer.cfg` i w konfiguratorze;
+   - wyciszanie gracza przez administratora;
+   - zakaz nicków udających administratora, tak jak teraz „Bot-”.
+4. Testy tych trzech poprawek w `sprawdz_serwer.py`, a potem opis w instrukcji.
 
----
-
-# Część 4. Plan: serwer na VPS w internecie
-
-**Cel:** ten sam serwer działa na wynajętym komputerze z Linuksem, bez okna i bez nikogo przy klawiaturze,
-a gracze łączą się z domu. Etapy są w kolejności prac.
-Serwer działa na VPS z Linuksem od 25.12.2026, z hasłem od początku (decyzje autora). Windows Server jest odłożony, patrz część 6.
-
-> Serwer ma mieć interfejs graficzny w menu Start, ale ma też istnieć wersja uruchamiana w konsoli na wypadek stawiania serwera na Linuxie, serwerze Windows czy hostowana u dostawcy serwerów wirtualnych.
-
-**Co już działa:**
-- na VPS z Ubuntu serwer zainstalowany z paczki sam wstaje po restarcie całego VPS (po ok. 25 s), a gra z hasłem i zdalne zarządzanie
-  działają przez internet (sprawdzone w wersji 0.3.0.28);
-- `python server.py --konsola --cfg PLIK` startuje bez klawiatury i o nic nie pyta (sprawdzone na Linuksie, Python 3.11, 3.12 i 3.13;
-  potrzebny jest tylko standardowy Python);
-- wszystkie ustawienia są w `serwer.cfg`, dziennik w pliku z limitem rozmiaru, serwer wstrzymuje grę, gdy nikogo nie ma;
-- gra łączy się z adresem i portem z listy zapamiętanych serwerów albo podanym w `--host`, `--port` i `--haslo`, także po nazwie;
-- przy udawanym opóźnieniu 50, 100 i 200 ms, z nierównymi pakietami i 2% zgubionych, gra działa płynnie, a po restarcie serwera trwającym
-  25 s gracz wraca do niej sam (sprawdzone prawdziwą grą w wersji 0.3.0.29, `sprawdz_internet.py`);
-- serwer ma opcjonalne hasło, limity graczy, znacznik w każdym pakiecie i pilnuje ruchu misia.
-- na VPS sprawdzone są też: powrót graczy do gry po restarcie całego VPS, kopia zapasowa ustawień, list blokad i własnych map
-  oraz zepsute pakiety wysyłane przez internet. Przy zalewie pakietów wysyłanych wewnątrz VPS serwer trzyma pełne 30 kroków na sekundę.
+### V6. Próba serwera na VPS
+1. Kilka dni prób z hasłem i znajomymi graczami. Obserwować dziennik, pamięć, procesor i ruch.
+2. Zalew pakietów z drugiego komputera przez internet. Najpierw zapytać dostawcę VPS o zgodę, bo jego regulamin nic nie mówi
+   o takich testach. Bez zgody tego nie robić.
 
 **Jaki VPS wystarczy (z pomiarów):** 1 procesor, 1 GB pamięci, publiczny adres IPv4 (gra i serwer nie obsługują IPv6).
 Ruch wychodzący to ok. 20 KB/s na gracza, czyli ok. 2,5 Mbit/s przy 16 graczach. Ważniejsze od mocy jest położenie blisko graczy:
 gra wyrównuje opóźnienie przy strzale do 0,4 s, z czego 0,1 s zajmuje płynne rysowanie, więc na sieć zostaje ok. 0,3 s.
 
-Pomiar na VPS w serwervps.pl (2 rdzenie Xeon 2,1 GHz, wersja 0.3.0.24, 16 misiów): 99% ticków poniżej 9 ms, a na mapie Domki z 15 botami
-poniżej ok. 20 ms (limit 33 ms). Przerwa przy zmianie mapy zwykle poniżej 100 ms, w 2 z 33 zmian dłuższa: 116 i 184 ms. Pamięć 50 MB.
-
-### V6. Próba i uruchomienie
-1. Kilka dni prób z hasłem i znajomymi graczami. Obserwować dziennik, pamięć, procesor i ruch.
-2. Zalew pakietów z drugiego komputera przez internet. Najpierw zapytać dostawcę VPS o zgodę, bo jego regulamin nic nie mówi
-   o takich testach. Bez zgody tego nie robić.
-
----
-
-# Część 4a. Plan: serwery publiczne
-
-**Cel:** gracz włącza grę i od razu widzi wszystkie dostępne serwery publiczne, bez wpisywania adresów. Etapy są w kolejności prac:
-zabezpieczenia muszą być gotowe, zanim adresy serwerów bez hasła trafią na wspólną listę.
-
-### V8. Zabezpieczenia serwerów publicznych bez hasła
-> Przemyśleć zabezpieczenia, aby można było tworzyć serwery publiczne, bez haseł z ograniczoną liczbą graczy.
-
-**Co już jest:** limit graczy (`limit_graczy`, 16) i osób z jednego adresu (`limit_z_adresu`, 4), znacznik chroniący przed podszywaniem się
-pod cudzy adres, limity pakietów, kontrola ruchu misia, wyrzucanie bezczynnych, wyrzucanie i blokady nicków oraz IP także z domu. Czatu nie ma, więc obcy może
-coś „napisać” tylko nickiem albo nazwą mapy czy serwera.
-
-**Do przemyślenia i zrobienia:**
-1. Lista zakazanych słów w nickach, a do wyboru także nicki tylko z gotowej listy. To gra dla dzieci, a na serwer wejdzie każdy.
-2. Głosowanie graczy nad wyrzuceniem kogoś, gdy nie ma administratora. Trzeba uważać, żeby grupa nie wyrzucała nim dla zabawy.
-3. Miejsca zajmowane na złość: ile razy na minutę jeden adres może wchodzić do gry i czy limit z adresu na serwerze publicznym ma być mniejszy.
-4. Blokada IP nie jest szczelna, bo adres można zmienić. Do sprawdzenia: blokady na określony czas i blokowanie całej grupy adresów.
-5. Zalew z wielu adresów naraz zatrzyma tylko dostawca VPS. Sprawdzić, jaką ma ochronę, i opisać to w instrukcji.
-6. Test w `sprawdz_serwer.py`: pełny serwer bez hasła, wielu obcych próbuje wejść, a gracze w środku grają bez przerw.
-
 ### V9. Samoaktualizująca się lista serwerów
+Dopiero po V8: zabezpieczenia muszą być gotowe, zanim adresy serwerów bez hasła trafią na wspólną listę.
+
 > Warto stworzyć mechanizm, który będzie co pewien czas informował inne serwery o swoim istnieniu, tak, aby stworzyć rozproszoną listę
 > dostępnych serwerów publicznych. Gracz uruchamiając klienta powinien mieć możliwość wejścia na wszystkie dostępne serwery publiczne.
 > Jak inaczej stworzyć samoaktualizującą się listę serwerów?
@@ -117,39 +81,11 @@ coś „napisać” tylko nickiem albo nazwą mapy czy serwera.
 5. Gra pobiera spis w tle i pokazuje serwery publiczne w zakładce „Internet”, osobno od dodanych ręcznie. Ostatnią listę zapamiętuje.
 6. Adres spisu jako nazwa (domena), a nie numer IP, żeby można było przenieść go na inny VPS bez nowej wersji gry.
 
-**Decyzje autora:** sposób A, B czy C; czy na listę może zgłosić się każdy serwer, czy tylko zatwierdzony przez autora.
+**Do decyzji autora:** sposób A, B czy C; czy na listę może zgłosić się każdy serwer, czy tylko zatwierdzony przez autora.
 
 ---
 
-# Część 5. Plany rozwoju gry
-
-### P7. Skórki jako dodatki do gry
-> Czy możliwe będzie dodanie mechanizmu skórek, które zmienią wygląd miśków na inne postacie oraz uli i beczek z miodem na apteczki
-> i zwykłe beczki? Gracz mógłby zmieniać wygląd gry instalując je w formie odpowiedniego dodatku do gry.
-
-**Zasada:** skórka zmienia tylko to, co widzi i słyszy jej właściciel. Serwer, mapy, zasady i protokół zostają bez zmian, więc gracze
-z różnymi skórkami grają razem.
-
-Dziś misie, ule, beczułki i bronie nie są plikami, tylko powstają w kodzie (`modele.py`) z kul, kostek i brył. Najwięcej pracy będzie więc
-z punktem 1. Tekstury i dźwięki już są w osobnych plikach.
-1. Gra wczytuje model postaci, ula i beczułki z pliku. Gdy skórka czegoś nie ma albo plik jest zepsuty, zostaje zwykły wygląd.
-2. Postać składa się z tych samych części co miś (tułów, głowa, nogi, ręce), żeby działał ruch i trzymanie broni.
-3. Dodatek to jeden plik zip z modelami, obrazkami, dźwiękami, napisami i plikiem opisu (nazwa, autor, dla jakiej wersji gry).
-4. Bezpieczeństwo: w dodatku nie może być żadnego kodu, tylko dozwolone rodzaje plików i ograniczony rozmiar. Gra sprawdza też nazwy
-   plików w zipie, żeby nic nie zapisało się poza folderem skórek.
-5. Folder `skorki` w danych gracza (nie w `Program Files`), wybór skórki w menu Esc i powrót do zwykłego wyglądu jednym kliknięciem.
-6. Uczciwa gra: postać ma wymiary misia, bo trafienia liczy serwer, a kolory obu drużyn są zawsze dobrze widoczne.
-7. Napisy ze skórki, np. „apteczka” zamiast „beczułka” i „skrzynia” zamiast „ul”. Dziś są wpisane na stałe w kodzie gry.
-8. Jedna przykładowa skórka i krótki opis, jak zrobić własną.
-9. Testy: gracze z różnymi skórkami na jednym serwerze, zepsuty zip, brakujące pliki, szybkość gry przy 16 postaciach.
-
-**Decyzja autora:** jakie postacie mają być w pierwszej skórce. W skórkach dołączanych do gry tylko własne postacie, nie z cudzych gier i filmów.
-
-Nowe plany dostaną numery od P8.
-
----
-
-# Część 6. Odłożone
+# Część 2. Odłożone
 
 ### V5. Serwer na Windows Server
 Tylko gdyby ktoś chciał postawić serwer na Windows Server. Paczka jest gotowa, ale nie była sprawdzona na prawdziwym Windows Server.
@@ -157,12 +93,3 @@ Tylko gdyby ktoś chciał postawić serwer na Windows Server. Paczka jest gotowa
 2. Otworzyć serwer według `CZYTAJ.txt`: hasło, `adres ""` i reguła przychodząca dla UDP 27960, także w zaporze w panelu dostawcy, jeśli ją ma.
 3. Do rozważenia: program `MiskiLL-Serwer-Konsola.exe`, żeby na serwerze nie trzeba było instalować Pythona. Obecny
    `MiskiLL-Serwer.exe` jest okienkowy, więc `--konsola` nic w nim nie pokaże.
-
----
-
-# Proponowana kolejność
-
-1. Serwer na VPS: V6.
-2. Serwery publiczne: V8 (zabezpieczenia), na końcu V9 (wspólna lista).
-3. Skórki (P7) nie zależą od serwerów, ale to duża praca. Zacząć od punktów 1 i 2.
-4. Windows Server (V5) tylko w razie potrzeby.

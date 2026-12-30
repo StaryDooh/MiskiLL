@@ -20,7 +20,7 @@ import string
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
-from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, DISCOVERY_PORT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, MAX_PER_ADDRESS, MAX_PLAYERS, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, read_json, write_file
+from common import BOMB_FUSE, BOTS_ALONE, CAPTURE_LIMIT, CHAT_BURST, CHAT_WINDOW, DISCOVERY_PORT, FRAG_LIMIT, GAME_PORT, IDLE_TIMEOUT, JOIN_LIMIT, MAX_PER_ADDRESS, MAX_PLAYERS, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, ROUNDS_LIMIT, TEAM_FRAG_LIMIT, read_json, write_file
 
 FILE_NAME = "serwer.cfg"
 FRAG_LIMIT_MAX = 50                          # najwięcej fragów do wygranej, jakie da się ustawić
@@ -28,6 +28,8 @@ TEAM_FRAG_LIMIT_MAX = 100                    # ...i fragów całej drużyny (wal
 BOMB_FUSE_MIN, BOMB_FUSE_MAX = 15, 180       # podkładanie bomby: ile sekund od podłożenia do wybuchu
 BOTS_ALONE_MIN, BOTS_ALONE_MAX = 5, 120      # podkładanie bomby: ile sekund boty grają bez ludzi
 ROUNDS_LIMIT_MAX = 20                        # ...i wygranych krótkich rund (podkładanie bomby)
+JOIN_LIMIT_MAX = 20                          # 0.5.0.4: limit_wejsc
+CHAT_LIMIT_MAX = 20                          # ...i limit_wiadomosci
 TEAMS_AUTO, TEAMS_CHOICE = "auto", "wybor"   # 0.1.1.0: kto dobiera drużyny
 ADMIN_PASSWORD_MIN = 12                      # 0.3.0.21: krótszego hasła administratora serwer nie przyjmuje
 FIRST_MAP = "lesna_polana_32_21.json"        # pierwsze uruchomienie: mała, prosta mapa
@@ -119,6 +121,12 @@ SETTINGS = [
     Setting("limit_graczy", MAX_PLAYERS, ["Ilu ludzi może grać naraz (1–32); boty się nie liczą"], 1, 32),
     Setting("limit_z_adresu", MAX_PER_ADDRESS, ["Ilu ludzi może grać naraz z jednego adresu IP (1–32). W internecie cały dom ma zwykle jeden adres,",
                                                 "a w sieci domowej każdy komputer ma własny."], 1, 32),
+    Setting("limit_wejsc", JOIN_LIMIT, ["Ile razy na minutę można wchodzić do gry z jednego adresu IP, w przeliczeniu na jedno miejsce z limit_z_adresu",
+                                        f"(1–{JOIN_LIMIT_MAX}, 0 = bez limitu). Przy 1 i limit_z_adresu 4: 8 wejść od razu, a potem 4 na minutę;",
+                                        "przy 1 i limit_z_adresu 20: 40 od razu, a potem 20 na minutę. Powrót po zerwanym połączeniu się nie liczy."],
+            1, JOIN_LIMIT_MAX, off_zero=True),
+    Setting("limit_wiadomosci", CHAT_BURST, [f"Ile wiadomości jeden gracz może wysłać w ciągu {CHAT_WINDOW:.0f} sekund (1–{CHAT_LIMIT_MAX}).",
+                                             "Wyjście z gry i ponowne wejście nie zeruje tego limitu."], 1, CHAT_LIMIT_MAX),
     Setting("mapa", FIRST_MAP, ["Mapa na start: nazwa pliku z folderu „mapy” obok serwera.",
                                 "Mapa z folderu Dokumenty/MiskiLL/mapy: moje/plik.json, pobrana z innego serwera: pobrane/plik.json",
                                 "Można też podać pełną ścieżkę do pliku."]),

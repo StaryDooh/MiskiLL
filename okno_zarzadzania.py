@@ -24,7 +24,7 @@ import settings
 from common import GAME_PORT, GAME_VERSION, MODE_NAMES, read_json, write_file
 from konfigurator import CfgForm
 from serwer_cfg import BY_NAME, DEFAULTS, ServerConfig
-from zarzadzanie import CFG_LIMIT, MAP_LIMIT, AdminError, call
+from zarzadzanie import BAN_TIMES, CFG_LIMIT, MAP_LIMIT, AdminError, ban_about, call, ip_group, parse_ip
 
 MEMORY_FILE = "serwer_w_internecie.json"
 RESTART_WAIT = 40                                 # tyle sekund czekamy, aż serwer wstanie po restarcie
@@ -51,9 +51,9 @@ def read_text(path, limit):
         raise AdminError(f"Nie da się przeczytać pliku {os.path.basename(path)}: {exc}") from None
 
 
-def ask_player(parent, name, ip, warning, act, no_ip=False, kick=None):
-    """Pytanie, co zrobić z graczem, wspólne z oknem serwera. act(nick, ip): czy zablokować nick i czy adres IP;
-    kick() – dodatkowy przycisk „Wyrzuć”."""
+def ask_player(parent, name, ip, warning, act, no_ip=False, kick=None, no_group=False):
+    """Pytanie, co zrobić z graczem, wspólne z oknem serwera. act(nick, ip, czas): czy zablokować nick, jaki adres albo grupę
+    zablokować ("" = żaden) i na jak długo (jak w komendzie banip, „0” = na stałe); kick() – dodatkowy przycisk „Wyrzuć”."""
     win = ctk.CTkToplevel(parent)
     win.title("Co zrobić z graczem?" if kick else "Zablokować gracza?")
     win.resizable(False, False)
@@ -63,22 +63,37 @@ def ask_player(parent, name, ip, warning, act, no_ip=False, kick=None):
             "• IP: wyleci i nie wejdzie z tego adresu pod żadną nazwą.\n"
             "   To blokada dla graczy, którzy notorycznie łamią zasady. Obejmuje\n"
             "   wszystkich, którzy grają z tego samego domu.\n\n"
-            "Każdą blokadę można potem zdjąć." + (f"\n\n{warning}" if warning else ""))
+            "Każdą blokadę można potem zdjąć. Nick blokuje się zawsze na stałe." + (f"\n\n{warning}" if warning else ""))
     ctk.CTkLabel(win, text=text, justify="left", anchor="w").grid(row=0, column=0, columnspan=5, sticky="ew", padx=16, pady=(16, 10))
 
+    group = "" if no_group else ip_group(ip)
+    row = ctk.CTkFrame(win, fg_color="transparent")
+    row.grid(row=1, column=0, columnspan=5, sticky="w", padx=16, pady=(0, 12))
+    state = "disabled" if no_ip else "normal"
+    ctk.CTkLabel(row, text="Blokada IP na jak długo:").grid(row=0, column=0, padx=(0, 8))
+    win.time = ctk.CTkOptionMenu(row, values=list(BAN_TIMES), width=120, state=state)
+    win.time.grid(row=0, column=1)
+    win.group = ctk.CTkCheckBox(row, text=f"cała grupa 256 adresów ({group[:-4]}*)" if group else "cała grupa 256 adresów",
+                                state=state if group else "disabled")
+    win.group.grid(row=0, column=2, padx=(16, 0))
+    if group and not no_ip:
+        ctk.CTkLabel(row, text="Grupa pomaga, gdy ktoś wraca z podobnym adresem, ale może zablokować też innych graczy.", text_color="gray60",
+                     font=ctk.CTkFont(size=11)).grid(row=1, column=0, columnspan=3, sticky="w")
+
     def choose(nick, addr):
+        target, how_long = (group if win.group.get() else ip) if addr else "", BAN_TIMES[win.time.get()]
         win.destroy()
-        act(nick, addr)
+        act(nick, target, how_long)
     win.buttons = []
     for col, (label, nick, addr) in enumerate((("Zablokuj nick", True, False), ("Zablokuj IP", False, True), ("Nick i IP", True, True))):
         button = ctk.CTkButton(win, text=label, width=120, state="disabled" if addr and no_ip else "normal",
                                command=lambda n=nick, a=addr: choose(n, a), **RED)
-        button.grid(row=1, column=col, padx=(16 if col == 0 else 4, 4), pady=(0, 16))
+        button.grid(row=2, column=col, padx=(16 if col == 0 else 4, 4), pady=(0, 16))
         win.buttons.append(button)
     if kick:
         win.kick = ctk.CTkButton(win, text="Wyrzuć", width=90, command=lambda: (win.destroy(), kick()), **HONEY)
-        win.kick.grid(row=1, column=3, padx=4, pady=(0, 16))
-    ctk.CTkButton(win, text="Anuluj", width=90, command=win.destroy, **GRAY).grid(row=1, column=4, padx=(4, 16), pady=(0, 16))
+        win.kick.grid(row=2, column=3, padx=4, pady=(0, 16))
+    ctk.CTkButton(win, text="Anuluj", width=90, command=win.destroy, **GRAY).grid(row=2, column=4, padx=(4, 16), pady=(0, 16))
     win.bind("<Escape>", lambda _e: win.destroy())
     win.after(100, lambda: win.winfo_exists() and (win.lift(), win.focus_force(), win.grab_set()))
     return win
@@ -219,11 +234,13 @@ class RemoteWindow(ctk.CTkToplevel):
         self.ban_list = ctk.CTkScrollableFrame(box)
         self.ban_list.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=12)
         self.ban_list.grid_columnconfigure(0, weight=1)
-        self.ban_entry = ctk.CTkEntry(box, placeholder_text="nick albo adres IP")
-        self.ban_entry.grid(row=2, column=0, sticky="ew", padx=(12, 6), pady=(8, 12))
+        self.ban_entry = ctk.CTkEntry(box, placeholder_text="nick, adres IP albo grupa (203.0.113.*)")
+        self.ban_entry.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(8, 6))
         self.ban_entry.bind("<Return>", lambda _e: self.ban_typed())
         self.ban_btn = ctk.CTkButton(box, text="Zablokuj", width=90, command=self.ban_typed, **RED)
-        self.ban_btn.grid(row=2, column=1, padx=(0, 12), pady=(8, 12))
+        self.ban_btn.grid(row=3, column=1, padx=(0, 12), pady=(0, 12))
+        self.ban_time = ctk.CTkOptionMenu(box, values=list(BAN_TIMES), width=120)
+        self.ban_time.grid(row=3, column=0, sticky="e", padx=6, pady=(0, 12))
 
     def build_console(self):
         """Komendy znane z innych strzelanek (kick, ban, map…), te same co w konsoli serwera."""
@@ -604,7 +621,7 @@ class RemoteWindow(ctk.CTkToplevel):
         self.bans_title.configure(text=f"Zablokowane nicki: {len(nicks)}, adresy IP: {len(ips)}")
         self.clear(self.ban_list, "" if nicks or ips else empty)
         rows = [(nick, "nick", f'unban "{nick}"') for nick in sorted(nicks, key=str.casefold)]
-        rows += [(e["ip"], "adres IP" + (f", gracz „{e['nick']}”" if e["nick"] else "") + (f", {e['data']}" if e["data"] else ""), f"unbanip {e['ip']}") for e in ips]
+        rows += [(e["ip"], ban_about(e), f"unbanip {e['ip']}") for e in ips]
         self.ban_buttons = []
         for i, (title, about, line) in enumerate(rows):
             self.ban_buttons += self.row(self.ban_list, i, title, about, [("Odblokuj", GRAY, lambda line=line: self.command(line))])
@@ -649,14 +666,34 @@ class RemoteWindow(ctk.CTkToplevel):
     def ask_block(self, player):
         name, ip = player["nick"], player["ip"]
 
-        def act(nick, addr):
-            self.command(*([f'ban "{name}"'] if nick else []), *([f"banip {ip} {name}"] if addr else []))
+        def act(nick, addr, how_long):
+            if addr and not self.can_ban_for(how_long):
+                return
+            self.command(*([f'ban "{name}"'] if nick else []), *([self.ban_ip_line(addr, how_long, name)] if addr else []))
         warning = "UWAGA: to Twój adres IP. Po jego zablokowaniu nikt z Twojego domu nie wejdzie do gry." if player["ja"] else ""
         self.dialog = ask_player(self, name, ip, warning, act)
 
+    def can_ban_for(self, how_long):
+        """Serwer sprzed 0.4.0.8 zablokowałby na stałe, więc blokady na czas mu nie wysyłamy."""
+        if how_long == "0" or self.players.get("czas"):
+            return True
+        self.say("Ten serwer nie umie jeszcze blokować na czas. Zainstaluj na nim wersję 0.4.0.8 albo nowszą.", error=True)
+        return False
+
+    def ban_ip_line(self, ip, how_long, nick=""):
+        return f"banip {ip} {how_long + ' ' if self.players.get('czas') else ''}{nick}".strip()
+
     def ban_typed(self):
-        text = self.ban_entry.get().strip()
+        text, how_long = self.ban_entry.get().strip(), BAN_TIMES[self.ban_time.get()]
         if text and self.players and not self.busy:
+            net = parse_ip(text)
+            if net is not None:
+                if self.can_ban_for(how_long):
+                    self.command(self.ban_ip_line(net, how_long), done=lambda: self.ban_entry.delete(0, "end"))
+                return
+            if how_long != "0":
+                self.say("Na czas można zablokować tylko adres IP. Żeby zablokować nick, wybierz „Na stałe”.", error=True)
+                return
             text = f'"{text}"' if text.isdecimal() else text      # same cyfry to tutaj nick, nie numer gracza
             self.command(f"ban {text}", done=lambda: self.ban_entry.delete(0, "end"))
 

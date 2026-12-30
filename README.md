@@ -13,7 +13,7 @@ Historia zmian: [CHANGELOG.md](CHANGELOG.md).
 - cztery tryby: **przechwytywanie flagi**, **walka drużynowa**, **każdy na każdego** i **podkładanie bomby**; po meczu gracze głosują na tryb i mapę,
 - sześć broni na kolorowe kulki: psikacz, pompka, szturmak, polewaczka, bazia i snajpa,
 - beczułki z miodkiem, które dodają misiowi zdrowia,
-- 16 map, część z jednym albo dwoma piętrami i z dachami, po których da się chodzić, i **edytor map** w przeglądarce; nową mapę gracze dostają od serwera sami,
+- 18 map, część z jednym albo dwoma piętrami, podziemiami i z dachami, po których da się chodzić, i **edytor map** w przeglądarce; nową mapę gracze dostają od serwera sami,
 - okno serwera: tryb i pasująca do niego mapa, boty i ich poziom, podział na drużyny, blokowanie graczy,
 - gra sama znajduje serwery w sieci lokalnej i pamięta serwery z internetu; instalator dla Windows.
 
@@ -160,7 +160,8 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    powtórzone litery, cyfry udające litery („Z1y M1ś”) i podobne litery z cyrylicy lub greki.
    Blokada nicku z numerem („Miś 2”) nie wpuści też „Misia” – to ta sama rodzina nicków.
    **Nicki bez powtórzeń:** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
-   („Miś 2”); przedrostek „Bot-” mają tylko boty – człowiekowi serwer go zdejmuje („Bot-Panda” → „Panda”).
+   („Miś 2”); przedrostek „Bot-” mają tylko boty – gra nie przyjmuje takiej nazwy (od 0.4.0.7),
+   a serwer i tak go zdejmuje („Bot-Panda” → „Panda”). Zablokowany nick z dopisanym „Bot-” dalej jest zablokowany.
    Gdy nick się zwolni, „Miś 2” sam wraca do nicku „Miś”.
    **Przedrostek „Bot-”:** w oknie serwera pole „Przedrostek „Bot-” przed imionami botów” (albo opcja
    `--przedrostek tak|nie`, w `serwer.cfg`: `przedrostek`). Bez przedrostka boty nazywają się „Gumiś”,
@@ -175,8 +176,9 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    a gracz od razu uruchomi ją znowu z tym samym nickiem, dostaje z powrotem swojego misia (wynik, drużyna,
    miejsce na mapie) – zamiast nowego misia z numerem obok „ducha”.
    **Konsola (`--konsola`):** komendy nazwane jak w innych strzelankach. Te same działają w oknie „Serwer w internecie” (pole „Komenda”) i w konsoli w grze (klawisz `~`).
-   `status` (lista graczy z numerami), `kick <nr|nick>`, `ban <nr|nick>`, `banip <nr|IP>`, `unban <nick|IP>`, `banlist`, `maps [tryb]`,
-   `map <nr|mapa> [tryb]`, `mode <ctf|tdm|dm|bomb>`, `restart`, `quit`, `help`. Nick z samych cyfr wpisuje się w cudzysłowie: `kick "5"`.
+   `status` (lista graczy z numerami), `kick <nr|nick>`, `ban <nr|nick>`, `banip <nr|IP> [czas]`, `unban <nick|IP>`, `banlist`, `maps [tryb]`,
+   `map <nr|mapa> [tryb]`, `mode <ctf|tdm|dm|bomb>`, `restart`, `quit`, `help`. Komendy `limit_wejsc`, `limit_wiadomosci`, `limit_graczy` i `limit_z_adresu`
+   bez liczby pokazują limit, a z liczbą zmieniają go od razu i zapisują w `serwer.cfg`. Nick z samych cyfr wpisuje się w cudzysłowie: `kick "5"`.
    `kick` nie blokuje: gracz może wrócić. `map` i `mode` zmieniają grę od razu, bez restartu, i nie zapisują nic w `serwer.cfg`. `restart` czyta `serwer.cfg` od nowa.
    Działają też nazwy `users`, `banid`, `addip`, `removeid`, `removeip`, `listid`, `listip`, `changelevel`, `exit` oraz polskie: `lista`, `wyrzuc`, `zablokuj`,
    `zablokujip`, `odblokuj`, `odblokujip`, `zablokowane`, `zablokowaneip`, `mapy`, `mapa`, `tryb`, `koniec`, `pomoc`.
@@ -188,10 +190,12 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    człowieka). Zablokowany komputer nie wejdzie pod żadną nazwą i widzi „Ten komputer ma zakaz gry na tym
    serwerze!” (od razu, mapy też nie dostaje). Przycisk **Zablokowane IP** pokazuje listę (adres, nick
    gracza w chwili blokady, data), pozwala odblokować adres albo dopisać go ręcznie – pojedynczy adres
-   (`192.168.1.23`) albo całą sieć (`192.168.1.0/24`). Lista leży w `zablokowane_ip.json` obok
+   (`192.168.1.23`) albo całą grupę (`192.168.1.0/24` lub `192.168.1.*`). Lista leży w `zablokowane_ip.json` obok
    `zablokowane.json`. Adresu tego komputera (i `127.0.0.1`) nie da się zablokować – gra na komputerze
    z serwerem też by nie weszła. Uwaga: router (DHCP) może po czasie dać komputerowi inny adres.
-   W konsoli: `banip` i `unban`.
+   **Na stałe albo na czas:** przy blokadzie adresu wybiera się czas (15 minut, 1 godzina, 1 dzień, 7 albo 30 dni) i to, czy objąć nią całą
+   grupę 256 podobnych adresów. Po tym czasie blokada sama znika, a gracz przy próbie wejścia widzi, ile musi poczekać.
+   W konsoli: `banip 5` (na stałe), `banip 5 30m`, `banip 203.0.113.7 2h`, `banip 5/24 7d` (grupa) i `unban`. Jednostki: `m`, `h`, `d`.
    **Tylko jeden serwer na porcie:** drugie uruchomienie serwera na tym samym komputerze i porcie
    (np. dwa kliknięcia „Serwer gry”) pokazuje okienko „Serwer już działa” i wysuwa okno działającego
    serwera (Windows: nazwany mutex, Linux: blokada pliku `serwer-27960.lock` w folderze ustawień).
@@ -242,7 +246,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    Przy pierwszym uruchomieniu otworzy się menu: wpisz nazwę misia i kliknij „Wróć do gry”.
    Po logo pokazuje się **karta wyboru serwera**:
    - **Sieć lokalna** – serwery w domu (nazwa serwera, komputer, mapa, tryb, liczba misiów). Pojawiają się same, a kliknięcie łączy z serwerem.
-     Serwer, z którym ta wersja gry nie zagra, jest ciemnoczerwony.
+     Jasnozielony czeka na graczy, a jasnoczerwony ma inną wersję, z którą ta gra nie zagra.
    - **Internet** – u góry „Dodaj nowy serwer”: IP (albo nazwa), port (zwykle 27960) i hasło, jeśli serwer je ma. **Sprawdź** pyta serwer,
      a gdy wszystko jest w porządku, zmienia się w zielone **Dodaj**. Niżej są zapamiętane serwery (do 30) z nazwą, adresem i mapą: jasnozielony odpowiada,
      jasnoczerwony nie. Kliknięcie wiersza albo **Połącz** wchodzi do gry, są też **Modyfikuj** i **Usuń** (kliknij dwa razy).
@@ -280,6 +284,8 @@ Własne mapy („Moje mapy”) są wspólne; inny folder na nie podaje zmienna `
 | `haslo` | do 40 znaków | puste | hasło do serwera (puste = bez hasła) |
 | `limit_graczy` | 1–32 | 16 | ilu ludzi może grać naraz |
 | `limit_z_adresu` | 1–32 | 4 | ilu ludzi może grać naraz z jednego adresu IP (gier z komputera serwera to nie dotyczy) |
+| `limit_wejsc` | 0–20 | 1 | wejścia do gry na minutę z jednego adresu IP, na każde miejsce z `limit_z_adresu`; zapas wystarcza na dwie minuty, więc przy 1 i 4 miejscach jest 8 wejść od razu, a potem 4 na minutę (0 = bez limitu); powrót po zerwanym połączeniu się nie liczy |
+| `limit_wiadomosci` | 1–20 | 4 | ile wiadomości jeden gracz może wysłać w 8 sekund |
 | `mapa` | plik z folderu `mapy`, `moje/…`, `pobrane/…` albo pełna ścieżka | `lesna_polana_32_21.json` | mapa na start |
 | `mapy_losowane` | nazwy plików map po przecinku | puste | mapy, z których losuje głosowanie po rundzie (puste = wszystkie) |
 | `tryb` | `ctf`, `tdm`, `dm`, `bomb` | `ctf` | flagi, walka drużynowa, każdy na każdego albo podkładanie bomby |
@@ -327,7 +333,8 @@ serwerem z domu”).
 - Zakładki „Gracze” i „Blokady”: lista graczy (odświeża się co 10 s), wyrzucanie, blokady nicków i adresów IP. Pole „Komenda” przyjmuje te same
   komendy co konsola serwera (`kick`, `ban`, `map`…); tylko `quit` z domu nie działa, bo wyłączonego serwera nie dałoby się włączyć.
 - **Konsola w grze:** klawisz `~` (pod Esc) otwiera konsolę administratora z tymi samymi komendami. Gra pyta o login i hasło administratora, trzyma je
-  tylko w pamięci i zapomina po zamknięciu gry albo zmianie serwera. Kod: `konsola_gry.py`.
+  tylko w pamięci i zapomina po zamknięciu gry albo zmianie serwera. Na zaufanym komputerze komenda `remember` zapisuje je
+  w `konsola_administratora.json` (osobno dla każdego serwera) i konsola loguje się sama; `logout` kasuje zapis. Kod: `konsola_gry.py`, `sejf.py`.
 - Restart odbywa się wewnątrz programu. Gdy z nowymi ustawieniami nie da się wystartować, serwer gra dalej ze starymi.
 - Wgrane mapy trafiają do „Moich map” serwera. Skasowana mapa z gry zostaje na dysku, a serwer jej nie używa (`mapy_ukryte.json`).
 
@@ -345,8 +352,10 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
   gra i edytor dalej wczytują, ale przed zapisem w edytorze trzeba ją powiększyć.
 - **Bronie i beczułki** – osobna grupa narzędzi. **Pompka** (`G`), **Szturmak** (`K`), **Polewaczka** (`U`), **Bazia** (`Z`) i **Snajpa** (`N`) to podłoga, na której leży ta broń do podniesienia. **Beczułka miodu** (`+`, klawisz `M`) działa tak samo: podłoga, na której stoi beczułka z miodkiem.
 - **Ściany** – cegła, drewno, miód i beton (klawisz `B`). Różnią się tylko wyglądem, a przy miodzie latają pszczółki. Brzeg mapy jest zawsze z cegły.
-- **Ule** – `Ul A` i `Ul B`: miejsca na bombę, po jednym na mapie. Ul to przeszkoda wysoka jak miś, stoi na mapie w każdym trybie. Sprawdzenie
+- **Ule** – `Ul A` i `Ul B`: miejsca na bombę, po jednym na mapie. Na kratce stoją razem trzy ule; przy A drewniane są żółte, przy B zielone. Ul to przeszkoda wysoka jak miś, stoi na mapie w każdym trybie. Sprawdzenie
   mapy pilnuje, żeby dało się do niego dojść, i podpowiada, gdy jedna drużyna ma do uli dużo dalej niż druga.
+- **Drzewko** (klawisz `T`, w narzędziach razem ze ścianami) – mały świerk na całą kratkę. Osłania jak ściana: nie da się przez niego przejść ani przestrzelić,
+  ale z wyższego piętra strzela się nad jego czubkiem. Można malować je pędzlem, także z symetrią, i stawiać na piętrach (poza dachami nad piętrem 2).
 - **Parter, Piętro 1 i Piętro 2** – zakładki nad siatką (albo klawisz `P`). Każde piętro maluje się osobno.
   Piętro 1 leży na wysokości poziomu 6 parteru, piętro 2 – na wysokości poziomu 6 piętra 1. Na piętrze jest dodatkowe narzędzie **Pusto (dziura)** –
   tam nie ma stropu: widać parter i można spaść. W pustych kratkach piętra edytor pokazuje tylko
@@ -357,6 +366,8 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
   (z parteru na piętro 1, z piętra 1 na piętro 2).
 - Ściana (na parterze albo piętrze 1), nad którą nie ma wyższego piętra, kończy się **murkiem** 1 m nad podłogą następnego piętra: z piętra widać
   cały parter i można strzelać w dół, ale na murek nie da się wejść ani wskoczyć. Wyższą ścianę stawia się na piętrze.
+- **Podziemia** – pomaluj podłogę piętra 1 trawą: piętro 1 jest wtedy poziomem ziemi, a parter to podziemia. Domy stoją na piętrze 1,
+  a zejście pod ziemię to schody 1…6 na parterze z „Pusto” nad nimi. Pod trawą jest betonowy sufit. Tak jest zbudowana mapa „Osiedle”.
 - **Dachy** – wejdź na piętro, na którym stoi budynek, wybierz **Dach nad budynkiem** (klawisz `D`) i przeciągnij myszą po budynku razem ze
   ścianami. Płaski dach przykryje go i zostawi otwór nad schodami. Prawy przycisk zdejmuje dach. Pokrycie to dachówka albo papa, a brzeg to niski murek
   albo otwarta krawędź. Murek jest cienki i zatrzymuje idącego misia, ale można na niego wskoczyć i strzelać nad nim w dół. Budynek w kształcie litery L
@@ -377,8 +388,8 @@ Otwórz **`edytor_map.html`** w przeglądarce (dwuklik; działa bez internetu).
 - **Powiększanie:** kółko myszy nad mapą (w miejscu kursora), przyciski **−** / **+** albo klawisze `-` / `+`;
   **Cała mapa** wraca do widoku całości. Powiększoną mapę przesuwa się środkowym przyciskiem myszy, spacją z lewym przyciskiem,
   strzałkami albo paskami przewijania.
-- **Rodzaj podłogi** (tylko wygląd): na parterze trawa, beton albo deski, na piętrze deski, beton, dachówka albo papa. Wybierz rodzaj i rysuj –
-  narzędzie „Podłoga” maluje od razu wybranym. **Zmień tylko rodzaj** zmienia gotową podłogę, a starty, flagi, bronie, beczułki i ściany zostawia.
+- **Rodzaj podłogi** (tylko wygląd): na parterze trawa, beton albo deski, na piętrze trawa, deski, beton, dachówka albo papa. Wybierz rodzaj i rysuj –
+  narzędzie „Podłoga” maluje od razu wybranym. **Zmień tylko rodzaj** zmienia gotową podłogę, a starty, flagi, bronie, beczułki, drzewka i ściany zostawia.
 - **Symetria** lewo↔prawo sama stawia odbicie dla drugiej drużyny – mapa drużynowa jest uczciwa.
 - Po prawej jest obracany podgląd 3D (z piętrem albo bez) i **Sprawdzenie mapy** (flagi, starty, czy da się dojść
   do flag także po schodach, czy na całe piętro i na każdy dach da się wejść, czy miś mieści się pod stropem i na schodach).
@@ -416,11 +427,11 @@ Wczytywane są tylko pliki nowe albo zmienione; plik spisu można bez obaw usun�
 
 **Mapy dołączone do gry** (także przykłady w edytorze; na każdej leżą bronie i beczułki i na każdej da się grać
 we wszystkich trybach, a na sześciu – „Leśna polana”, „Miodowa ulica”, „Miodowa wieża”, „Miodowe wzgórza”, „Miodowy most” i „Schody” –
-we wszystkich poza podkładaniem bomby; „Sześć domków” jest tylko do „każdy na każdego” i walki drużynowej): „Biegajnik” 64×64, „Domki” 64×64 (piętra 1 i 2), „Dwie wieże” 64×64 (piętra 1 i 2),
-„Leśna polana” 32×21, „Miodowa ulica” 64×38 (piętra 1 i 2, dachy), „Miodowa wieża” 32×21 (piętra 1 i 2),
-„Miodowe pola” 50×40, „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Po sąsiedzku” 40×24 (piętra 1 i 2, dachy), „Podniesienie” 32×21
+we wszystkich poza podkładaniem bomby; „Sześć domków” jest tylko do „każdy na każdego” i walki drużynowej, a „Domek Babci Jadzi” i „Osiedle” do wszystkich poza przechwytywaniem flagi): „Biegajnik” 64×64 (dachy), „Domek Babci Jadzi” 64×64 (drzewka, dach), „Domki” 64×64 (piętra 1 i 2), „Dwie wieże” 64×64 (piętra 1 i 2),
+„Leśna polana” 32×21 (dach), „Miodowa ulica” 64×38 (drzewka, piętra 1 i 2, dachy), „Miodowa wieża” 32×21 (piętra 1 i 2),
+„Miodowe pola” 50×40 (drzewka), „Miodowe wzgórza” 32×21, „Miodowy most” 32×21 (piętro 1), „Osiedle” 64×64 (podziemia, piętra 1 i 2, dachy), „Po sąsiedzku” 40×24 (piętra 1 i 2, dachy), „Podniesienie” 32×21
 (piętra 1 i 2), „Schody” 64×34 (piętro 1), „Smaczne popołudnie” 41×41 (piętro 1), „Sześć domków” 48×36 (piętro 1, dachy),
-„Wielki las” 64×64 i „Wioska na dachach” 48×40 (piętro 1, dachy). Instalator przed kopiowaniem
+„Wielki las” 64×64 i „Wioska na dachach” 48×40 (drzewka, piętro 1, dachy). Instalator przed kopiowaniem
 usuwa cały folder `mapy` w folderze gry, więc stare mapy nie zostają.
 
 Edytor to plik złożony przez `python mapa.py` ze źródła `edytor_map_zrodlo.html`
@@ -429,11 +440,11 @@ Edytor ma własną (JavaScript) kopię zasad ruchu i sprawdzania mapy (`buildWor
 `python sprawdz_edytor.py` (wymaga Node.js) uruchamia ją na wszystkich mapach z `mapy/` i setkach ich losowo
 zepsutych odmian i porównuje werdykt z grą (`mapa.problems`) – po każdej zmianie zasad ruchu lub sprawdzania.
 
-**Wersja formatu mapy.** Edytor zapisuje format **6** (`"version": 6`), mapę z betonową ścianą jako **7**, a z dachem jako **8**: lista pięter
+**Wersja formatu mapy.** Edytor zapisuje format **6** (`"version": 6`), mapę z betonową ścianą jako **7**, z dachem jako **8**, z trawą na piętrze jako **9**, a z drzewkiem jako **10**: lista pięter
 `stories` (parter, piętro 1, piętro 2, dachy) i tryby gry `modes` – dokładnie te, które zaznaczył autor. Gra i edytor dalej
 wczytują stare mapy: format 1 = sam parter, formaty 2 i 3 (z bronią) nadają się zawsze do „każdy na każdego”,
 a z flagami także do walki drużynowej; format 4 = 5 bez beczułek, format 5 = 6 bez uli, format 6 = 7 bez betonowych ścian,
-format 7 = 8 bez dachów.
+format 7 = 8 bez dachów, format 8 = 9 bez trawy na piętrach, format 9 = 10 bez drzewek.
 Mapa z formatu nowszego niż gra jest odrzucana komunikatem „ta mapa jest z nowszej wersji gry” – nie wczyta się
 po cichu bez pięter, broni albo beczułek.
 
@@ -492,6 +503,7 @@ Gra w pojedynkę: uruchom serwer z botami (np. `--boty 5`) i klienta.
 | Spacja | skok |
 | E (przytrzymaj) | podłożenie albo rozbrojenie bomby (przy ulu) |
 | Tab (przytrzymaj) | tabela wyników, a nad nią nazwa mapy i typ rozgrywki |
+| P | zielona mgiełka: miś puszcza bąka i na 8 s znika w chmurze (raz na rundę; kulki przez nią przelatują) |
 | T | wiadomość do wszystkich graczy: Enter wysyła, Esc zamyka pasek; wiadomość widać na dole ekranu przez 8 s |
 | Esc | menu ustawień (nazwa, czułość myszy, pole widzenia, oś Y, pełny ekran, rozdzielczość, zmiana serwera, wyjście) |
 | F11 | pełny ekran / okno |
@@ -558,7 +570,8 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 - Jedna drużyna atakuje, druga broni uli A i B. Co rundę zamiana ról.
 - Bombę dostaje losowy miś z atakujących. Zabity ją gubi, a podnosi ją każdy z jego drużyny, kto na nią wejdzie.
 - Miś z bombą podkłada ją przy ulu (do 1,7 kratki): trzyma `E` przez 3 s i nie odchodzi. Bomba wybucha po 30 s
-  (suwak „Wybuch bomby”, 15–180 s, `wybuch` w `serwer.cfg` albo `--wybuch`).
+  (suwak „Wybuch bomby”, 15–180 s, `wybuch` w `serwer.cfg` albo `--wybuch`). Wybuch nikogo nie rani, ale chlapie miodem
+  na ekrany graczy.
 - Obrońca rozbraja ją tak samo, trzymając `E` przez 6 s. Kto podkłada albo rozbraja, ten nie strzela.
 - Atak wygrywa, gdy bomba wybuchnie albo odpadną wszyscy obrońcy. Obrona wygrywa, gdy rozbroi bombę, gdy skończy się czas na jej
   podłożenie albo gdy atakujący odpadną, zanim ją podłożą.
@@ -592,7 +605,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 ## Zasady walki
 
 - Każdy miś ma 100 HP. Ile zabiera trafienie, zależy od broni (tabela niżej).
-- **Beczułka z miodkiem** (mała, drewniana, stoi na ziemi) dodaje 60 HP (`HEALTH_PICKUP`), najwyżej do 100. Miś podnosi ją,
+- **Beczułka z miodkiem** (mała, drewniana, z napisem „MIÓD” i białym krzyżem na zielonym kółku, stoi na ziemi) dodaje 60 HP (`HEALTH_PICKUP`), najwyżej do 100. Miś podnosi ją,
   przechodząc przez kratkę; z pełnym zdrowiem jej nie zabiera. Po 30 s (`ITEM_RESPAWN`) leży nowa.
 - Kolorowa kulka pokazuje, dokąd poleciał strzał, i rozpada się na kawałki w miejscu trafienia.
   Strzały są natychmiastowe (trafienie liczy serwer w chwili strzału) – oprócz wolnej kuli bazi.
@@ -616,7 +629,7 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 | `2` | **Pompka** (strzelba) | zielona | `G` | 10 kulek śrutu naraz, przeładowanie 1 s | do 12 HP za kulkę | 6 |
 | `3` | **Szturmak** (karabin szturmowy) | pomarańczowy | `K` | seria do 9 kulek, 10 na sekundę | 12 HP za kulkę | 45 |
 | `4` | **Polewaczka** (uzi) | czerwona | `U` | seria do 17 kulek, 30 na sekundę | 10 HP za kulkę | 100 |
-| `5` | **Bazia** (bazooka) | niebieska | `Z` | jedna wolna, wielka kula co 3 s | 400 HP wprost, odłamek 50 HP | 6 |
+| `5` | **Bazia** (bazooka) | niebieska | `Z` | jedna wolna, wielka kula co 3 s | 440 HP wprost, odłamek 55 HP | 6 |
 | `6` | **Snajpa** (karabin snajperski) | szaro-brązowa | `N` | jeden strzał, przeładowanie 1,5 s; luneta | 100 HP | 6 |
 
 Kulki mają kolor broni (psikacz – różne kolory). Liczby są w `common.py` (`WEAPON_STATS`).
@@ -645,20 +658,20 @@ Kulki mają kolor broni (psikacz – różne kolory). Liczby są w `common.py` (
 
 - Seria trwa, dopóki trzymasz lewy przycisk, ale najwyżej 9 kulek (`RIFLE_BURST`) – potem nowe kliknięcie.
 - Odrzut: każda kulka podbija celownik o 0,012 rad w górę i 0,006 rad w prawo (cała seria ≈ 6° i 3°).
-- Losowe odchylenie kulki ~1,3°: z daleka seria się rozsiewa (na 15 kratkach trafia ~78%).
+- Losowe odchylenie kulki ~1,7° (`RIFLE_SPREAD`): z daleka seria się rozsiewa. Trafia: do 5 kratek ~100%, 10 kratek ~86%, 15 kratek ~65%, 20 kratek ~49%.
 
 ### Polewaczka
 
-- Seria najwyżej 17 kulek (`SMG_BURST`), losowe odchylenie ~1,7°. Trafia: 3–6 kratek ~100%, 10 kratek ~86%, 15 kratek ~60%.
+- Seria najwyżej 17 kulek (`SMG_BURST`), losowe odchylenie ~2,6° (`SMG_SPREAD`). Trafia: do 4 kratek ~100%, 6 kratek ~91%, 10 kratek ~65%, 15 kratek ~43%.
 - Odrzut łukiem: kulka nr k serii podnosi celownik o 0,006·(1,3 − 0,8·k/20) rad i obraca w lewo o 0,01·k/20 rad
   (`SMG_KICK_SPAN` = 20).
 
 ### Bazia
 
-- Kula leci 15,4 kratki/s (`BAZOOKA_SPEED`), więc można przed nią uskoczyć. Serwer przesuwa ją co tick i sprawdza
+- Kula leci 22,2 kratki/s (`BAZOOKA_SPEED`), więc można przed nią uskoczyć. Serwer przesuwa ją co tick i sprawdza
   zderzenie z misiem (promień kuli 0,11).
 - Po uderzeniu (miś, ściana, podłoga albo koniec zasięgu 40 kratek) pęka na 8 odłamków (`BAZOOKA_FRAGMENTS`), które lecą
-  prawie poziomo dookoła, do 5 kratek. Odłamki nie ranią strzelca ani kolegów z drużyny.
+  prawie poziomo dookoła, do 5,75 kratki (`BAZOOKA_FRAG_RANGE`). Odłamki nie ranią strzelca ani kolegów z drużyny.
 - Gra dostaje dwa wpisy strzału: wystrzał (`"r"` – numer kuli) i wybuch (`"e":1`, kierunki i odległości odłamków).
 
 ### Snajpa
@@ -742,9 +755,15 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 25). Gra i serwer mu
 - `tabela_wynikow.py` – nazwa mapy i typ rozgrywki na starcie mapy oraz tabela wyników pod Tab.
 - `karta_serwerow.py` – karta wyboru serwera: zakładki „Sieć lokalna” i „Internet”.
 - `aktualizacja.py` – aktualizacja gry z GitHuba: sprawdzenie, pobranie, suma kontrolna, opis wydania; `okno_aktualizacji.py` – okno „Jest nowa wersja gry”.
-- `modele.py` – modele broni i misiów z prostych brył (stałe wylotów luf bez Ursiny, modele po `modele.init()`).
-- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu, shadery łąki i ścian.
+- `modele.py` – modele broni z prostych brył i misie z gotowych siatek (stałe wylotów luf bez Ursiny, modele po `modele.init()`).
+- `model_misia.py` – kształt misia (narzędzie autora; wymaga `pip install numpy`, którego gra i instalator nie potrzebują). Po zmianie kształtu uruchom `python model_misia.py`, a zapisze nowy `mis_siatka.py`.
+- `beczulka.py` – beczułka z miodkiem: jedna siatka z napisem i znakiem, bez tekstur.
+- `ule.py` – ule do podkładania bomby: trzy na kratce, jedna siatka bez tekstur.
+- `ruch_misia.py` – ruch misia: bieg, skok, lądowanie, upadek i oddech.
+- `efekty.py` – efekty strzałów: kolorowe kulki z lufy i ich rozpad na kawałki, odtwarzanie dźwięków, pszczółki przy plastrach miodu i ulach, shadery łąki i ścian.
 - `tekstury.py` – generator tekstur (trawa łąki, stary ceglany mur, świeże deski, plaster miodu, beton, dachówka, papa); gotowe pliki .png są w `tekstury/`.
+- `mgielka.py` – zielona mgiełka po bąku misia (klawisz P), tylko grafika; zasady są w `server.py`.
+- `wybuch.py` – wybuch bomby przy ulu: fontanna miodu, plamy na mapie i na ekranie gracza, rój pszczół (tylko grafika).
 - `dzwieki.py` – generator dźwięków (czysty Python); gotowe pliki .wav są w `dzwieki/`.
 - `ai.py` – mózg botów działających w serwerze (flagi, bomba i obrona uli; wybór broni, szukanie broni i beczułek).
 - `bot.py` – narzędzie testowe: boty łączące się z serwerem przez sieć.

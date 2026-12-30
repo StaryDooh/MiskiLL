@@ -458,7 +458,7 @@ class BombMode(RoundMode):
             self.finish(self.attackers, f"Ule bez obrońców – rundę wygrywają misie {TEAM_NAMES[self.attackers].lower()}!")
         elif now >= self.until and planted:
             bomb.state = Bomb.BOOM
-            self.finish(self.attackers, f"BUM! Miód z ula {self.hive_name(bomb.hive)} jest wszędzie – "
+            self.finish(self.attackers, f"Bomba wybuchła przy ulu {self.hive_name(bomb.hive)} – "
                                         f"rundę wygrywają misie {TEAM_NAMES[self.attackers].lower()}!")
         elif now >= self.until:
             self.finish(defenders, f"Koniec czasu – ule obronione! Rundę wygrywają misie {TEAM_NAMES[defenders].lower()}!")

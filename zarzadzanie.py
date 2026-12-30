@@ -14,7 +14,9 @@ Jedno połączenie = jedno polecenie. Każda wiadomość to 4 bajty długości i
 import functools
 import hashlib
 import hmac
+import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -50,6 +52,79 @@ HIDDEN_PASSWORD = "(ukryte)"    # krótsze niż ADMIN_PASSWORD_MIN, więc wpisan
 
 class AdminError(Exception):
     """Błąd z gotowym opisem dla administratora."""
+
+
+# --- blokady adresów IP: wspólne dla serwera i obu okien (0.4.0.8) ------------------
+BAN_TIMES = {"Na stałe": "0", "15 minut": "15m", "1 godzina": "1h", "1 dzień": "1d", "7 dni": "7d", "30 dni": "30d"}    # do wyboru w oknach
+BAN_UNITS = {"m": 60, "min": 60, "h": 3600, "g": 3600, "godz": 3600, "d": 86400, "dni": 86400}
+BAN_DAYS_MAX = 3650
+
+
+def ban_seconds(text):
+    """Czas blokady z komendy: „30m”, „2h”, „7d” -> sekundy, „0” = na stałe (0). None = to nie jest czas, ValueError = za długi."""
+    if text == "0":
+        return 0
+    match = re.fullmatch(r"([0-9]+)([a-z]+)", text.casefold())
+    if not match or match[2] not in BAN_UNITS:
+        return None
+    if len(match[1]) > 9 or int(match[1]) * BAN_UNITS[match[2]] > BAN_DAYS_MAX * 86400:
+        raise ValueError(f"Najdłuższa blokada na czas to {BAN_DAYS_MAX}d. Na stałe: bez czasu.")
+    return int(match[1]) * BAN_UNITS[match[2]]
+
+
+def ban_time_text(seconds):
+    """Czas po polsku, w górę do pełnej minuty (od dwóch dni do pełnej godziny): „45 min”, „2 godz. 30 min”, „7 dni”."""
+    minutes = max(1, math.ceil(seconds / 60))
+    if minutes < 60:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        hours, rest, unit = *divmod(minutes, 60), "min"
+        text = f"{hours} godz."
+    else:
+        days, rest = divmod(math.ceil(minutes / 60), 24)
+        text, unit = f"{days} dni", "godz."
+    return text + (f" {rest} {unit}" if rest else "")
+
+
+def parse_ip(text):
+    """Adres IP („192.168.1.23”) albo cała grupa („192.168.1.0/24”, „192.168.1.*”) wpisana przez admina.
+    Zwraca ipaddress.ip_network albo None, gdy to nie jest poprawny adres."""
+    text = str(text).strip()
+    parts = text.split(".")
+    if len(parts) == 4 and parts[3] == "*":         # 192.168.1.* = 192.168.1.0/24, 192.168.*.* = 192.168.0.0/16
+        stars = 2 if parts[2] == "*" else 1
+        text = ".".join(parts[:4 - stars] + ["0"] * stars) + f"/{32 - 8 * stars}"
+    try:
+        net = ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return None
+    if isinstance(net, ipaddress.IPv6Network) and net.prefixlen == 128 and net.network_address.ipv4_mapped:
+        net = ipaddress.ip_network(str(net.network_address.ipv4_mapped))
+    return net
+
+
+def ip_label(net):
+    """Jak pokazać adres z listy: pojedynczy adres bez „/32”, grupę z maską."""
+    return str(net.network_address) if net.num_addresses == 1 else str(net)
+
+
+def ip_count(net):
+    """Dopisek do grupy: „ (grupa 256 adresów)”; przy jednym adresie pusty."""
+    return f" (grupa adresów: {net.num_addresses})" if net.num_addresses > 1 else ""
+
+
+def ip_group(ip):
+    """Grupa 256 adresów wokół tego adresu („203.0.113.0/24”) albo "", gdy to nie jest jeden adres IPv4."""
+    net = parse_ip(ip)
+    return str(net.supernet(new_prefix=24)) if net is not None and net.version == 4 and net.num_addresses == 1 else ""
+
+
+def ban_about(entry):
+    """Drobny opis wpisu z listy blokad w oknach: czyj to adres, od kiedy i do kiedy (czas tego komputera)."""
+    net, end = parse_ip(entry["ip"]), entry.get("do")
+    first = "grupa adresów" if net is not None and net.num_addresses > 1 else "adres IP"
+    about = ", ".join(x for x in (first, f"gracz „{entry['nick']}”" if entry["nick"] else "", entry["data"]) if x)
+    return about + "\n" + (time.strftime("do %d.%m.%Y, %H:%M", time.localtime(end)) if end else "na stałe")
 
 
 # --- wiadomości ----------------------------------------------------------------
@@ -323,13 +398,14 @@ class Commands:
 
     # --- gracze i komendy (0.3.0.25) ------------------------------------------
     def players(self, _data, who):
-        """Lista graczy i blokad. „ja” = gracz ma ten sam adres IP co administrator, np. gra w tym samym domu."""
+        """Lista graczy i blokad. „ja” = gracz ma ten sam adres IP co administrator, np. gra w tym samym domu.
+        „czas” = ten serwer umie blokować na czas (0.4.0.8)."""
         with self.host.lock:
             game = self.host.game
             people = [{"nr": p.id, "nick": p.name, "ip": p.addr[0], "fragi": p.score, "zgony": p.deaths, "ja": p.addr[0] == who}
                       for p in game.humans()]
             nicks, ips = list(game.banned.names), [dict(entry) for entry in game.banned_ips.entries]
-        return {"stan": self.status(None, who), "gracze": people, "nicki": nicks, "ip": ips}
+        return {"stan": self.status(None, who), "gracze": people, "nicki": nicks, "ip": ips, "czas": 1}
 
     def console(self, data, who):
         """Komenda taka jak w konsoli serwera (kick, ban, map…)."""
@@ -337,7 +413,15 @@ class Commands:
         if not line:
             raise AdminError("Wpisz komendę, np. status. Listę komend pokazuje help.")
         self._log(who, f"komenda „{line}”")
-        return {"odpowiedz": self.host.command(line)}
+        before = self._blocked(who)
+        answer = self.host.command(line)
+        if self._blocked(who) and not before:
+            answer += "\nUWAGA: ta blokada obejmuje też Twój adres IP, więc nie wejdziesz do gry. Zdjąć możesz ją w zakładce „Blokady” albo komendą unban."
+        return {"odpowiedz": answer}
+
+    def _blocked(self, who):
+        with self.host.lock:
+            return self.host.game is not None and who in self.host.game.banned_ips
 
     # --- serwer.cfg ----------------------------------------------------------
     def get_cfg(self, _data, _who):
