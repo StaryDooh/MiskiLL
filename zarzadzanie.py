@@ -11,6 +11,7 @@ numerze co gra (gra używa UDP). Bez nich port TCP jest zamknięty. Połączenie
 
 Jedno połączenie = jedno polecenie. Każda wiadomość to 4 bajty długości i JSON.
 """
+import collections
 import functools
 import hashlib
 import hmac
@@ -31,7 +32,7 @@ import certyfikat
 import mapa
 import settings
 from common import GAME_VERSION, MODE_NAMES, GameMap, parse_json, write_file
-from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, SETTINGS, ServerConfig, random_name
+from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, SETTINGS, ServerConfig, random_name, vip_problem
 
 ADMIN_VERSION = 1
 HELLO_LIMIT = 4096              # najdłuższa wiadomość od kogoś, kto jeszcze nie podał hasła
@@ -40,11 +41,14 @@ CFG_LIMIT = 64 * 1024           # znaków w serwer.cfg
 COMMAND_LIMIT = 200             # znaków w komendzie
 MAP_LIMIT = 512 * 1024          # znaków w pliku mapy (największa mapa z gry ma ok. 40 tys.)
 MAPS_MAX = 200                  # tyle własnych map mieści serwer
-LOGIN_TIME = 10.0               # tyle sekund na zalogowanie...
+LOGIN_TIME = 5.0                # tyle sekund na zalogowanie (zwykle trwa ułamek sekundy)...
 COMMAND_TIME = 60.0             # ...i tyle na polecenie
-CONNECTIONS, PER_ADDRESS = 8, 3   # ile połączeń naraz: wszystkich i z jednego adresu IP
-WRONG_LOGINS = 5                # po tylu złych hasłach z jednego adresu IP...
-LOGIN_PAUSE = 15 * 60.0         # ...tyle sekund przerwy
+# 0.5.5.0: ile połączeń może naraz czekać na zalogowanie, wszystkich i z jednego adresu IP. Gdy brakuje miejsca, nowe zajmuje miejsce
+# najstarszego milczącego, więc obcy nie zamkną drogi administratorowi. Zalogowani się tu nie liczą.
+WAITING, PER_ADDRESS = 64, 3
+# przerwa po złym haśle z tego samego adresu IP (życzenie autora): po 1. i 2. 30 s, po 3., 4. i 5. 5 minut, po każdym następnym doba
+LOGIN_PAUSES = (30, 30, 300, 300, 300, 86400)
+WRONG_MEMORY = 10_000           # tyle adresów ze złymi hasłami pamięta serwer
 # tych ustawień nie da się zmienić zdalnie: pomyłka odcięłaby administratora od serwera
 PROTECTED = ("port", "adres", "admin_login", "admin_haslo")
 HIDDEN_PASSWORD = "(ukryte)"    # krótsze niż ADMIN_PASSWORD_MIN, więc wpisane do pliku przez pomyłkę niczego nie otworzy
@@ -52,6 +56,10 @@ HIDDEN_PASSWORD = "(ukryte)"    # krótsze niż ADMIN_PASSWORD_MIN, więc wpisan
 
 class AdminError(Exception):
     """Błąd z gotowym opisem dla administratora."""
+
+
+class LoginError(AdminError):
+    """Serwer nie przyjął loginu i hasła. Nie ponawiać samemu: każda zła próba wydłuża przerwę."""
 
 
 # --- blokady adresów IP: wspólne dla serwera i obu okien (0.4.0.8) ------------------
@@ -84,6 +92,11 @@ def ban_time_text(seconds):
         days, rest = divmod(math.ceil(minutes / 60), 24)
         text, unit = f"{days} dni", "godz."
     return text + (f" {rest} {unit}" if rest else "")
+
+
+def pause_text(seconds):
+    """Przerwa po złym haśle: „23 s”, „5 min”, „24 godz.”."""
+    return f"{math.ceil(seconds)} s" if seconds <= 60 else ban_time_text(seconds)
 
 
 def parse_ip(text):
@@ -194,15 +207,15 @@ def call(host, port, login, password, command, **data):
             send_message(sock, {"login": login, "liczba": client_nonce.hex(), "dowod": login_proof(key, "gosc", *args)})
             answer = receive_message(sock, HELLO_LIMIT)
             if "blad" in answer:
-                raise AdminError(str(answer["blad"]))
+                raise LoginError(str(answer["blad"]))
             if not hmac.compare_digest(str(answer.get("dowod")).encode("utf-8"), login_proof(key, "serwer", *args).encode("utf-8")):
                 raise AdminError("Ten serwer nie zna hasła administratora, więc to nie jest Twój serwer. Niczego nie wysłano.")
             sock.settimeout(COMMAND_TIME)
             send_message(sock, {**data, "polecenie": command})
             answer = receive_message(sock, MESSAGE_LIMIT)
     except (OSError, ValueError, KeyError, TypeError) as exc:      # ssl.SSLError to też OSError
-        raise AdminError(f"Serwer przerwał połączenie ({exc}). Po {WRONG_LOGINS} złych hasłach nie przyjmuje administratora "
-                         f"z tego adresu przez {LOGIN_PAUSE / 60:.0f} minut.") from None
+        raise AdminError(f"Serwer przerwał połączenie ({exc}). Spróbuj jeszcze raz za chwilę. Serwer w wersji do 0.5.4.1 robi tak przez 15 minut "
+                         "po 5 złych hasłach.") from None
     if "blad" in answer:
         raise AdminError(str(answer["blad"]))
     return answer
@@ -220,6 +233,27 @@ def login_problem(login, password):
     return ""
 
 
+def login_pause(wrong):
+    """Ile sekund przerwy po tylu złych hasłach z rzędu."""
+    return LOGIN_PAUSES[min(wrong, len(LOGIN_PAUSES)) - 1]
+
+
+class Guest:
+    """Połączenie, które jeszcze się nie zalogowało."""
+
+    def __init__(self, ip, sock):
+        self.ip, self.sock = ip, sock
+        self.talks = False                          # dokończył powitanie TLS, więc to raczej nie zajmowanie miejsca
+        self.gone = False                           # ustąpił miejsca
+
+    def cut(self):
+        self.gone = True
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 class AdminServer:
     """Przyjmuje administratora na porcie TCP. execute(polecenie, dane, kto) -> odpowiedź; AdminError = opis błędu."""
 
@@ -228,9 +262,10 @@ class AdminServer:
         self.context, self.certificate = certyfikat.server_context()
         self.salt = secrets.token_bytes(16)
         self.key = login_key(password, self.salt)
-        self.lock = threading.Lock()                # strzeże wrong i open
-        self.wrong = {}                             # IP -> [ile złych haseł, kiedy ostatnie]
-        self.open = []                              # adresy IP trwających połączeń
+        self.lock = threading.Lock()                # strzeże wrong, guests i friends
+        self.wrong = {}                             # IP -> [ile złych haseł z rzędu, do kiedy przerwa]
+        self.guests = []                            # Guest: połączenia przed zalogowaniem, od najstarszego
+        self.friends = set()                        # adresy IP, z których administrator już się logował: ustępują miejsca na końcu
         self.closed = False
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
@@ -239,7 +274,7 @@ class AdminServer:
             else:                                            # Linux: port od razu wolny po restarcie usługi
                 self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.sock.bind((address or "0.0.0.0", port))
-            self.sock.listen(16)
+            self.sock.listen(128)
         except OSError:
             self.sock.close()
             raise
@@ -257,30 +292,62 @@ class AdminServer:
                 time.sleep(0.2)                     # np. chwilowy brak wolnych gniazd
                 continue
             ip = addr[0]
+            guest = Guest(ip, raw)
             with self.lock:
-                room = len(self.open) < CONNECTIONS and self.open.count(ip) < PER_ADDRESS and not self._paused(ip)
-                if room:
-                    self.open.append(ip)
-            if not room:
+                self._make_room(ip)
+                self.guests.append(guest)
+            try:
+                threading.Thread(target=self._serve, args=(raw, guest), daemon=True).start()
+            except RuntimeError:                    # system nie daje więcej wątków: przepada to jedno połączenie
                 raw.close()
-                continue
-            threading.Thread(target=self._serve, args=(raw, ip), daemon=True).start()
+                self._leave(guest)
 
-    def _paused(self, ip):
+    def _make_room(self, ip):
+        """Miejsce dla nowego połączenia. Ustępuje ktoś z adresu, który trzyma ich najwięcej, najpierw ten, kto w ogóle się nie odzywa,
+        potem najstarszy. Administrator ma jedno połączenie i od razu się loguje, więc wypada z kolejki ostatni."""
+        same = [g for g in self.guests if g.ip == ip]
+        if len(same) >= PER_ADDRESS:
+            victims = same
+        elif len(self.guests) >= WAITING:
+            victims = self.guests
+        else:
+            return
+        count = collections.Counter(g.ip for g in self.guests)
+        victim = min(victims, key=lambda g: (g.ip in self.friends, -count[g.ip], g.talks))      # min bierze najstarsze z równych
+        self.guests.remove(victim)
+        victim.cut()
+
+    def _leave(self, guest):
+        with self.lock:
+            if guest in self.guests:
+                self.guests.remove(guest)
+
+    def _pause_left(self, ip):
+        """Ile sekund ten adres musi jeszcze poczekać po złym haśle; 0 = może się logować."""
         entry = self.wrong.get(ip)
-        if entry and time.monotonic() - entry[1] > LOGIN_PAUSE:
-            del self.wrong[ip]
-            entry = None
-        return bool(entry) and entry[0] >= WRONG_LOGINS
+        return max(0.0, entry[1] - time.monotonic()) if entry else 0.0
 
-    def _serve(self, raw, ip):
-        sock, watchdog = raw, None
+    def _count_wrong(self, ip):
+        """Kolejne złe hasło z tego adresu. Zwraca, ile sekund trwa przerwa."""
+        entry = self.wrong.pop(ip, [0, 0.0])         # pop: ostatnio używane są na końcu
+        if len(self.wrong) >= WRONG_MEMORY:
+            del self.wrong[next(iter(self.wrong))]
+        pause = login_pause(entry[0] + 1)
+        self.wrong[ip] = [entry[0] + 1, time.monotonic() + pause]
+        return pause
+
+    def _serve(self, raw, guest):
+        sock, watchdog, ip = raw, None, guest.ip
         try:
             raw.settimeout(LOGIN_TIME)
-            sock = self.context.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
+            guest.sock = sock = self.context.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
+            if guest.gone:                          # ustąpił miejsca, zanim ten wątek ruszył
+                return
             watchdog = self._watchdog(sock, LOGIN_TIME)
             sock.do_handshake()
+            guest.talks = True
             if self._check_login(sock, ip):
+                self._leave(guest)                  # zalogowany nie zajmuje już miejsca w kolejce
                 watchdog.cancel()
                 watchdog = self._watchdog(sock, COMMAND_TIME)
                 sock.settimeout(COMMAND_TIME)
@@ -291,8 +358,7 @@ class AdminServer:
             if watchdog is not None:
                 watchdog.cancel()
             sock.close()
-            with self.lock:
-                self.open.remove(ip)
+            self._leave(guest)
 
     @staticmethod
     def _watchdog(sock, seconds):
@@ -313,22 +379,20 @@ class AdminServer:
         msg = receive_message(sock, HELLO_LIMIT)
         args = self.login, self.salt, nonce, bytes.fromhex(msg["liczba"]), self.certificate
         good = hmac.compare_digest(str(msg.get("dowod")).encode("utf-8"), login_proof(self.key, "gosc", *args).encode("utf-8"))
+        text = ""
         with self.lock:
-            if self._paused(ip):                    # kilka prób naraz z jednego adresu
-                good, text = False, "Za dużo złych haseł."
+            left = self._pause_left(ip)
+            if left:                                # w czasie przerwy nie przyjmujemy nawet dobrego hasła i nie mówimy, czy było dobre
+                text = f"Po złym haśle trzeba poczekać. Następna próba za {pause_text(left)}."
             elif good:
                 self.wrong.pop(ip, None)
+                self.friends.add(ip)
             else:
-                if len(self.wrong) > 1000:
-                    self.wrong = {k: v for k, v in self.wrong.items() if time.monotonic() - v[1] < LOGIN_PAUSE}
-                entry = self.wrong.setdefault(ip, [0, 0.0])
-                entry[0], entry[1] = entry[0] + 1, time.monotonic()
-                left = WRONG_LOGINS - entry[0]
-                text = "Zły login albo hasło administratora. " + (f"Pozostałe próby: {left}." if left > 0 else
-                                                                  f"Następna próba za {LOGIN_PAUSE / 60:.0f} minut.")
-        if not good:
-            self.log(f"Zarządzanie: nieudane logowanie z {ip}")
-            send_message(sock, {"blad": text})
+                pause = pause_text(self._count_wrong(ip))
+                text = f"Zły login albo hasło administratora. Następna próba za {pause}."
+                self.log(f"Zarządzanie: nieudane logowanie z {ip}, złych prób z rzędu: {self.wrong[ip][0]}, przerwa {pause}")
+        if text:
+            send_message(sock, {"blad": text.replace("..", ".")})
             return False
         send_message(sock, {"dowod": login_proof(self.key, "serwer", *args)})
         return True
@@ -399,13 +463,16 @@ class Commands:
     # --- gracze i komendy (0.3.0.25) ------------------------------------------
     def players(self, _data, who):
         """Lista graczy i blokad. „ja” = gracz ma ten sam adres IP co administrator, np. gra w tym samym domu.
-        „czas” = ten serwer umie blokować na czas (0.4.0.8)."""
+        „czas” = ten serwer umie blokować na czas (0.4.0.8), „wyszli” i „wyciszeni” – od 0.5.5.0."""
         with self.host.lock:
             game = self.host.game
-            people = [{"nr": p.id, "nick": p.name, "ip": p.addr[0], "fragi": p.score, "zgony": p.deaths, "ja": p.addr[0] == who}
+            people = [{"nr": p.id, "nick": p.name, "ip": p.addr[0], "fragi": p.score, "zgony": p.deaths, "ja": p.addr[0] == who, "vip": p.vip,
+                       "cisza": game.mutes.holds(p)}
                       for p in game.humans()]
             nicks, ips = list(game.banned.names), [dict(entry) for entry in game.banned_ips.entries]
-        return {"stan": self.status(None, who), "gracze": people, "nicki": nicks, "ip": ips, "czas": 1}
+            left = [{**entry, "ja": entry["ip"] == who} for entry in game.left.recent()]
+            muted = [{"nick": m.nick, "ip": m.ip} for m in game.mutes.active()]
+        return {"stan": self.status(None, who), "gracze": people, "nicki": nicks, "ip": ips, "czas": 1, "wyszli": left, "wyciszeni": muted}
 
     def console(self, data, who):
         """Komenda taka jak w konsoli serwera (kick, ban, map…)."""
@@ -464,7 +531,7 @@ class Commands:
         changes = []
         for s in SETTINGS:
             if values[s.name] != before[s.name]:
-                changes.append(f"{s.name}: " + (("ustawione nowe" if values[s.name] else "usunięte") if s.name == "haslo" else
+                changes.append(f"{s.name}: " + (("ustawione nowe" if values[s.name] else "usunięte") if s.name in ("haslo", "haslo_vip") else
                                                 f"{s.to_text(before[s.name]) or 'puste'} → {s.to_text(values[s.name]) or 'puste'}"))
         self._log(who, "nowy serwer.cfg (" + ("; ".join(changes) or "bez zmian w ustawieniach") + ")")
         # port i adres zostają stare, więc uwagi do nich nic by nie wniosły
@@ -482,6 +549,9 @@ class Commands:
             out.append(f"Na mapie „{values['mapa']}” nie da się grać w trybie „{MODE_NAMES[values['tryb']].lower()}”, "
                        "więc serwer wystartuje z inną mapą.")
         out += self.host.vote_problems(values["mapy_losowane"])
+        problem = vip_problem(values["haslo_vip"], values["haslo"])
+        if problem:
+            out.append(f"Wejście VIP nie będzie działać: {problem}.")
         if not values["haslo"]:
             out.append("Serwer jest bez hasła do gry (haslo): może wejść każdy, kto zna adres.")
         return out

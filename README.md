@@ -75,7 +75,7 @@ z `/SILENT /uruchomgre=1`. Do pominiętej albo odłożonej wersji wraca się prz
 2. Nowe wydanie: tag `v<wersja>`, np. `v0.4.0.0`, i w **Assets** pliki, bez zmiany nazw:
    - `MiskiLL-Instalator-<wersja>.exe`,
    - `MiskiLL-Aktualizacja.json` (bez niego gry nie zobaczą nowej wersji),
-   - `MiskiLL-Serwer-Linux-<wersja>.zip` i `MiskiLL-Serwer-Windows-<wersja>.zip`.
+   - `MiskiLL-Serwer-Internetowy-Linux-<wersja>.zip` i `MiskiLL-Serwer-Internetowy-Windows-<wersja>.zip`.
 3. Zostaw zaznaczone „Set as the latest release”. Wersję próbną oznacz „Set as a pre-release”, wtedy gry jej nie zaproponują.
 4. Po publikacji uruchom `python aktualizacja.py --sprawdz`. Pobiera wydanie tak samo jak gra i mówi, czy wszystko się zgadza.
 
@@ -103,7 +103,7 @@ Ursina jest potrzebna tylko klientowi. Serwer potrzebuje CustomTkintera (okno se
 ### Sam serwer (Linux, Windows Server)
 
 Na wynajętym komputerze (VPS) nie trzeba instalować gry. `python serwer/buduj_paczki.py` robi dwie małe paczki z samym
-serwerem i mapami: `MiskiLL-Serwer-Linux-<wersja>.zip` i `MiskiLL-Serwer-Windows-<wersja>.zip`. W każdej jest `CZYTAJ.txt`
+serwerem i mapami: `MiskiLL-Serwer-Internetowy-Linux-<wersja>.zip` i `MiskiLL-Serwer-Internetowy-Windows-<wersja>.zip`. W każdej jest `CZYTAJ.txt`
 z instrukcją instalacji i aktualizacji. Potrzebny jest tylko Python 3.11 lub nowszy.
 
 `python zmierz_serwer.py` (jest też w paczkach) sprawdza w ok. 2 minuty, czy komputer wystarczy na serwer.
@@ -123,7 +123,7 @@ Ten katalog można też po prostu skopiować na inny komputer i uruchomić `Misk
 **Dziennik:** gra i serwer w wersji .exe nie mają okna konsoli. Komunikaty i błędy zapisują się
 w `%APPDATA%\MiskiLL\gra.log` i `serwer.log` (ze źródeł – także w konsoli). Plik większy niż 1 MB staje się
 `gra.1.log` (starszy jest kasowany), więc na dysku leżą najwyżej ok. 2 MB na program (`dziennik.py`), nawet gdy do tego samego pliku piszą dwa programy.
-W dzienniku serwera są adresy IP graczy, więc nie publikuj go. Po 7 dniach zaczyna się od nowa, a poprzedni znika po
+W dzienniku serwera są nazwy i adresy IP graczy (treści wiadomości nie ma), więc nie publikuj go. Po 7 dniach zaczyna się od nowa, a poprzedni znika po
 następnych 7.
 Gdy gra .exe zakończy się błędem, okienko podaje ścieżkę do dziennika.
 Gra zapisuje tam też wiersze `EKRAN […]` (DPI, monitory, rozmiar okna) – przy kłopotach z pełnym
@@ -161,22 +161,24 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    Blokada nicku z numerem („Miś 2”) nie wpuści też „Misia” – to ta sama rodzina nicków.
    **Nicki bez powtórzeń:** gdy nick jest już zajęty (albo prawie taki sam), serwer dopisuje numer
    („Miś 2”); przedrostek „Bot-” mają tylko boty – gra nie przyjmuje takiej nazwy (od 0.4.0.7),
-   a serwer i tak go zdejmuje („Bot-Panda” → „Panda”). Zablokowany nick z dopisanym „Bot-” dalej jest zablokowany.
+   a serwer i tak go zdejmuje („Bot-Panda” → „Panda”). Tak samo znikają słowa „Admin”, „Administrator” i „Moderator” oraz nazwa „Serwer”. Zablokowany nick z dopisanym „Bot-” dalej jest zablokowany.
    Gdy nick się zwolni, „Miś 2” sam wraca do nicku „Miś”.
    **Przedrostek „Bot-”:** w oknie serwera pole „Przedrostek „Bot-” przed imionami botów” (albo opcja
    `--przedrostek tak|nie`, w `serwer.cfg`: `przedrostek`). Bez przedrostka boty nazywają się „Gumiś”,
    „Mariola”…; gracz, który chce imię bota, dostaje je – ten bot ustępuje mu miejsca pierwszy. Imion botów jest 16
    (`ai.BOT_NAMES`) – tyle, ile miejsc w grze.
-   **Drużyny (każdy tryb poza „każdy na każdego”):** przełącznik „Przydział do drużyn:” w oknie serwera (albo opcja
-   `--druzyny auto|wybor`, w `serwer.cfg`: `druzyny`). „Autobalans” – drużyny dobiera serwer;
-   „Wybierają gracze” – gra pyta o drużynę przy wejściu, a w menu Esc można ją zmienić. Zasady – niżej, w „Zasady trybu CTF”.
-   **Według skuteczności:** suwak pod przełącznikiem (albo opcja `--wyrownywanie N`, w `serwer.cfg`: `wyrownywanie`), tylko
-   z „Autobalansem”. Co 5–20 meczów serwer dzieli graczy na drużyny o podobnej sile. Szczegóły – niżej, w „Zasady trybu CTF”.
+   **Drużyny (każdy tryb poza „każdy na każdego”):** w oknie serwera są dwa niezależne przełączniki Tak/Nie.
+   „Drużyny wybierają użytkownicy” (opcja `--druzyny wybor|auto`, w `serwer.cfg`: `druzyny`): „Tak” – gra pyta o drużynę
+   przy wejściu, a w menu Esc można ją zmienić; „Nie” – drużyny dobiera serwer.
+   „Autobalans” (opcja `--wyrownywanie N`, w `serwer.cfg`: `wyrownywanie`): „Tak” – co 5–20 meczów (suwak) serwer wyrównuje
+   skuteczność drużyn, także wtedy, gdy wybierają je użytkownicy. Liczebność drużyn (ludzie i boty) zawsze różni się najwyżej o 1.
+   Szczegóły – niżej, w „Zasady trybu CTF”.
    **Powrót po awarii:** gdy gra się wysypie albo zostanie zamknięta bez wychodzenia z menu,
    a gracz od razu uruchomi ją znowu z tym samym nickiem, dostaje z powrotem swojego misia (wynik, drużyna,
    miejsce na mapie) – zamiast nowego misia z numerem obok „ducha”.
    **Konsola (`--konsola`):** komendy nazwane jak w innych strzelankach. Te same działają w oknie „Serwer w internecie” (pole „Komenda”) i w konsoli w grze (klawisz `~`).
-   `status` (lista graczy z numerami), `kick <nr|nick>`, `ban <nr|nick>`, `banip <nr|IP> [czas]`, `unban <nick|IP>`, `banlist`, `maps [tryb]`,
+   `status` (lista graczy z numerami), `kick <nr|nick>`, `ban <nr|nick>`, `banip <nr|IP> [czas]`, `unban <nick|IP>`, `banlist`, `last` (kto niedawno wyszedł),
+   `mute <nr|nick> [czas]`, `unmute <nr|nick>`, `czat [tak|nie]`, `maps [tryb]`,
    `map <nr|mapa> [tryb]`, `mode <ctf|tdm|dm|bomb>`, `restart`, `quit`, `help`. Komendy `limit_wejsc`, `limit_wiadomosci`, `limit_graczy` i `limit_z_adresu`
    bez liczby pokazują limit, a z liczbą zmieniają go od razu i zapisują w `serwer.cfg`. Nick z samych cyfr wpisuje się w cudzysłowie: `kick "5"`.
    `kick` nie blokuje: gracz może wrócić. `map` i `mode` zmieniają grę od razu, bez restartu, i nie zapisują nic w `serwer.cfg`. `restart` czyta `serwer.cfg` od nowa.
@@ -186,7 +188,7 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    pozwala odblokować nick albo dopisać go ręcznie. Lista leży w `zablokowane.json` obok `serwer.cfg`.
    Uszkodzony plik z blokadami (także `zablokowane_ip.json`) serwer odkłada z dopiskiem `.zepsute` i pisze o tym w dzienniku.
    **Blokowanie adresów IP:** dla graczy, którzy notorycznie łamią zasady. Kliknięcie gracza
-   na liście pyta: „Zablokuj nick”, „Zablokuj IP”, „Nick i IP” albo „Wyrzuć” (bez blokady; lista graczy pokazuje adres IP każdego
+   na liście pyta: „Zablokuj nick”, „Zablokuj IP”, „Nick i IP”, „Wycisz” (gra dalej, ale nikt nie widzi jego wiadomości) albo „Wyrzuć” (bez blokady; lista graczy pokazuje adres IP każdego
    człowieka). Zablokowany komputer nie wejdzie pod żadną nazwą i widzi „Ten komputer ma zakaz gry na tym
    serwerze!” (od razu, mapy też nie dostaje). Przycisk **Zablokowane IP** pokazuje listę (adres, nick
    gracza w chwili blokady, data), pozwala odblokować adres albo dopisać go ręcznie – pojedynczy adres
@@ -221,8 +223,8 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    python server.py --boty-same 15 # podkładanie bomby: tyle sekund boty grają po odpadnięciu wszystkich ludzi (domyślnie 20)
    python server.py --fragi 20     # każdy na każdego do 20 fragów (domyślnie 15)
    python server.py --przedrostek nie   # boty bez przedrostka „Bot-” („Gumiś” zamiast „Bot-Gumiś”)
-   python server.py --druzyny wybor     # drużyny wybierają gracze (auto = dobiera serwer)
-   python server.py --wyrownywanie 10   # co 10 meczów (5–20) drużyny o podobnej skuteczności graczy (0 = nie)
+   python server.py --druzyny wybor     # drużyny wybierają użytkownicy (auto = dobiera serwer)
+   python server.py --wyrownywanie 10   # autobalans: co 10 meczów (5–20) drużyny o podobnej skuteczności (0 = nie)
    python server.py --bezczynnosc 60   # wyrzucaj stojących bez ruchu po 60 s (domyślnie 30, 0 = nigdy)
    python server.py --adres 127.0.0.1   # tylko gry z tego komputera (domyślnie z całej sieci)
    python server.py --port 28000   # inny port UDP na to uruchomienie (na stałe: serwer.cfg albo okno serwera)
@@ -247,9 +249,11 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    Po logo pokazuje się **karta wyboru serwera**:
    - **Sieć lokalna** – serwery w domu (nazwa serwera, komputer, mapa, tryb, liczba misiów). Pojawiają się same, a kliknięcie łączy z serwerem.
      Jasnozielony czeka na graczy, a jasnoczerwony ma inną wersję, z którą ta gra nie zagra.
-   - **Internet** – u góry „Dodaj nowy serwer”: IP (albo nazwa), port (zwykle 27960) i hasło, jeśli serwer je ma. **Sprawdź** pyta serwer,
-     a gdy wszystko jest w porządku, zmienia się w zielone **Dodaj**. Niżej są zapamiętane serwery (do 30) z nazwą, adresem i mapą: jasnozielony odpowiada,
-     jasnoczerwony nie. Kliknięcie wiersza albo **Połącz** wchodzi do gry, są też **Modyfikuj** i **Usuń** (kliknij dwa razy).
+   - **Internet** – lista serwerów z nazwą, adresem i mapą: najpierw Twoje zapamiętane (do 30), potem włączone serwery ze wspólnej listy.
+     Jasnozielony czeka na graczy, zielony z odcieniem czerwieni i dopiskiem „(hasło)” wymaga hasła, a jasnoczerwony nie odpowiada albo ma inną wersję.
+     Kliknięcie wiersza albo **Połącz** wchodzi do gry, **Zapamiętaj** dopisuje serwer do Twoich, a przy Twoich są **Modyfikuj** i **Usuń** (kliknij dwa razy).
+     Serwer spoza listy dodaje się u góry: IP (albo nazwa), port (zwykle 27960) i hasło, jeśli serwer je ma. **Sprawdź** pyta serwer,
+     a gdy wszystko jest w porządku, zmienia się w zielone **Dodaj**.
 
    Kartę otwiera też menu Esc → **Zmień serwer**. Gdy z serwerem nie da się połączyć, gra sama do niej wraca.
    Jeśli powodem jest inna wersja, karta mówi, kto ma pobrać nową, a przycisk „Otwórz stronę” otwiera stronę z grą.
@@ -259,6 +263,9 @@ Numer wersji i autor są w `wersja.txt`; numer wersji w kodzie to `GAME_VERSION`
    Uszkodzony pakiet (np. od serwera z innej wersji) gra pomija i działa dalej.
    **Hasło serwera:** gra pyta o nie przy wejściu i zapamiętuje je dla tego adresu w `ustawienia.json` (zwykłym tekstem).
    Hasło w skrócie widzi każdy, kto używa tego komputera.
+   **Hasło VIP:** gdy serwer jest pełny, a jego administrator ustawił `haslo_vip`, gra pokazuje „Serwer zapchany” i prosi o nie. VIP wchodzi na miejsce losowego
+   gracza, który nie jest VIP-em. Hasło VIP można wpisać też w czasie gry (menu Esc → **Mam hasło VIP**), a gra je zapamiętuje, dopóki administrator go nie zmieni.
+   VIP ma po nazwie dopisek, np. „Stanisław[VIP]”. Daje go tylko serwer: z wpisanej nazwy słowo „VIP” znika.
 3. Firewall musi przepuszczać **UDP 27960** (gra; po zmianie portu – nowy port) i **UDP 27961** (wyszukiwanie serwera).
    Windows zwykle zapyta o to przy pierwszym uruchomieniu – zezwól dla sieci prywatnej.
 
@@ -281,10 +288,13 @@ Własne mapy („Moje mapy”) są wspólne; inny folder na nie podaje zmienna `
 | `nazwa` | do 24 znaków | losowa | nazwa na liście serwerów w grze; pusta = serwer losuje nazwę z 8 liter i wpisuje ją do pliku |
 | `adres` | adres IP tego komputera | puste | na którym adresie serwer przyjmuje graczy; puste = na każdym, `127.0.0.1` = tylko gry z tego komputera |
 | `rozglaszaj` | `tak`, `nie` | `tak` (paczki serwera: `nie`) | czy serwer co sekundę ogłasza się w sieci lokalnej, żeby gry znalazły go same; na VPS niepotrzebne |
+| `lista_internet` | `tak`, `nie` | `nie` (paczki serwera pytają, domyślnie `tak`) | czy serwer bez okna, otwarty na internet, ma być na [wspólnej liście](#lista-serwerów-w-internecie) w grze; serwer z oknem pomija to ustawienie |
 | `haslo` | do 40 znaków | puste | hasło do serwera (puste = bez hasła) |
+| `haslo_vip` | 8–40 znaków, inne niż `haslo` | puste | kto je zna, wejdzie także na pełny serwer, na miejsce losowego gracza bez VIP; VIP-a nie dotyczy `limit_z_adresu` (puste = bez VIP-ów) |
 | `limit_graczy` | 1–32 | 16 | ilu ludzi może grać naraz |
 | `limit_z_adresu` | 1–32 | 4 | ilu ludzi może grać naraz z jednego adresu IP (gier z komputera serwera to nie dotyczy) |
 | `limit_wejsc` | 0–20 | 1 | wejścia do gry na minutę z jednego adresu IP, na każde miejsce z `limit_z_adresu`; zapas wystarcza na dwie minuty, więc przy 1 i 4 miejscach jest 8 wejść od razu, a potem 4 na minutę (0 = bez limitu); powrót po zerwanym połączeniu się nie liczy |
+| `czat` | `tak`, `nie` | `tak` | czy gracze mogą pisać do siebie wiadomości (klawisz T) |
 | `limit_wiadomosci` | 1–20 | 4 | ile wiadomości jeden gracz może wysłać w 8 sekund |
 | `mapa` | plik z folderu `mapy`, `moje/…`, `pobrane/…` albo pełna ścieżka | `lesna_polana_32_21.json` | mapa na start |
 | `mapy_losowane` | nazwy plików map po przecinku | puste | mapy, z których losuje głosowanie po rundzie (puste = wszystkie) |
@@ -295,8 +305,8 @@ Własne mapy („Moje mapy”) są wspólne; inny folder na nie podaje zmienna `
 | `rundy` | 1–20 | 5 | podkładanie bomby: ile wygranych rund daje wygrany mecz |
 | `wybuch` | 15–180 | 30 | podkładanie bomby: po ilu sekundach od podłożenia wybucha bomba |
 | `boty_same` | 5–120 | 20 | podkładanie bomby: po ilu sekundach od odpadnięcia ostatniego człowieka odpadają też boty |
-| `druzyny` | `auto`, `wybor` | `auto` | przydział do drużyn: serwer albo gracze |
-| `wyrownywanie` | 0, 5–20 | 0 | co ile meczów podzielić graczy według skuteczności (0 = nigdy); gdy włączone, `druzyny` działa jak `auto` |
+| `druzyny` | `auto`, `wybor` | `auto` | czy drużyny wybierają użytkownicy: `wybor` = tak, `auto` = nie, dobiera je serwer |
+| `wyrownywanie` | 0, 5–20 | 0 | autobalans: co ile meczów wyrównać skuteczność drużyn (0 = bez autobalansu); działa przy obu wartościach `druzyny` |
 | `boty` | 0–16 | 6 | miejsca dla botów |
 | `poziom` | 1–100 | 30 | celność botów w procentach |
 | `przedrostek` | `tak`, `nie` | `tak` | „Bot-” przed imionami botów |
@@ -316,6 +326,19 @@ Własne mapy („Moje mapy”) są wspólne; inny folder na nie podaje zmienna `
 - Listy blokad (`zablokowane.json`, `zablokowane_ip.json`) są osobno, w folderze ustawień (albo w folderze z `--dane`).
 - Wyniki graczy (`statystyki.json`) leżą obok `serwer.cfg`. Skasowanie tego pliku przy wyłączonym serwerze zeruje statystyki.
 
+### Lista serwerów w internecie
+
+- **Skąd się bierze:** serwer zgłasza się co ok. 5 minut do małego programu w usłudze Cloudflare, a gra po kliknięciu „Internet” pobiera stamtąd listę adresów
+  i sama pyta każdy serwer o nazwę, mapę i hasło. Serwer, który zamilknie, znika z listy po 15 minutach.
+- **Kto się zgłasza:** tylko serwer z paczki (Linux, Windows Server) otwarty na internet, z `lista_internet "tak"`. Serwer z hasłem też jest na liście. Serwer
+  uruchomiony z okna, w domu, nie wysyła niczego.
+- **Zgoda administratora:** włączając tę opcję, zgadzasz się, że adres IP i port serwera trafiają do Cloudflare i widzi je każdy. Instalator paczki o to pyta,
+  a `lista_internet "nie"` i ponowny start serwera to wyłączają.
+- **Dla graczy:** po kliknięciu „Internet” gra łączy się z GitHubem (adres listy), z Cloudflare i z serwerami z listy, więc widzą one Twój adres IP.
+  Samo włączenie gry i zakładka „Sieć lokalna” nie łączą się z listą.
+- **Gdy lista nie działa:** gra pokazuje ostatnią zapamiętaną, a serwery zapamiętane i sieć lokalna działają bez zmian.
+- Program listy: `cloudflare/spis.js`, uruchomienie krok po kroku (dla autora): `cloudflare/CZYTAJ.md`. Adres listy: `spis-serwerow.json`.
+
 ### Zdalne zarządzanie serwerem (np. na VPS)
 
 Przycisk **„Serwer w internecie…”** w oknie serwera otwiera zarządzanie serwerem na innym komputerze: zmiana i wgranie `serwer.cfg`,
@@ -327,10 +350,11 @@ serwerem z domu”).
 - Działa z serwerem bez okna (`--konsola`), który ma w `serwer.cfg` ustawione `admin_login` i `admin_haslo`, na porcie **TCP** o tym samym
   numerze co port gry. Bez nich port TCP jest zamknięty.
 - Połączenie szyfruje TLS 1.3. Hasło nie idzie przez sieć: obie strony dowodzą sobie, że je znają, a dowód jest związany z certyfikatem
-  połączenia, więc podstawiony serwer nic nie zyska. Po 5 złych hasłach z jednego adresu IP jest 15 minut przerwy.
+  połączenia, więc podstawiony serwer nic nie zyska. Po złym haśle ten adres IP czeka: po 1. i 2. błędzie 30 sekund,
+  po 3., 4. i 5. 5 minut, po każdym następnym dobę. Połączenia, które się nie logują, po 5 sekundach znikają i nie zajmą wszystkich miejsc.
 - `port`, `adres`, `admin_login` i `admin_haslo` zmienia się tylko na serwerze. Zdalny restart ich nie wczytuje, a we wgranym pliku są
   pomijane. Ustawienia, których w pliku brakuje, zostają bez zmian. Poprzedni plik zostaje jako `serwer.cfg.poprzedni`.
-- Zakładki „Gracze” i „Blokady”: lista graczy (odświeża się co 10 s), wyrzucanie, blokady nicków i adresów IP. Pole „Komenda” przyjmuje te same
+- Zakładki „Gracze” i „Blokady”: lista graczy (odświeża się co 10 s), gracze, którzy niedawno wyszli, wyciszanie, wyrzucanie, blokady nicków i adresów IP. Pole „Komenda” przyjmuje te same
   komendy co konsola serwera (`kick`, `ban`, `map`…); tylko `quit` z domu nie działa, bo wyłączonego serwera nie dałoby się włączyć.
 - **Konsola w grze:** klawisz `~` (pod Esc) otwiera konsolę administratora z tymi samymi komendami. Gra pyta o login i hasło administratora, trzyma je
   tylko w pamięci i zapomina po zamknięciu gry albo zmianie serwera. Na zaufanym komputerze komenda `remember` zapisuje je
@@ -532,15 +556,15 @@ Opcja `--name Uszatek` zmienia nazwę tylko na jedną grę.
 ## Zasady trybu CTF (przechwytywanie flagi)
 
 - Drużyny: **Brunatne** (baza po lewej) i **Polarne** (po prawej). Zależnie od ustawienia serwera dobiera je serwer
-  (autobalans) albo wybierają gracze: okienko przy wejściu (klawisze 1, 2, 3 = losowo; po 20 s wybiera serwer),
+  albo wybierają gracze: okienko przy wejściu (klawisze 1, 2, 3 = losowo; po 20 s wybiera serwer),
   a potem zmiana w menu Esc (miś wraca po 6 s w nowej bazie, bez zgonu na koncie).
-- Drużyny (ludzie i boty) różnią się najwyżej o 1 misia i żadna nie jest pusta. Przy autobalansie także sami ludzie są
-  podzieleni po równo; przy wyborze koledzy mogą grać razem przeciw botom. Gdy ktoś wyjdzie, serwer przenosi
+- Drużyny (ludzie i boty) różnią się najwyżej o 1 misia i żadna nie jest pusta. Gdy drużyny dobiera serwer, także sami ludzie
+  są podzieleni po równo; przy wyborze koledzy mogą grać razem przeciw botom, np. 2 ludzi przeciw 2 botom. Gdy ktoś wyjdzie, serwer przenosi
   jednego gracza do mniejszej drużyny: przy odrodzeniu, najpóźniej po 10 s, a do pustej drużyny od razu.
-- Balansowanie według skuteczności (domyślnie wyłączone): co 5–20 meczów, przed nową rundą, serwer dzieli graczy na dwie
-  drużyny o podobnej sile i przenosi jak najmniej osób. Liczą się fragi na minutę, fragi do zgonów i przechwycone flagi
-  z ostatnich meczów. Kto grał mniej niż 3 mecze albo 5 minut, dostaje średnią serwera. Gracz nie może wtedy zmienić
-  drużyny. Liczą się tylko mecze rozegrane do końca, a gracze bez nazwy („Wstydliwy”) nie mają statystyk.
+- Autobalans (domyślnie wyłączony): co 5–20 meczów, przed nową rundą, serwer dzieli graczy na dwie
+  drużyny o podobnej sile (liczą się ludzie i boty) i przenosi jak najmniej osób. Liczą się fragi na minutę, fragi do zgonów i przechwycone flagi
+  z ostatnich meczów. Kto grał mniej niż 3 mecze albo 5 minut, dostaje średnią serwera. Działa także
+  wtedy, gdy drużyny wybierają gracze. Liczą się tylko mecze rozegrane do końca, a gracze bez nazwy („Wstydliwy”) nie mają statystyk.
 - Podejdź do flagi wroga, żeby ją porwać, i donieś ją na podest swojej bazy.
   Punkt liczy się tylko wtedy, gdy wasza flaga stoi w bazie.
 - Zabity miś gubi flagę. Dotknij własnej leżącej flagi, a wróci do bazy; nietknięta wraca sama po 20 s.
@@ -740,6 +764,7 @@ Numer protokołu to `PROTOCOL_VERSION` w `common.py` (teraz 25). Gra i serwer mu
 - `tryby.py` – zasady wszystkich trybów gry: punkty, flagi, rundy, bomba, koniec meczu.
 - `siec.py` – wyszukiwanie serwerów w LAN: beacon serwera (co 1 s na 255.255.255.255 i adres rozgłoszeniowy
   każdej karty sieciowej; z wersją gry i protokołu, nazwą komputera, mapą, trybem) i lista serwerów w grze; sprawdzanie serwerów z internetu (`ServerProbe`).
+- `spis.py` – wspólna lista serwerów w internecie: zgłaszanie serwera i pobieranie listy w grze; `cloudflare/` – program tej listy, `spis-serwerow.json` – jej adres.
 - `serwer_okno.py` – okno serwera (CustomTkinter): ustawienia, [Restart], gracze, blokowanie nicków i dziennik.
 - `serwer_cfg.py` – plik ustawień serwera `serwer.cfg`: lista ustawień z zakresami i opisami, czytanie, zapis samych zmian.
 - `zarzadzanie.py` – zdalne zarządzanie: połączenie, logowanie i polecenia (strona serwera i administratora); `certyfikat.py` – jednorazowy
@@ -820,7 +845,7 @@ i [Licencja.txt](Licencja.txt) (polskie tłumaczenie, wyłączenie odpowiedzialn
 Copyright (c) 2026 Krzysztof Markowski. Kod źródłowy: repozytorium **MiskiLL** na GitHubie.
 
 Użyte biblioteki zachowują własne licencje: Ursina (MIT), Panda3D (zmodyfikowana BSD, z bibliotekami
-zewnętrznymi m.in. na LGPL), Pillow (MIT-CMU), PyInstaller (GPL z wyjątkiem dla budowanych programów) i inne.
+zewnętrznymi m.in. na LGPL), CustomTkinter (MIT), Pillow (MIT-CMU), PyInstaller (GPL z wyjątkiem dla budowanych programów) i inne.
 
 
 Autor: Krzysztof Markowski (StaryDooh)

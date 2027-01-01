@@ -68,11 +68,15 @@ class Block(Entity):
         self.names = Text("", parent=self, origin=(-0.5, 0.5), scale=self.SCALE)
         self.numbers = [Text("", parent=self, x=x, origin=(0.5, 0.5), scale=self.SCALE) for x in self.COLUMNS]
 
+    @staticmethod
+    def names_text(rows):
+        return "\n".join(["Miś"] + [r[0] for r in rows])
+
     def fill(self, title, title_color, rows, what, shift):
         write(self.title, title)
         self.title.color = title_color
         top = -0.05 if title else 0.0
-        write(self.names, "\n".join(["Miś"] + [r[0] for r in rows]))
+        write(self.names, self.names_text(rows))
         self.names.y = top
         for i, t in enumerate(self.numbers):
             t.position = (self.COLUMNS[i] + shift, top)
@@ -113,6 +117,10 @@ class ScoreBoard(Entity):
             half = len(rows) if len(rows) <= ROWS_IN_COLUMN else (len(rows) + 1) // 2
             lists = [("", color.white, part) for part in (rows[:half], rows[half:]) if part]
         shift = Block.OUT_NOTE if rounds else Block.THIRD if what else 0.0
+        # 0.5.4.1: nick z dopiskiem „[VIP]” bywa dłuższy niż miejsce na niego
+        for block, (_, _, rows) in zip(self.blocks, lists):
+            write(block.names, block.names_text(rows))
+            shift = max(shift, text_width(block.names) + 0.07 - Block.COLUMNS[0 if what else 1])
         step = Block.WIDTH + shift
         width = len(lists) * step + (len(lists) - 1) * self.GAP - (Block.WIDTH - Block.COLUMNS[-1])
         top = self.MARGIN + 0.075

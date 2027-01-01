@@ -35,6 +35,8 @@
 30. Trawa na piętrach (0.4.0.6): zapis i odczyt, ruch jak na każdej innej podłodze, odmowa dla starszej gry.
 31. Blokady adresów IP na czas i grup adresów (0.4.0.8): komendy, koniec blokady, zapis w pliku, oba okna.
 32. Zielona mgiełka (0.5.2.0): raz na rundę, tylko w czasie gry, zasłania przed botami, dochodzi do gier i mieści się w stanie.
+33. Lista serwerów w internecie (0.5.3.0) z udawanym spisem: zgłoszenia serwera, pobieranie i czyszczenie listy, pytanie przy instalacji.
+34. Hasło VIP (0.5.4.0): wejście na pełny serwer, kto traci miejsce, zgadywanie hasła, status VIP w czasie gry, starsze gry.
 
 Uruchomienie: python sprawdz_serwer.py [liczba losowych wiadomości]  – kod wyjścia 0 = dobrze, 1 = znaleziono błąd.
 Trwa ok. minuty, działa na wolnym porcie tego komputera i nie rusza ustawień ani list blokad (folder tymczasowy).
@@ -45,6 +47,7 @@ import contextlib
 import functools
 import glob
 import hashlib
+import http.client
 import http.server
 import importlib.util
 import io
@@ -75,7 +78,9 @@ import sejf  # noqa: E402
 import server  # noqa: E402
 import settings  # noqa: E402
 import siec  # noqa: E402
+import spis  # noqa: E402
 from common import GAME_PORT, MAP_MODES, MODE_BOMB, MODE_CTF, MODE_DM, MODE_TDM, PLAYER_FIELDS, TICK_RATE, PROTOCOL_VERSION, decode, encode, read_json, write_file, write_json  # noqa: E402
+import serwer_cfg  # noqa: E402
 from serwer_cfg import BY_NAME, ServerConfig  # noqa: E402
 from siec import BEACON_TYPE, AddressSearch, ServerFinder, ServerProbe, parse_address, password_key, password_proof, rejected_version, version_note  # noqa: E402
 from statystyki import PlayerStats, split_teams  # noqa: E402
@@ -522,6 +527,140 @@ def test_password():
         server.clock = real
 
 
+def test_vip():
+    """0.5.4.0: hasło VIP wpuszcza na pełny serwer na miejsce losowego gracza, który VIP-em nie jest."""
+    now = [1000.0]
+    real, server.clock = server.clock, lambda: now[0]
+    good = "misie-gora"
+
+    def make(**more):
+        game = server.GameServer(free_port(), mapa.builtin_map(), MODE_CTF, **{"vip_password": good, "max_players": 6, "bot_slots": 4, **more})
+        logs = []
+        game.log = logs.append
+        return game, replies(game), logs
+
+    def enter(game, out, ip, name, vip="", port=5000, **more):
+        """Ostatnia odpowiedź serwera dla tej gry."""
+        addr = (ip, port)
+        out.clear()
+        msg = {**hello(game, addr), "name": name, "sid": f"{name}{port}", **more}
+        if vip:
+            msg["vip"] = password_proof(password_key(vip), msg["k"])
+        game.handle(msg, addr)
+        return [m for m, to, _ in out if to == addr][-1]
+
+    def names(game):
+        return {p.name for p in game.humans()}
+
+    try:
+        game, out, logs = make()
+        strangers = {f"Obcy{i}" for i in range(6)}
+        first = [enter(game, out, f"10.0.1.{i}", f"Obcy{i}") for i in range(6)]
+        check(all(m["t"] == "welcome" and m["vip"] == "ask" for m in first), "zwykly gracz wchodzi i wie, ze serwer ma VIP-ow")
+        got = enter(game, out, "10.0.9.1", "Siodmy")
+        check((got["t"], got.get("full"), got.get("vip")) == ("reject", 1, "ask") and "pełny" in got["why"] and "home" not in got, "pelny serwer pyta o haslo VIP")
+        got = enter(game, out, "10.0.9.1", "Siodmy", "zle-haslo-vip")
+        check(got.get("vip") == "wrong" and names(game) == strangers, "zle haslo VIP nikogo nie wyrzuca")
+        # gra bez mapy: najpierw mapa, a miejsce zwalnia sie dopiero przy wejsciu
+        got = enter(game, out, "10.0.2.1", "Vip0", good, map="")
+        check(got["t"] == "map" and names(game) == strangers, "VIP bez mapy najpierw ja pobiera i nikt jeszcze nie traci miejsca")
+        bots = len(game.players) - len(game.humans())
+        got = enter(game, out, "10.0.2.1", "Vip0", good)
+        lost = strangers - names(game)
+        kicked = [m for m, to, _ in out if m.get("kick")]
+        check(got["t"] == "welcome" and got["vip"] == "ok" and len(lost) == 1 and len(game.humans()) == 6, "VIP wchodzi na miejsce jednego gracza")
+        check(len(kicked) == 2 and "VIP" in kicked[0]["why"] and len(kicked[0]["why"]) <= 120, "wyrzucony gracz widzi, dlaczego")
+        check(len(game.players) - len(game.humans()) == bots and lost.pop() in " ".join(logs), "liczba botow bez zmian, a w dzienniku jest slad")
+        # piecioro VIP-ow z jednego domu: limit_z_adresu (4) ich nie dotyczy
+        for i in range(1, 5):
+            enter(game, out, "10.0.2.1", f"Vip{i}", good, 5000 + i)
+        check({f"Vip{i}" for i in range(5)} < names(game) and len(game.humans()) == 6, "5 VIP-ow z jednego adresu IP: wyrzuconych 5 obcych")
+        enter(game, out, "10.0.2.9", "Vip5", good)
+        check(names(game) == {f"Vip{i}" for i in range(6)}, "VIP nigdy nie traci miejsca na rzecz VIP-a")
+        got = enter(game, out, "10.0.2.8", "Vip6", good)
+        check(got["t"] == "reject" and got.get("full") == 1 and "vip" not in got and len(game.humans()) == 6, "sami VIP-y: nastepny czeka")
+        check("Vip0[VIP]  (" in server.player_lines(game), "komenda status pokazuje VIP-ow")
+        # powrot z nowego portu (ta sama gra)
+        got = enter(game, out, "10.0.2.9", "Vip5", good, 6000, sid="Vip55000")
+        check(got["vip"] == "ok" and game.players["10.0.2.9", 6000].vip and len(game.humans()) == 6, "VIP po zerwanym polaczeniu dalej jest VIP-em")
+        close(game)
+
+        # kogo serwer wyrzuca: losowo
+        unlucky = set()
+        for _ in range(40):
+            game, out, logs = make(bot_slots=0)
+            for i in range(6):
+                enter(game, out, f"10.0.1.{i}", f"Obcy{i}")
+            enter(game, out, "10.0.2.1", "Vip", good)
+            unlucky |= strangers - names(game)
+            close(game)
+        check(len(unlucky) >= 4, f"miejsce traci losowy gracz (w 40 probach {len(unlucky)} roznych z 6)")
+
+        # status VIP w czasie gry, limit na adres i zgadywanie hasla
+        game, out, logs = make()
+        enter(game, out, "10.0.3.1", "Tata")
+        check(enter(game, out, "10.0.3.1", "Tata", "zle-haslo-vip")["vip"] == "wrong" and not game.players["10.0.3.1", 5000].vip, "zle haslo VIP w czasie gry")
+        check(enter(game, out, "10.0.3.1", "Tata", good)["vip"] == "ok" and enter(game, out, "10.0.3.1", "Tata")["vip"] == "ok", "haslo VIP mozna podac w czasie gry")
+        for i in range(1, 4):
+            enter(game, out, "10.0.3.1", f"Dom{i}", port=5000 + i)
+        got = enter(game, out, "10.0.3.1", "Dom4", port=5004)
+        check(got.get("home") == 1 and got["vip"] == "ask" and len(game.humans()) == 4, "pelny limit z adresu: tez mozna podac haslo VIP")
+        check(enter(game, out, "10.0.3.1", "Dom4", good, 5004)["t"] == "welcome" and len(game.humans()) == 5, "...i wtedy nikt nie traci miejsca")
+        enter(game, out, "10.0.1.1", "Obcy")
+        tries = [enter(game, out, "10.0.4.1", "Zgaduje", f"proba-haslo{i}").get("vip") for i in range(5)]
+        check(tries == ["wrong"] * 4 + ["wait"] and enter(game, out, "10.0.4.1", "Zgaduje", good)["vip"] == "wait", "5 zlych hasel VIP: przerwa")
+        check(enter(game, out, "10.0.4.1", "Zgaduje")["vip"] == "ask", "przerwa nie dotyczy tych, ktorzy hasla VIP nie podaja")
+        say(game, {"t": "bye"}, ("10.0.1.1", 5000))
+        check(enter(game, out, "10.0.4.1", "Zgaduje", good)["vip"] == "wait" and "Zgaduje" in names(game), "w czasie przerwy wolne miejsce jest dostepne jak zwykle")
+        now[0] += server.PASSWORD_PAUSE + 1
+        check(enter(game, out, "10.0.4.1", "Zgaduje", good)["vip"] == "ok", "po przerwie dobre haslo VIP dziala")
+        game.max_players = 3                                    # administrator zmniejszyl limit w czasie gry
+        before = len(game.humans())
+        enter(game, out, "10.0.5.1", "Nowy", good)
+        check(len(game.humans()) == before, "po zmniejszeniu limitu VIP dalej zajmuje miejsce jednego gracza")
+        close(game)
+
+        # 0.5.4.1: dopisek [VIP] po nicku, ktorego nikt nie wpisze sobie sam
+        for tricky, right in (("Jaś [VIP]", "Jaś"), ("Jaś(vip)", "Jaś"), ("Jaś[VІP]", "Jaś"), ("Jaś [V1P", "Jaś"), ("JaśVIP]", "Jaś"), ("Jaś［ＶＩＰ］", "Jaś"), ("V.I.P. Jan", "Jan"),
+                              ("V[VIP]IP Ola", "Ola"), ("Bot-[VIP]Ola", "Ola"), ("[VIP]", ""), ("Vipek", "Vipek"), ("Vip2", "Vip2"), ("[klan]Jan", "[klan]Jan"), ("Żółw", "Żółw")):
+            check(settings.honest_name(tricky) == right, "nick " + ascii(tricky))
+        rng = random.Random(7)
+        names_seen = {settings.honest_name("".join(rng.choices("VvIi1l|!Pp[](). _-BbOoTt0Ⅵﬁß\u0301\u0338ІРŁ㎏a", k=rng.randint(0, 20)))) for _ in range(20000)}
+        check(all(settings.strip_vip_tag(n) == n == settings.strip_bot_prefix(n) for n in names_seen), "20000 losowych nickow: dopisek nigdy nie zostaje")
+        game, out, logs = make()
+        enter(game, out, "10.0.1.1", "Jaś[VIP]")
+        enter(game, out, "10.0.2.1", "Stanisław", good)
+        fake, vip = game.players["10.0.1.1", 5000], game.players["10.0.2.1", 5000]
+        check((fake.shown, vip.shown, vip.name) == ("Jaś", "Stanisław[VIP]", "Stanisław") and vip.to_list()[1] == "Stanisław[VIP]", "dopisek [VIP] ma tylko VIP")
+        say(game, {"t": "name", "name": "Ja VIP"}, fake.addr)
+        now[0] += server.RENAME_EVERY + 1
+        game.rename_waiting(fake, now[0])
+        say(game, {"t": "chat", "n": 1, "x": "hej"}, vip.addr)
+        check("VIP" not in fake.shown and decode(game.chats[-1][0])["who"] == "Stanisław[VIP]", "zmiana nicku nie daje dopisku, a w wiadomosci jest")
+        check(any("Stanisław[VIP] wchodzi do gry" in text for _, text in game.events), "zdarzenia pokazuja dopisek")
+        check(server.command_player(game, "stanisław[VIP]")[0] is vip and server.command_player(game, "Stanisław")[0] is vip, "kick dziala z dopiskiem i bez")
+        close(game)
+        # administrator zmienil haslo VIP: stare jest zle, a gracz wchodzi bez VIP
+        game, out, logs = make(vip_password="nowe-haslo-vip")
+        got = enter(game, out, "10.0.2.1", "Stanisław", good)
+        check(got["t"] == "welcome" and got["vip"] == "wrong" and game.players["10.0.2.1", 5000].shown == "Stanisław", "po zmianie hasla VIP stare juz nie dziala")
+        close(game)
+
+        # oba hasla, serwer bez VIP-ow, za krotkie haslo
+        game, out, logs = make(password="dla-graczy")
+        check(enter(game, out, "10.0.1.1", "Obcy", good).get("pw") == "ask", "haslo VIP nie zastepuje hasla do gry")
+        close(game)
+        for more in ({"vip_password": ""}, {"vip_password": "krotki7"}, {"password": good}):
+            game, out, logs = make(**{"max_players": 1, **more})
+            if "password" not in more:
+                welcome, got = enter(game, out, "10.0.1.1", "Obcy"), enter(game, out, "10.0.1.2", "Drugi", more["vip_password"])
+                check("vip" not in welcome and "vip" not in got and got.get("full") == 1, "bez (dobrego) hasla VIP wszystko jak w 0.5.3.0")
+            check(not game.vip_key and bool(game.vip_problem) == (more != {"vip_password": ""}), "zle haslo_vip wylacza VIP-ow: " + ascii(more))
+            close(game)
+    finally:
+        server.clock = real
+
+
 class Runner:
     """Gracz na serwerze z udawanym zegarem: gra podaje pozycję 30 razy na sekundę."""
 
@@ -685,6 +824,10 @@ def test_probe():
     probes = [ServerProbe("127.0.0.1", game.port, password) for password in ("", "zle", "Miód 7")]
     states = [ask(game, p) for p in probes]
     check(states == ["password", "password", "ok"] and probes[2].text == game.map.name, f"sprawdzanie serwera: haslo {states}")
+    check(all(p.locked for p in probes), "sprawdzanie serwera: wiadomo, ze ma haslo, takze gdy je znamy")
+    game.password_key = b""
+    check(ask(game, probes[2]) == "ok" and not probes[2].locked, "sprawdzanie serwera: bez hasla, choc gra jakies pamieta")
+    game.password_key = password_key("Miód 7")
     check(not game.players, "sprawdzanie serwera: pytajacy nie wchodzi do gry")
     again = [ask(game, probes[1]) for _ in range(10)]
     check(again == ["password"] * 10 and probes[1].text == "złe hasło" and ask(game, probes[2]) == "ok",
@@ -876,6 +1019,29 @@ def test_bot_prefix():
     close(game)
 
 
+def test_admin_names():
+    """0.5.5.0: nikt nie udaje administratora ani serwera, a zwykłe nicki z podobnymi literami zostają."""
+    bad = {"Administrator": "", "ADMIN Kuba": "Kuba", "AdminKuba": "Kuba", "SuperAdmin": "Super", "Superadministrator": "Super", "4dm1n": "", "A.d.m.i.n": "",
+           "_admin_": "", "\u0410dmin": "", "\u0104dmin": "", "M0derator Ola": "Ola", "Serwer": "", "server 1": "", "Bot-Admin": "", "[VIP]Admin": "", "AdBot-min": "AdBot-min"}
+    good = ("Badminton", "Badmintonista", "KonradMinecraft", "Konrad Minecraft", "Vlad Miner", "Admirał", "Serwetka", "Radmila", "Magda", "Miś", "Wstydliwy_1")
+    wrong = {name: settings.honest_name(name) for name, want in {**bad, **{n: n for n in good}}.items() if settings.honest_name(name) != want}
+    check(not wrong, "nicki udajace administratora: " + ascii(wrong))
+    rng = random.Random(7)
+    names = {settings.honest_name("".join(rng.choices("AaDdMmIi1Nn4 ._-xXsSeErRwWvBboOtTVpP", k=rng.randint(0, 20)))) for _ in range(20000)}
+    check(all(settings.honest_name(n) == n == settings.strip_admin_word(n) for n in names), "20000 losowych nickow: po oczyszczeniu nic juz nie udaje")
+    game = new_server()
+    said = []
+    game.log = said.append
+    addr = ("10.0.0.9", 5000)
+    game.handle({**hello(game, addr), "name": "Administrator"}, addr)
+    p = game.players[addr]
+    check(p.name.startswith("Wstydliwy") and any("nie wolno udawać" in line for line in said), f"serwer nie wpuszcza jako Administrator: {p.name}")
+    p.renamed_at = -100.0
+    say(game, {"t": "name", "name": "Admin Jan"}, addr)
+    check(p.name == "Jan", "ani po zmianie nazwy w grze")
+    close(game)
+
+
 def test_server_name():
     """0.3.0.24: nazwa serwera w serwer.cfg (pusta = losowa, zapisana na stałe) i w grze, także bez hasła i na pełnym serwerze."""
     folder = tempfile.mkdtemp(dir=TEMP)
@@ -917,7 +1083,7 @@ def test_server_name():
     new = siec.parse_beacon(beacon, ("1.2.3.4", 5), 0.0)
     del beacon["srv"]
     old = siec.parse_beacon(beacon, ("1.2.3.4", 5), 0.0)
-    check(siec.server_label(new).startswith("Miodowa b (POKOJ) – Las") and siec.server_label(old).startswith("POKOJ – Las"),
+    check(siec.server_label(new).startswith("Miodowa b – POKOJ – Las") and siec.server_label(old).startswith("POKOJ – Las"),
           "nazwa w sieci lokalnej, takze serwer bez nazwy")
 
 
@@ -1135,6 +1301,142 @@ def test_closed_at_first():
     check(results == [("127.0.0.1", 6, False), ("127.0.0.1", 3, False), ("", 3, False), ("10.0.0.7", 6, True), ("", 6, False)], f"paczka: na poczatku zamkniety, potem wybor wlasciciela {results}")
 
 
+def test_package_setup():
+    """0.5.3.0: instalator paczki pyta o wspólną listę tylko raz; Enter i brak klawiatury = tak, a serwer dalej jest zamknięty."""
+    class Keyboard(io.StringIO):
+        def isatty(self):
+            return True
+
+    folder, results, real = tempfile.mkdtemp(dir=TEMP), [], sys.stdin
+    cases = ((None, "\n"), (None, "co?\nN\n"), ('adres ""\nboty "3"\n', "nie\n"), ('adres ""\nlista_internet "nie"\n', "t\n"), ('adres ""\n', None))
+    try:
+        for i, (text, keys) in enumerate(cases):
+            path = os.path.join(folder, f"{i}.cfg")
+            if text is not None:
+                write_file(path, text)
+            sys.stdin = io.StringIO("nie\n") if keys is None else Keyboard(keys)
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                serwer_cfg.package_setup(path)
+                asked = "Cloudflare" in said.getvalue()
+                sys.stdin = Keyboard("n\n")
+                serwer_cfg.package_setup(path)              # następna aktualizacja o nic już nie pyta
+            cfg = ServerConfig(path).load()
+            results.append((cfg["adres"], cfg["lista_internet"], asked))
+    finally:
+        sys.stdin = real
+    check(results == [("127.0.0.1", True, True), ("127.0.0.1", False, True), ("", False, True), ("", False, False), ("", True, True)],
+          f"paczka: pytanie o wspolna liste {results}")
+    path = os.path.join(folder, "okno.cfg")
+    ServerConfig(path).load()
+    ServerConfig(path).load()
+    with open(path, encoding="utf-8") as f:
+        check("lista_internet" not in f.read(), "serwer z oknem nie dopisuje do pliku ustawienia listy")
+
+
+class ListPages(http.server.BaseHTTPRequestHandler):
+    """Udawany GitHub (/adres) i spis (/spis/lista, /spis/zglos)."""
+    answers, reports = {}, []
+
+    def do_GET(self):
+        if self.command == "POST":
+            self.reports.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        status, body = self.answers.get(self.path, (404, b""))
+        self.send_response(status)
+        self.send_header("Location", "/adres")
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(body)
+
+    do_POST = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+@contextlib.contextmanager
+def list_pages():
+    """Moduł spis łączy się z udawaną stroną zamiast z internetem (bez TLS; prawdziwe połączenie sprawdza się osobno)."""
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ListPages)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    real = spis.IPv4Connection, spis.ADDRESS_FILE
+    spis.IPv4Connection = lambda _host, _port, timeout, source_address, context: http.client.HTTPConnection(
+        "127.0.0.1", web.server_port, timeout=timeout, source_address=source_address)
+    spis.ADDRESS_FILE = "https://pliki.test/adres"
+    ListPages.answers, ListPages.reports = {"/adres": (200, b'{"adres": "https://spis.test/spis"}')}, []
+    try:
+        yield ListPages.answers
+    finally:
+        spis.IPv4Connection, spis.ADDRESS_FILE = real
+        web.shutdown()
+        web.server_close()
+
+
+def test_public_list():
+    """0.5.3.0: lista dla gry – tylko publiczne adresy, zły spis niczego nie psuje, a ostatnia lista zostaje na dysku."""
+    bad = ["192.168.1.5:27960", "127.0.0.1:27960", "10.0.0.1:27960", "0.0.0.0:1", "224.0.0.1:27960", "gra.example:27960", "8.8.8.8", "8.8.8.8:0", "8.8.8.8:27961",
+           "8.8.8.8:99999", "<red>:1", "[::1]:27960", "2001:db8::1:27960", 7, None, ["8.8.8.8:1"], {}]
+    check(spis.parse_list({"serwery": [*bad, "8.8.8.8:27960", "8.8.8.8:027960", "1.1.1.1:5"]}) == ["8.8.8.8:27960", "1.1.1.1:5"], "lista z internetu: tylko publiczne adresy IPv4")
+    check(all(spis.parse_list(d) == [] for d in (None, [], {}, {"serwery": 5}, {"serwery": "8.8.8.8:1"})), "lista z internetu: zepsuta = pusta")
+    check(len(spis.parse_list({"serwery": [f"8.8.{i // 250}.{i % 250}:27960" for i in range(900)]})) == spis.LISTED, "lista z internetu: ma limit")
+    for url in ("http://a.pl", "https://", "https://a.pl@b.pl", "https://a.pl/?x", "ftp://a.pl", "https://a.pl:99999", "https://a .pl", 5, "https://" + "a" * 300):
+        try:
+            spis.check_url(url)
+            check(False, f"zly adres spisu przyjety: {str(url)[:40]}")
+        except spis.ListError:
+            pass
+
+    def load(public):
+        public.asked = server.clock() - spis.FRESH
+        public.refresh()
+        ended = time.perf_counter() + 5
+        while public.busy and time.perf_counter() < ended:
+            time.sleep(0.01)
+        return public.state, public.servers
+
+    with list_pages() as answers, contextlib.redirect_stdout(io.StringIO()):
+        answers["/spis/lista"] = (200, b'{"serwery": ["8.8.8.8:27960"]}')
+        good = load(spis.PublicList())
+        results = []
+        for answer in ((503, b'{"blad": "Spis chwilowo nie dziala."}'), (200, b"<html>"), (200, b"[" * 60000), (200, b" " * 200000), (302, b"")):
+            answers["/spis/lista"] = answer
+            results.append(load(spis.PublicList()))
+        answers["/adres"] = (200, b'{"adres": ""}')
+        none = load(spis.PublicList())
+        del answers["/adres"]                               # pliku z adresem nie ma jeszcze na GitHubie
+        missing = load(spis.PublicList())
+    check(good == ("ok", ["8.8.8.8:27960"]) and results == [("old", ["8.8.8.8:27960"])] * 5, f"lista z internetu: przy awarii zostaje ostatnia {good} {results}")
+    check(none == missing == ("none", []), "lista z internetu: spis jeszcze nie dziala")
+
+
+def test_listing():
+    """0.5.3.0: do spisu zgłasza się tylko serwer otwarty, którego administrator tego chce; awaria spisu nie zasypuje dziennika."""
+    said = []
+    with list_pages() as answers:
+        answers["/spis/zglos"] = (200, b'{"ip": "8.8.8.8", "port": 5}')
+        reporter = spis.Reporter(5, "127.0.0.1", said.append)
+        waits = [reporter.report(), reporter.report()]
+        check(waits == [spis.REPORT_EVERY] * 2 and ListPages.reports == [("/spis/zglos", {"port": 5})] * 2 and len(said) == 1 and "8.8.8.8:5" in said[0], f"zgloszenie serwera do spisu {said}")
+        answers["/spis/zglos"] = (503, b'{"blad": "Spis chwilowo nie dziala."}')
+        waits = [reporter.report() for _ in range(8)]
+        check(waits[:3] == [60, 120, 240] and waits[-1] == spis.RETRY_LAST and len(said) == 2, f"awaria spisu: coraz rzadsze proby, jeden wpis {waits}")
+        answers["/adres"] = (200, b'{"adres": ""}')
+        check(reporter.report() == spis.NO_LIST_WAIT and len(said) == 3, "spis jeszcze nie dziala: pytanie co godzine")
+        reporter.close()
+    made, real = [], spis.Reporter
+    spis.Reporter = lambda *args: made.append(args) or reporter
+    try:
+        args = argparse.Namespace(port=0, adres="", config=ServerConfig(os.path.join(TEMP, "lista.cfg")))
+        with contextlib.redirect_stdout(io.StringIO()):
+            host = server.RemoteHost(args, threading.Event())
+            for address, wanted in (("", True), ("", False), ("127.0.0.1", True)):
+                args.port, args.adres = free_port(), address
+                host.start_game({**serwer_cfg.DEFAULTS, "adres": address, "lista_internet": wanted}, mapa.builtin_map())
+                close(host.game)
+    finally:
+        spis.Reporter = real
+    check(len(made) == 1 and not serwer_cfg.DEFAULTS["lista_internet"], f"zglasza sie tylko otwarty serwer z lista_internet tak ({len(made)})")
+
+
 ADMIN, SECRET = "szef", "tajne-haslo-ąę-123"
 
 
@@ -1170,17 +1472,65 @@ def test_admin_login():
         with socket.create_connection(here, timeout=3) as sock:
             sock.sendall(data)
     time.sleep(0.3)
+    # 0.5.5.0: po złym haśle coraz dłuższa przerwa, w której nie wchodzi nawet dobre hasło, a próby się nie liczą
     admin.wrong.clear()                              # przekazany dowód też był złym hasłem
-    texts = [admin_error(*here, *who, "stan") for who in ((ADMIN, "zle-haslo-zle-haslo"), ("inny", SECRET)) * 3]
-    check(all("Zły login" in t for t in texts[:5]) and "minut" in texts[4] and "przerwał" in texts[5] and admin_error(*here, ADMIN, SECRET, "stan")
-          and len(done) == 1 and not any(SECRET in line for line in logs), "administrator: po 5 zlych haslach przerwa, hasla nie ma w dzienniku")
-    admin.wrong["127.0.0.1"][1] -= zarzadzanie.LOGIN_PAUSE + 1
-    check(admin_error(*here, ADMIN, SECRET, "stan") == "" and wait_for(lambda: not admin.open, 3), "administrator: po przerwie znowu wchodzi, polaczenia zamkniete")
+    pauses, waits = [], []
+    for who in ((ADMIN, "zle-haslo-zle-haslo"), ("inny", SECRET)) * 4:
+        texts = admin_error(*here, *who, "stan"), admin_error(*here, ADMIN, SECRET, "stan"), admin_error(*here, *who, "stan")
+        pauses.append(round(admin.wrong["127.0.0.1"][1] - time.monotonic(), -1))
+        waits.append("Zły login" in texts[0] and all("Po złym haśle trzeba poczekać" in t for t in texts[1:]) and texts[0].split("za ")[1])
+        admin.wrong["127.0.0.1"][1] = time.monotonic()
+    check(pauses == [30, 30, 300, 300, 300, 86400, 86400, 86400] and waits == ["30 s."] * 2 + ["5 min."] * 3 + ["24 godz."] * 3,
+          f"administrator: przerwy po zlym hasle {pauses} {waits}")
+    check(len(done) == 1 and not any(SECRET in line for line in logs) and sum("nieudane logowanie z 127.0.0.1" in line for line in logs) == 9,
+          "administrator: w przerwie nic nie wykonuje i nie zasypuje dziennika, hasla tam nie ma")
+    check(admin_error(*here, ADMIN, SECRET, "stan") == "" and not admin.wrong and wait_for(lambda: not admin.guests, 3),
+          "administrator: po przerwie znowu wchodzi, licznik od zera, polaczenia zamkniete")
+    for i in range(zarzadzanie.WRONG_MEMORY + 50):
+        admin._count_wrong(f"ip{i}")
+    check(len(admin.wrong) == zarzadzanie.WRONG_MEMORY and f"ip{i}" in admin.wrong, "administrator: pamiec zlych hasel nie rosnie bez konca")
+    admin.wrong.clear()
+    test_admin_crowd(admin, here)
     admin.close()
     problems = [zarzadzanie.login_problem(*pair) for pair in (("", ""), ("a", ""), ("", SECRET), ("a", "krotkie"), ("a", zarzadzanie.HIDDEN_PASSWORD), (ADMIN, SECRET))]
     check(problems[0] is None and problems[-1] == "" and all(problems[1:-1]), "administrator: bez loginu albo z krotkim haslem wylaczone")
     hidden = zarzadzanie.hide_admin_password(f'admin_haslo "{SECRET}"\n// admin_haslo={SECRET}\n  ADMIN_HASLO\t{SECRET}\n#; admin_haslo"{SECRET}" // x\nhaslo "gra"')
     check(SECRET not in hidden and hidden.endswith('haslo "gra"'), "administrator: pobrany serwer.cfg nie ma hasla administratora")
+
+
+def test_admin_crowd(admin, here):
+    """0.5.5.0: obce połączenia, które się nie logują, nie zamykają drogi administratorowi. Adresy 127.0.x.y udają obce komputery."""
+    end, threads, made = time.monotonic() + 6, [], [0]
+
+    def hold(ip, tls):
+        while time.monotonic() < end:
+            with contextlib.suppress(OSError), socket.socket() as sock:
+                sock.settimeout(8)
+                sock.bind((ip, 0))
+                sock.connect(here)
+                made[0] += 1
+                if tls:                              # dokańcza powitanie TLS i dopiero wtedy milczy
+                    context = zarzadzanie.ssl.SSLContext(zarzadzanie.ssl.PROTOCOL_TLS_CLIENT)
+                    context.check_hostname, context.verify_mode = False, zarzadzanie.ssl.CERT_NONE
+                    sock = context.wrap_socket(sock)
+                    zarzadzanie.receive_message(sock, 4096)
+                sock.recv(1)
+            time.sleep(0.02)
+    admin.friends.clear()
+    for i in range(120):                             # 40 komputerów po 3 połączenia, czyli więcej niż miejsc
+        threads.append(threading.Thread(target=hold, args=(f"127.0.{2 + i % 2}.{1 + i // 3}", i % 4 == 0), daemon=True))
+        threads[-1].start()
+    time.sleep(1.5)
+    full, results = len(admin.guests), []
+    while time.monotonic() < end - 0.5:
+        admin.friends.clear()                        # za każdym razem jak pierwsze logowanie
+        results.append(admin_error(*here, ADMIN, SECRET, "stan"))
+        time.sleep(0.1)
+    check(full >= zarzadzanie.WAITING - 8 and len(results) >= 5 and not any(results),
+          f"administrator: wchodzi, gdy obcy zajmuja miejsca ({full} miejsc, {made[0]} polaczen): {len(results) - sum(map(bool, results))} z {len(results)} prob")
+    for thread in threads:
+        thread.join(10)
+    check(bool(wait_for(lambda: not admin.guests, zarzadzanie.LOGIN_TIME + 3)), "administrator: milczace polaczenia same znikaja")
 
 
 def relay(sock, target):
@@ -1588,7 +1938,7 @@ def test_join_limit():
         logs.clear()
         for i in range(100):
             enter("10.0.0.6", 5000 + i, f"Nick{i}", "tasamagra")
-        check(len(game.humans()) == 1 and sum("Nick" in line and "ustępuje" not in line for line in logs) <= 4, "to samo polaczenie z wielu portow nie zasypuje zdarzen")
+        check(len(game.humans()) == 1 and sum("Nick" in line and "ustępuje" not in line for line in logs) <= 5, "to samo polaczenie z wielu portow nie zasypuje zdarzen")
         now[0] += server.RENAME_EVERY
         game.rename_waiting(game.humans()[0], now[0])
         check(game.humans()[0].name == "Nick99", "ostatni nick wchodzi po chwili")
@@ -1703,6 +2053,94 @@ def test_chat():
     close(game)
 
 
+def test_mute_and_left():
+    """0.5.5.0: ślad po graczu, który wyszedł, wyciszanie i wyłączanie wiadomości."""
+    game, now, real = new_server(), [5000.0], server.clock
+    server.clock = lambda: now[0]
+    sent, said = [], []
+    game.send = lambda data, addr: sent.append((decode(data), addr)) or True
+    game.log = said.append
+    path = os.path.join(tempfile.mkdtemp(dir=TEMP), "serwer.cfg")
+    config = ServerConfig(path)
+    config.load()
+    host = CommandHost(game)
+    host.args = argparse.Namespace(config=config)
+    numbers = iter(range(1, 10 ** 6))
+
+    def run(line):
+        try:
+            return server.console_command(host, line, True)
+        except zarzadzanie.AdminError as exc:
+            return f"BLAD {exc}"
+
+    def enter(name, ip, port, sid):
+        game.handle({**hello(game, (ip, port)), "name": name, "sid": sid}, (ip, port))
+        return game.players[ip, port]
+
+    def leave(p):
+        game.handle({"t": "bye", "k": game.token(p.addr)}, p.addr)
+
+    def chat(p, text="tajna tresc", number=None):
+        """(kto to zobaczył, co odpowiedział sam Serwer)."""
+        now[0] += server.CHAT_WINDOW
+        sent.clear()
+        game.handle({"t": "chat", "k": game.token(p.addr), "n": number or next(numbers), "x": text}, p.addr)
+        acks = [m["ok"] for m, addr in sent if addr == p.addr and "n" in m]
+        notes = [m["x"] for m, addr in sent if m.get("who") == "Serwer" and addr == p.addr]
+        for _ in range(40):
+            game.tick += 1
+            game.send_chats()
+        return {addr for m, addr in sent if m["t"] == "chat" and m.get("x") == text}, notes, acks
+    try:
+        bad, ola = enter("Psotnik", "203.0.113.7", 5000, "aa"), enter("Ola", "203.0.113.8", 5000, "bb")
+        check("Wejście: „Psotnik”, adres IP 203.0.113.7" in said and not any("203.0.113" in text for _, text in game.events),
+              "adres IP jest w dzienniku, a gracze go nie widza")
+        check(chat(bad)[0] == {bad.addr, ola.addr} and not any("tajna" in line for line in said), "wiadomosc dochodzi, a jej tresci nie ma w dzienniku")
+        check(all(run(line).startswith("BLAD") for line in ("mute", "mute 99", "mute Nikt", "mute Nikt 2h", "unmute Ola", "mute Ola 9999d", "czat moze")), "zle komendy wyciszania")
+        check("Wyciszono: Psotnik" in run(f"mute {bad.id}") and "wyciszony" in run("status") and "Psotnik  203.0.113.7" in run("banlist"), "komenda mute")
+        number = next(numbers)
+        seen, notes, acks = chat(bad, number=number)
+        again = chat(bad, number=number)
+        check(seen == set() and len(notes) == 1 and "wyciszył" in notes[0] and acks == [1] and again[1:] == (notes, [1]), "wyciszonego nikt nie widzi, a on wie dlaczego")
+        check(chat(ola)[0] == {bad.addr, ola.addr}, "inni pisza dalej")
+        leave(bad)
+        check([(e["nick"], e["ip"]) for e in game.left.recent()] == [("Psotnik", "203.0.113.7")] and "Psotnik  (203.0.113.7)" in run("last"), "komenda last: kto wyszedl")
+        bad = enter("Psotnik", "203.0.113.7", 5001, "cc")
+        check(chat(bad)[0] == set() and not game.left.recent(), "po powrocie dalej wyciszony i znika z listy tych, ktorzy wyszli")
+        brother = enter("Brat", "203.0.113.7", 5002, "dd")
+        check(len(chat(brother)[0]) == 3, "brat z tego samego domu pisze, gdy wyciszony gra obok")
+        leave(bad), leave(brother)
+        bad = enter("Zupelnie Inny", "203.0.113.7", 5003, "ee")
+        check(chat(bad)[0] == set(), "nowa nazwa i nowe uruchomienie gry nie omijaja wyciszenia")
+        other = enter("Zupelnie Inny", "203.0.113.99", 5003, "ff")
+        check(len(chat(other)[0]) == 3, "ten sam nick z innego adresu pisze")
+        check("znowu pisać" in run("odcisz Psotnik") and len(chat(bad)[0]) == 3 and run("unmute Psotnik").startswith("BLAD"), "komenda unmute")
+        run("gag Ola 30m")
+        first = chat(ola)[0]
+        now[0] += 1801
+        check(first == set() and len(chat(ola)[0]) == 3 and not game.mutes.active(), "wyciszenie na czas samo sie konczy")
+        check('czat "tak"' in run("czat") and "zapisane" in run("czat nie") and not ServerConfig(path).read()["czat"], "komenda czat zapisuje serwer.cfg")
+        seen, notes, acks = chat(ola)
+        check(seen == set() and "wyłączone" in notes[0] and acks == [1] and "zapisane" in run("czat tak") and len(chat(ola)[0]) == 3, "wylaczone i wlaczone wiadomosci")
+        # lista tych, ktorzy wyszli: limit na adres, limit calosci, czas
+        left = server.LeftList()
+        left.add("Dawny", "203.0.113.50")
+        for i in range(30):
+            left.add(f"Psotnik{i:02}x", "203.0.113.7")
+        check(len(left.recent()) == 1 + server.LEFT_PER_IP and left.recent()[0]["nick"] == "Psotnik29x", "jeden adres nie wypycha innych z listy")
+        for i in range(200):
+            left.add("Miś", f"198.51.100.{i}")
+        check(len(left.recent()) == server.LEFT_MAX, "lista ma ograniczona dlugosc")
+        left.entries[0]["kiedy"] -= server.LEFT_DAYS * 86400
+        check(len(left.recent()) == server.LEFT_MAX - 1, "po tygodniu znikaja")
+        host.restarted = game.humans()
+        names = {p.name for p in host.restarted}
+    finally:
+        server.clock = real
+    game.close()
+    check(names <= {e["nick"] for e in game.left.recent()}, "restart tez zostawia slad po graczach")
+
+
 REMOTE_WINDOW = """
 import json, os, subprocess, sys, time
 import customtkinter as ctk
@@ -1753,11 +2191,12 @@ fields["tryb"].widget._dropdown_callback("Podkładanie bomby")
 if "nie da się grać" not in form.map_warning.cget("text"):
     errors.append("brak ostrzezenia: mapa bez trybu")
 want(lines_changed(lambda: fields["mapa"].widget._dropdown_callback("Domki")), ['mapa "domki_64_64.json"'])
-want(lines_changed(lambda: fields["wyrownywanie"].widget._dropdown_callback("Co 7 meczów")), ['wyrownywanie "7"'])
+want(lines_changed(lambda: fields["wyrownywanie"].widget._dropdown_callback("Tak, co 7 meczów")), ['wyrownywanie "7"'])
 want(lines_changed(lambda: fields["boty"].slid(9.0)), ['boty "9"'])
 want(lines_changed(lambda: type_in("bezczynnosc", "120")), ['bezczynnosc "120"'])
 want(lines_changed(lambda: type_in("bezczynnosc", "9999")), [])
 want(lines_changed(lambda: type_in("haslo", 'mi"sie')), ['haslo "misie"'])
+want(lines_changed(lambda: type_in("haslo_vip", "misie-gora")), ['haslo_vip "misie-gora"'])
 wait(0.5)
 want(fields["haslo"].entry.get(), 'mi"sie')          # pole, w ktorym ktos pisze, zostaje nietkniete
 first = list(form.maps)[0]
@@ -1800,13 +2239,9 @@ for _ in range(60):                                   # losowe klikanie: tekst i
 parsed = ServerConfig.parse_text(window.cfg_text())
 want(({n: f.value for n, f in fields.items()}, parsed[2]), (parsed[0], []))
 window.show_cfg("", on_server=False)
-for name, value in (("adres", "127.0.0.1"), ("port", str(port)), ("login", "szef"), ("haslo", "zle-haslo-zle")):
+for name, value in (("adres", "127.0.0.1"), ("port", str(port)), ("login", "szef"), ("haslo", password)):
     window.entries[name].delete(0, "end")
     window.entries[name].insert(0, value)
-window.connect_btn.invoke()
-expect(ready(), "Zły login")
-window.entries["haslo"].delete(0, "end")
-window.entries["haslo"].insert(0, password)
 window.connect_btn.invoke()
 expect(ready(), "Połączono")
 expect(window.cfg_text(), 'boty "4"', "(ukryte)")
@@ -1832,13 +2267,19 @@ expect(ready(), "NIE wgrano zla.json", "Wgrana: Z domu")
 gamer = subprocess.Popen([sys.executable, "bot.py", "--host", "127.0.0.1", "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 okno_zarzadzania.PLAYERS_EVERY = 700
 window.refresh_players()
-wait(20, lambda: len(window.player_buttons) == 2)      # lista odswieza sie sama
-want((len(window.player_buttons), window.busy), (2, False))
+wait(20, lambda: len(window.player_buttons) == 3)      # lista odswieza sie sama
+want((len(window.player_buttons), window.busy), (3, False))
 nick = window.players["gracze"][0]["nick"]
+window.player_buttons[0].invoke()                      # 0.5.5.0: wyciszanie
+expect(ready(), "Wyciszono: " + nick)
+want(([b.cget("text") for b in window.player_buttons], len(window.ban_buttons)), (["Odcisz", "Wyrzuć", "Zablokuj…"], 1))
+window.ban_buttons[0].invoke()
+expect(ready(), "znowu pisać")
+want((window.player_buttons[0].cget("text"), window.ban_buttons), ("Wycisz", []))
 if len(sys.argv) > 4:
     window.lift(); wait(0.5)
     subprocess.run(["import", "-window", "root", sys.argv[4].replace(".png", "-gracze.png")])
-window.player_buttons[1].invoke()
+window.player_buttons[2].invoke()
 wait(0.5)
 want([b.cget("state") for b in window.dialog.buttons], ["normal"] * 3)
 if len(sys.argv) > 4:
@@ -1847,6 +2288,10 @@ window.dialog.buttons[0].invoke()
 expect(ready(), "Zablokowano nick „%s”" % nick)
 gamer.kill()
 want((window.players["gracze"], window.players["nicki"], len(window.ban_buttons)), ([], [nick], 1))
+want(([p["nick"] for p in window.players["wyszli"]], [b.cget("text") for b in window.player_buttons]), ([nick], ["Zablokuj…"]))
+if len(sys.argv) > 4:
+    window.lift(); wait(0.5)
+    subprocess.run(["import", "-window", "root", sys.argv[4].replace(".png", "-wyszli.png")])
 window.tabs.set("Blokady")
 window.ban_entry.insert(0, "203.0.113.0/24")
 window.ban_btn.invoke()
@@ -1946,6 +2391,17 @@ want("haslo" in saved(), False)
 window.destroy()
 window = okno_zarzadzania.RemoteWindow(root, os.path.join(folder, "serwer.cfg"))
 want((window.entries["haslo"].get(), window.entries["login"].get(), window.remember.get()), ("", "szef", 0))
+# 0.5.5.0: haslo zmienione na serwerze – odswiezanie w tle probuje raz i przestaje, a nie wydluza przerwy w kolko
+window.entries["haslo"].insert(0, password)
+window.connect_btn.invoke()
+expect(ready(), "Połączono")
+window.target = window.target[:3] + ("zle-haslo-zle",)
+window.refresh_players()
+wait(10, lambda: window.target is None)
+expect(window.note.get("1.0", "end"), "Zły login", "za 30 s", "aktualny login")
+want((window.target, window.status.cget("text")), (None, "Brak połączenia"))
+window.connect_btn.invoke()                            # dobre haslo w czasie przerwy
+expect(ready(), "trzeba poczekać")
 root.destroy()
 print("OKNO", errors)
 """
@@ -2727,6 +3183,126 @@ def test_weapon_power():
         random.setstate(state)
 
 
+def test_choice_and_balance():
+    """Drużyny wybierają użytkownicy i jednocześnie działa autobalans (0.5.2.5)."""
+    game = new_server()
+    game.bot_slots, game.skill_every, game.team_choice = 6, 5, True
+    game.send = lambda data, addr: True
+    addresses = [("127.0.0.1", 43000 + i) for i in range(5)]
+
+    def people():
+        return sorted(game.team_people())
+
+    def even():
+        total = [h + b for h, b in zip(game.team_people(), game.team_bots())]
+        return abs(total[0] - total[1]) <= 1
+
+    def join(i, team):
+        game.handle({**hello(game, addresses[i]), "name": f"Gracz{'ABCDE'[i]}", "sid": f"{i:016x}"}, addresses[i])
+        p = game.players[addresses[i]]
+        asked = p.choosing
+        say(game, {"t": "team", "i": team}, addresses[i])
+        return p, asked
+
+    a, asked = join(0, 0)
+    check(asked and not a.choosing and a.team == 0, "autobalans wlaczony: gracz dalej wybiera druzyne")
+    b, _ = join(1, 0)
+    check(not b.choosing and b.team == 0 and even(), "drugi gracz wchodzi do druzyny kolegi: dwoch ludzi przeciw botom")
+    say(game, {"t": "team", "i": 1}, addresses[1])
+    c, _ = join(2, 0)
+    d, _ = join(3, 1)
+    check([p.team for p in (a, b, c, d)] == [0, 1, 0, 1], "gracze sami wybrali druzyny, po dwoch")
+    game.bot_slots = 4                               # sami ludzie, bez botow, ktore wyrownalyby roznice
+    game.sync_bots()
+    say(game, {"t": "team", "i": 1}, addresses[0])
+    check(a.team == 0 and not game.bots(), "bez botow przy rownych druzynach nikt nie przechodzi do drugiej")
+    changes = []
+    for _ in range(5):
+        for p, frags in zip((a, b, c, d), (20, 4, 18, 2)):        # najlepsi (A i C) są razem
+            p.played, p.score, p.deaths = 200.0, frags, 10
+        game.end_round("koniec", 0)
+        before = [p.team for p in (a, b, c, d)]
+        game.restart_round()
+        changes.append(before != [p.team for p in (a, b, c, d)])
+    check(changes == [False] * 4 + [True] and a.team != c.team and people() == [2, 2], "autobalans rozdziela najlepszych, choc druzyny wybieraja gracze")
+
+    e, _ = join(4, 0)
+    game.stats.since = 5                             # autobalans w chwili, gdy ktoś dopiero wybiera drużynę
+    game.ask_team(e)
+    game.restart_round()
+    check(e.choosing and people() == [2, 2] and game.stats.since == 0, "autobalans pomija gracza, ktory wybiera druzyne")
+    say(game, {"t": "team", "i": -1}, addresses[4])
+    check(people() == [2, 3] and even(), "po wyborze druzyny sa rowne (najwyzej 1 roznicy)")
+
+    for due, choosing in ((0, True), (5, False)):    # z „każdy na każdego” do flag
+        game.set_mode(MODE_DM)
+        for p in game.humans():
+            p.choosing = False
+        game.stats.since = due
+        game.start_next_round(MODE_CTF)
+        check(all(p.choosing == choosing for p in game.humans()) and (choosing or people() == [2, 3]),
+              "po dm " + ("gracze wybieraja druzyny" if choosing else "autobalans od razu dzieli graczy"))
+
+    path = os.path.join(TEMP, "stary-opis.cfg")      # serwer.cfg z wersji do 0.5.2.4: wartości zostają, opisy są nowe
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("// moja notatka\n// Przydział do drużyn (we wszystkich trybach poza dm): auto = dobiera serwer, wybor = wybierają gracze\n"
+                'druzyny "wybor"\n// Gdy włączone, drużyny zawsze dobiera serwer – gracze ich nie wybierają ani nie zmieniają.\nwyrownywanie "10"\n')
+    values = ServerConfig(path).load()
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    check((values["druzyny"], values["wyrownywanie"]) == ("wybor", 10) and "zawsze dobiera" not in text and "Przydział" not in text
+          and text.startswith("// moja notatka\n// Czy drużyny"), "stary serwer.cfg: ustawienia zostaja, opisy sa aktualne")
+
+    rng, state = random.Random(5), random.getstate()
+    random.seed(5)
+    now, real = [server.clock()], server.clock
+    server.clock = lambda: now[0]
+    game.join_limit, game.bot_slots = 0, 6
+    try:
+        for choice in (True, False):
+            game.team_choice, bad, together = choice, 0, 0
+            for address in list(game.players):
+                game.remove(address, "wychodzi")
+            for _ in range(2000):                    # losowe wejścia, wyjścia, prośby o zmianę drużyny i nowe mecze
+                i, what = rng.randrange(5), rng.random()
+                if addresses[i] not in game.players:
+                    join(i, rng.choice((0, 1, -1)))
+                elif what < 0.3:
+                    game.remove(addresses[i], "wychodzi")
+                    game.sync_bots()
+                elif what < 0.4:
+                    game.stats.since = 5
+                    game.restart_round()
+                else:
+                    say(game, {"t": "team", "i": rng.choice((0, 1, -1))}, addresses[i])
+                game.balance_teams(now[0])
+                now[0] += server.BALANCE_WAIT + 1
+                game.balance_teams(now[0])
+                bad += not even() or (not choice and people()[1] - people()[0] > 1)
+                together += people()[0] == 0 and people()[1] > 1
+            check(not bad and (together > 0) == choice, f"2000 losowych zdarzen, wybor druzyn {choice}: druzyny zawsze rowne")
+    finally:
+        server.clock = real
+        random.setstate(state)
+    close(game)
+
+    friends = [("a", 0, 1.0), ("b", 0, 1.0)]        # dwoch ludzi razem przeciw dwom botom
+    check(split_teams(friends, 2, 1.0, 3)[0] == [] and len(split_teams(friends, 2, 0.3, 3)[0]) == 1 and len(split_teams(friends, 2, 1.0)[0]) == 1,
+          "autobalans liczy boty: rowne sily = koledzy zostaja razem, slabe boty = rozdziela")
+    rng, bad, worst = random.Random(7), 0, 0.0
+    for _ in range(200):
+        group = [(i, rng.randint(0, 1), rng.uniform(0.2, 3.0)) for i in range(rng.randint(2, 7))]
+        bots, bot = rng.randint(0, 6), rng.uniform(0.2, 2.0)
+        moved, brown, power = split_teams(group, bots, bot, 1 + bots)
+        size = sum((t == 0) != (i in moved) for i, t, _ in group) + brown
+        bad += abs(2 * size - len(group) - bots) > 1 or not 0 <= brown <= bots
+        best = min(abs(sum(p[2] if c else -p[2] for p, c in zip(group, sides)) + (2 * b - bots) * bot)
+                   for sides in itertools.product((0, 1), repeat=len(group)) for b in range(bots + 1)
+                   if abs(2 * (sum(sides) + b) - len(group) - bots) <= 1)
+        worst = max(worst, (abs(power[0] - power[1]) - best) / sum(power))
+    check(not bad and worst <= 0.0501, f"podzial z botami: cale druzyny rowne, sily bliskie najlepszym (najwyzej {worst:.1%} gorzej)")
+
+
 def test_skill():
     """Wyrównywanie drużyn według skuteczności (0.2.3.0)."""
     rng, worst, uneven = random.Random(3), 0.0, 0
@@ -2769,8 +3345,9 @@ def test_skill():
     check(changes == [False] * 4 + [True] and players[0].team != players[1].team, "co 5 meczow najlepsi trafiaja do roznych druzyn")
     team = players[0].team
     say(game, {"t": "team", "i": 1 - team}, addresses[0])
-    check(players[0].team == team, "przy wyrownywaniu gracz nie zmienia druzyny")
+    check(players[0].team == team, "druzyny dobiera serwer: gracz nie zmienia druzyny")
     close(game)
+    test_choice_and_balance()
     again = PlayerStats(path)
     check(len(again.players) == 4 and all(len(e["mecze"]) == 5 for e in again.players.values()) and again.since == 0,
           "wyniki graczy wracaja z pliku")
@@ -3186,13 +3763,15 @@ def use(window):
     window.update_labels()
     if "80 od razu, potem 40 na minutę" not in window.people["limit_wejsc"][0].cget("text"):
         errors.append("napis o limicie wejsc")
-    window.skill.set(7)                            # 0.2.3.0: wyrównywanie co 7 meczów, ale tylko z autobalansem
-    window.teams_btn.set("Wybierają gracze")
-    window.update_labels()
-    if window.chosen_cfg()["wyrownywanie"] != 0:
-        errors.append("wyrownywanie wlaczone, choc druzyny wybieraja gracze")
-    window.teams_btn.set("Autobalans")
-    window.update_labels()
+    window.skill.set(7)                            # 0.5.2.5: dwa niezależne przełączniki Tak/Nie
+    for choice, balance in (("Nie", "Nie"), ("Nie", "Tak"), ("Tak", "Nie"), ("Tak", "Tak")):
+        window.choice_btn.set(choice)
+        window.balance_btn.set(balance)
+        window.update_labels()
+        wait(0.1)
+        got = [window.chosen_cfg()[n] for n in ("druzyny", "wyrownywanie")]
+        if got != ["wybor" if choice == "Tak" else "auto", 7 if balance == "Tak" else 0] or window.skill_box.winfo_ismapped() != (balance == "Tak"):
+            errors.append(f"druzyny {choice}, autobalans {balance}: {got}")
     # 0.3.0.9: mapy do losowania
     if window.chosen_cfg()["mapy_losowane"] != "" or window.vote_warning.cget("text"):
         errors.append("na poczatku nie sa wybrane wszystkie mapy")
@@ -3279,11 +3858,11 @@ def use(window):
     wait(1)
     if window.game is None or window.game is first or window.game.tick is None:
         errors.append("serwer nie wstal po [Restart]: " + window.note.cget("text"))
-    elif window.game.skill_every != 7 or ServerConfig().read()["wyrownywanie"] != 7:
+    elif not window.game.team_choice or window.game.skill_every != 7 or [ServerConfig().read()[n] for n in ("druzyny", "wyrownywanie")] != ["wybor", 7]:
         errors.append("wyrownywanie co 7 meczow nie zadzialalo po [Restart]")
     elif window.game.vote_maps != {wanted} or ServerConfig().read()["mapy_losowane"] != wanted:
         errors.append("mapy do losowania nie zadzialaly po [Restart]")
-    elif [ServerConfig().read()[n] for n in window.people] != [getattr(window.game, f) for f in server.LIVE_SETTINGS.values()] or window.game.join_limit != 2 or window.game.chat_limit != 7:
+    elif [ServerConfig().read()[n] for n in window.people] != [getattr(window.game, server.LIVE_SETTINGS[n]) for n in window.people] or window.game.join_limit != 2 or window.game.chat_limit != 7:
         errors.append("limity z okna nie zadzialaly po [Restart]")
     elif window.game.mode != "bomb":
         errors.append("po [Restart] nie dziala wybrany tryb")
@@ -3350,12 +3929,15 @@ def main():
         test_token()
         test_room()
         test_password()
+        test_vip()
         test_movement()
         test_ports()
         test_probe()
         test_versions()
         test_update()
         test_bot_prefix()
+        test_admin_names()
+        test_mute_and_left()
         test_server_name()
         test_saved_servers()
         test_trust()
@@ -3366,6 +3948,9 @@ def main():
         test_address()
         test_packages()
         test_closed_at_first()
+        test_package_setup()
+        test_public_list()
+        test_listing()
         test_admin_login()
         test_timed_bans()
         test_commands()

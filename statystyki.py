@@ -135,19 +135,20 @@ class PlayerStats:
         return {key: skill(self.players.get(key)) for key in keys}, skill(self.bots.get(str(bot_level)))
 
 
-def split_teams(players, bots, bot_skill):
+def split_teams(players, bots, bot_skill, gap=1):
     """Podział ludzi na dwie drużyny o podobnej sile, przy którym jak najmniej osób zmienia drużynę.
     players: [(kto, drużyna teraz, skuteczność)]; bots – ile botów dopełni drużyny do równych.
-    Ludzi jest po równo (różnica najwyżej 1). Zwraca (kto zmienia drużynę, ile botów w pierwszej drużynie, siła obu drużyn)."""
+    gap – o ilu ludzi może być więcej w jednej drużynie: 1 = po równo, 1 + bots = różnicę mogą wyrównać boty. Całe drużyny
+    (ludzie i boty) różnią się zawsze najwyżej o 1. Zwraca (kto zmienia drużynę, ile botów w pierwszej drużynie, siła obu drużyn)."""
     before = {p[0]: p[1] for p in players}
     if len(players) > ALL_SPLITS:                            # dużo ludzi: najpierw równa liczebność, po jednej osobie
         while True:
             sides = [[p for p in players if p[1] == team] for team in (0, 1)]
             big = 0 if len(sides[0]) > len(sides[1]) else 1
-            if len(sides[big]) - len(sides[1 - big]) <= 1:
+            if len(sides[big]) - len(sides[1 - big]) <= gap:
                 break
-            gap = sum(p[2] for p in sides[big]) - sum(p[2] for p in sides[1 - big])
-            pick = min(sides[big], key=lambda p: abs(gap - 2 * p[2]))
+            stronger = sum(p[2] for p in sides[big]) - sum(p[2] for p in sides[1 - big])
+            pick = min(sides[big], key=lambda p: abs(stronger - 2 * p[2]))
             players = [(p[0], 1 - big, p[2]) if p is pick else p for p in players]
     sides = [[p for p in players if p[1] == team] for team in (0, 1)]
     now = [sum(p[2] for p in side) for side in sides]
@@ -168,7 +169,7 @@ def split_teams(players, bots, bot_skill):
         best = None
         for out in range(moves + 1):                         # out osób z pierwszej drużyny, reszta z drugiej
             size = len(sides[0]) - out + (moves - out)
-            if abs(2 * size - count) > 1 or out > len(sides[0]) or moves - out > len(sides[1]):
+            if abs(2 * size - count) > gap or out > len(sides[0]) or moves - out > len(sides[1]):
                 continue
             for a in itertools.combinations(sides[0], out):
                 left = now[0] - sum(p[2] for p in a)

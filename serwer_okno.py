@@ -53,8 +53,9 @@ AUTO_RESTARTS, AUTO_RESTART_WINDOW = 3, 300   # 0.1.0.0: tyle samoczynnych resta
 HONEY, HONEY_HOVER = "#e0a020", "#c08410"
 MODES = {"Flagi (CTF)" if mode == MODE_CTF else name: mode for mode, name in MODE_NAMES.items()}   # lista „Tryb gry”
 NO_MAPS = "(brak map do tego trybu)"
-TEAM_LABELS = {"Autobalans": server.TEAMS_AUTO, "Wybierają gracze": server.TEAMS_CHOICE}   # 0.1.1.0
-SKILL_LOW, SKILL_HIGH = BY_NAME["wyrownywanie"].low, BY_NAME["wyrownywanie"].high   # 0.2.3.0: co ile meczów
+YES, NO = "Tak", "Nie"
+SKILL_LOW, SKILL_HIGH = BY_NAME["wyrownywanie"].low, BY_NAME["wyrownywanie"].high   # autobalans: co ile meczów
+SKILL_START = 10             # tyle meczów pokazuje suwak, zanim ktoś włączy autobalans
 
 
 class ServerWindow(ctk.CTk):
@@ -75,6 +76,7 @@ class ServerWindow(ctk.CTk):
         self.pending = None                    # (cfg, mapa, zapis) czekające na restart (patrz on_restart)
         self.banned = server.BanList()         # zablokowane nicki (wspólne dla kolejnych restartów)
         self.banned_ips = server.IpBanList()   # zablokowane adresy IP (też wspólne dla restartów)
+        self.mutes = server.MuteList()         # wyciszeni gracze (też wspólni)
         self.start_warnings += [bans.warning for bans in (self.banned, self.banned_ips) if bans.warning]
         self.stats = server.open_stats(args.config)   # wyniki graczy (też wspólne)
         self.row_players = {}                  # numer wiersza listy graczy -> (nick, adres IP) człowieka
@@ -187,24 +189,30 @@ class ServerWindow(ctk.CTk):
         self.prefix = ctk.CTkCheckBox(form, text="Przedrostek „Bot-” przed imionami botów")
         self.prefix.grid(row=13, column=0, columnspan=2, sticky="w", padx=8, pady=(14, 0))
 
-        # 0.1.1.0: kto dobiera drużyny (każdy tryb poza „każdy na każdego”)
-        ctk.CTkLabel(form, text="Przydział do drużyn:").grid(row=14, column=0, sticky="w", padx=8, pady=(12, 0))
-        self.teams_btn = ctk.CTkSegmentedButton(form, values=list(TEAM_LABELS), command=lambda _v: self.update_labels())
-        self.teams_btn.grid(row=15, column=0, columnspan=2, sticky="ew", padx=8)
-
-        # 0.2.3.0: wyrównywanie drużyn według skuteczności – początek suwaka to „wyłączone”, dalej co 5–20 meczów
-        self.skill_label = ctk.CTkLabel(form, text="")
-        self.skill_label.grid(row=16, column=0, columnspan=2, sticky="w", padx=8, pady=(12, 0))
-        self.skill = ctk.CTkSlider(form, from_=SKILL_LOW - 1, to=SKILL_HIGH, number_of_steps=SKILL_HIGH - SKILL_LOW + 1,
+        # 0.5.2.5: drużyny (każdy tryb poza „każdy na każdego”) – dwa niezależne przełączniki Tak/Nie
+        teams = ctk.CTkFrame(form, fg_color="transparent")
+        teams.grid(row=14, column=0, columnspan=2, sticky="ew", padx=8, pady=(12, 0))
+        teams.grid_columnconfigure(0, weight=1)
+        self.choice_btn, self.balance_btn = (ctk.CTkSegmentedButton(teams, values=[YES, NO], width=120, dynamic_resizing=False,
+                                                                    command=lambda _v: self.update_labels()) for _ in range(2))
+        for row, text, button in ((0, "Drużyny wybierają użytkownicy:", self.choice_btn), (1, "Autobalans:", self.balance_btn)):
+            ctk.CTkLabel(teams, text=text).grid(row=row, column=0, sticky="w", pady=(6 if row else 0, 0))
+            button.grid(row=row, column=1, sticky="e", pady=(6 if row else 0, 0))
+        self.skill_box = ctk.CTkFrame(form, fg_color="transparent")          # co ile meczów; widać go tylko z autobalansem
+        self.skill_box.grid(row=15, column=0, columnspan=2, sticky="ew", padx=8)
+        self.skill_box.grid_columnconfigure(0, weight=1)
+        self.skill_label = ctk.CTkLabel(self.skill_box, text="")
+        self.skill_label.grid(row=0, column=0, sticky="w")
+        self.skill = ctk.CTkSlider(self.skill_box, from_=SKILL_LOW, to=SKILL_HIGH, number_of_steps=SKILL_HIGH - SKILL_LOW,
                                    command=lambda _v: self.update_labels())
-        self.skill.grid(row=17, column=0, columnspan=2, sticky="ew", padx=8)
+        self.skill.grid(row=1, column=0, sticky="ew")
 
         # 0.5.0.4: limity dla ludzi; suwak -> (napis, suwak)
         limits = ctk.CTkFrame(form, fg_color="transparent")
         limits.grid(row=18, column=0, columnspan=2, sticky="ew", padx=8)
         limits.grid_columnconfigure(0, weight=1)
         self.people = {}
-        for i, name in enumerate(server.LIVE_SETTINGS):
+        for i, name in enumerate([n for n in server.LIVE_SETTINGS if BY_NAME[n].low is not None]):
             setting = BY_NAME[name]
             low = 0 if setting.off_zero else setting.low
             self.people[name] = self.labelled_slider(limits, 2 * i, low, setting.high)
@@ -381,9 +389,9 @@ class ServerWindow(ctk.CTk):
 
     def show_cfg(self, cfg):
         every = cfg.get("wyrownywanie", 0)
-        teams = server.TEAMS_AUTO if every else cfg.get("druzyny", server.TEAMS_AUTO)     # wyrównywanie = zawsze autobalans
-        self.teams_btn.set(next(k for k, v in TEAM_LABELS.items() if v == teams))
-        self.skill.set(every or SKILL_LOW - 1)
+        self.choice_btn.set(YES if cfg.get("druzyny") == server.TEAMS_CHOICE else NO)
+        self.balance_btn.set(YES if every else NO)
+        self.skill.set(every or SKILL_START)
         self.wanted_map = mapa.canonical_key(cfg["mapa"] or "")
         self.vote_keys = server.chosen_maps(cfg["mapy_losowane"])[0]      # None = wszystkie
         self.mode_menu.set(next(k for k, v in MODES.items() if v == cfg["tryb"]))
@@ -447,19 +455,17 @@ class ServerWindow(ctk.CTk):
                                            f"(z jednego adresu IP: {server.joins_text(limits['limit_wejsc'], limits['limit_z_adresu'])})"),
                            ("limit_wiadomosci", f"Wiadomości jednego gracza w {server.CHAT_WINDOW:.0f} s: {limits['limit_wiadomosci']}")):
             self.people[name][0].configure(text=text)
-        auto = TEAM_LABELS[self.teams_btn.get()] == server.TEAMS_AUTO
         every = self.skill_every()
-        self.skill.configure(state="normal" if auto else "disabled")
-        self.skill_label.configure(text="Według skuteczności: " + (f"co {server.count_word(every, 'mecz', 'mecze', 'meczów')}" if every else
-                                                                   "wyłączone" if auto else "tylko z autobalansem"))
+        if every:
+            self.skill_label.configure(text=f"Wyrównanie skuteczności drużyn co {server.count_word(every, 'mecz', 'mecze', 'meczów')}")
+        (self.skill_box.grid if every else self.skill_box.grid_remove)()
 
     def people_limits(self):
         return {name: round(slider.get()) for name, (_, slider) in self.people.items()}
 
     def skill_every(self):
-        """Co ile meczów wyrównywać drużyny; 0 = wyłączone (też wtedy, gdy drużyny wybierają gracze)."""
-        value = round(self.skill.get())
-        return value if value >= SKILL_LOW and TEAM_LABELS[self.teams_btn.get()] == server.TEAMS_AUTO else 0
+        """Co ile meczów autobalans wyrównuje drużyny; 0 = bez autobalansu."""
+        return round(self.skill.get()) if self.balance_btn.get() == YES else 0
 
     def chosen_cfg(self):
         self.keep_limit()
@@ -469,7 +475,7 @@ class ServerWindow(ctk.CTk):
                 "fragi_druzyn": self.limits[MODE_TDM], "rundy": self.limits[MODE_BOMB],
                 "wybuch": round(self.fuse.get()), "boty_same": round(self.alone.get()),
                 "boty": int(self.bots.get()), "poziom": int(self.level.get()), "przedrostek": bool(self.prefix.get()),
-                "druzyny": TEAM_LABELS[self.teams_btn.get()], "wyrownywanie": self.skill_every(),
+                "druzyny": server.TEAMS_CHOICE if self.choice_btn.get() == YES else server.TEAMS_AUTO, "wyrownywanie": self.skill_every(),
                 **self.people_limits(),
                 "nazwa": settings.clean_server_name(self.name.get()), "haslo": settings.clean_password(self.password.get()),
                 "port": BY_NAME["port"].parse(self.port.get().strip() or str(server.GAME_PORT))[0]}
@@ -538,9 +544,10 @@ class ServerWindow(ctk.CTk):
                                      bot_prefix=cfg.get("przedrostek", True),
                                      team_choice=cfg.get("druzyny") == server.TEAMS_CHOICE,
                                      skill_every=cfg["wyrownywanie"], stats=self.stats, vote_maps=vote_maps,
-                                     address=cfg["adres"], password=cfg["haslo"], max_players=cfg["limit_graczy"],
+                                     address=cfg["adres"], password=cfg["haslo"], vip_password=cfg["haslo_vip"], max_players=cfg["limit_graczy"],
                                      max_per_address=cfg["limit_z_adresu"],
-                                     join_limit=cfg["limit_wejsc"], chat_limit=cfg["limit_wiadomosci"], name=cfg["nazwa"], announce=cfg["rozglaszaj"])
+                                     join_limit=cfg["limit_wejsc"], chat_limit=cfg["limit_wiadomosci"], chat_on=cfg["czat"], mutes=self.mutes,
+                                     name=cfg["nazwa"], announce=cfg["rozglaszaj"])
         except OSError as exc:
             self.game = None
             self.status.configure(text="Serwer nie działa")
@@ -599,8 +606,6 @@ class ServerWindow(ctk.CTk):
             return
         chosen = self.chosen_cfg()
         changed = {k: v for k, v in chosen.items() if v != self.baseline[k]}
-        if "wyrownywanie" in changed:               # w pliku mogło być „druzyny wybor”, a okno pokazywało autobalans
-            changed["druzyny"] = chosen["druzyny"]
         fresh = self.read_config_file()
         edited = {k: v for k, v in fresh.items() if v != self.file_cfg[k]}
         cfg = {**self.cfg, **edited, **changed}
@@ -704,16 +709,17 @@ class ServerWindow(ctk.CTk):
                 game = self.game
                 players = sorted(game.players.values(), key=lambda p: (p.team, -p.score, p.name))
                 table = [(p.name, p.team, p.score, p.deaths, p.captures, p.is_bot, p.alive,
-                          "" if p.is_bot else str(p.addr[0]), p.choosing) for p in players]
+                          "" if p.is_bot else str(p.addr[0]), p.choosing, self.mutes.holds(p)) for p in players]
                 teamplay, score, mode = game.teamplay, list(game.team_score), game.mode
             if teamplay:
                 rows.append(f"Wynik:  {TEAM_NAMES[0]} {score[0]} : {score[1]} {TEAM_NAMES[1]}")
                 rows.append("")
             rows.append(f"{'Miś':<18}{'drużyna':<11}{'fragi':>6}{'śmierci':>9}{'bomby' if mode == MODE_BOMB else 'flagi':>7}   {'kto':<17}")
-            for name, team, frags, deaths, caps, bot, alive, ip, choosing in table:
+            for name, team, frags, deaths, caps, bot, alive, ip, choosing, muted in table:
                 who = "bot" if bot else ip
                 state = "" if alive else "  (wybiera drużynę)" if choosing else \
                     "  (odpadł do końca rundy)" if mode in ROUND_MODES else "  (czeka na odrodzenie)"
+                state = ("  (wyciszony)" if muted else "") + state
                 tname = TEAM_NAMES[team] if teamplay and not choosing else "–"
                 rows.append(f"{name[:16]:<18}{tname:<11}{frags:>6}{deaths:>9}{caps:>7}   {who:<17}{state}")
                 if not bot:
@@ -795,7 +801,22 @@ class ServerWindow(ctk.CTk):
             if addr:
                 self.ban_ip(addr, name, how_long)
         okno_zarzadzania.ask_player(self, name, ip, "Ten gracz gra na tym komputerze, więc jego IP nie da się zablokować." if own else "", act, no_ip=own, no_group=near,
-                                    kick=lambda: self.kick(name, ip))
+                                    kick=lambda: self.kick(name, ip), mute=("Odcisz" if self.muted(name, ip) else "Wycisz", lambda: self.switch_mute(name, ip)))
+
+    def player(self, name, ip):
+        return next((p for p in (self.game.humans() if self.game is not None else []) if (p.name, p.addr[0]) == (name, ip)), None)
+
+    def muted(self, name, ip):
+        with self.lock:
+            p = self.player(name, ip)
+            return p is not None and self.mutes.holds(p)
+
+    def switch_mute(self, name, ip):
+        """Wycisza gracza albo pozwala mu znowu pisać (0.5.5.0)."""
+        with self.lock:
+            p = self.player(name, ip)
+            if p is not None:
+                (server.unmute_command if self.mutes.holds(p) else server.mute_command)(self.game, str(p.id))
 
     def kick(self, name, ip):
         """Wyrzuca gracza bez blokady (0.3.0.25). Mógł już wyjść, więc szukamy go od nowa."""

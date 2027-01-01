@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import string
+import sys
 
 import settings
 from ai import LEVEL_MAX, LEVEL_MIN
@@ -32,6 +33,7 @@ JOIN_LIMIT_MAX = 20                          # 0.5.0.4: limit_wejsc
 CHAT_LIMIT_MAX = 20                          # ...i limit_wiadomosci
 TEAMS_AUTO, TEAMS_CHOICE = "auto", "wybor"   # 0.1.1.0: kto dobiera drużyny
 ADMIN_PASSWORD_MIN = 12                      # 0.3.0.21: krótszego hasła administratora serwer nie przyjmuje
+VIP_PASSWORD_MIN = 8                          # 0.5.4.0: krótsze hasło VIP nie działa
 FIRST_MAP = "lesna_polana_32_21.json"        # pierwsze uruchomienie: mała, prosta mapa
 
 
@@ -52,10 +54,11 @@ class Setting:
     """Jedno ustawienie: nazwa, wartość domyślna, opis (komentarz w pliku) i dozwolone wartości:
     zakres (low, high) dla liczb (z off_zero także 0 = wyłączone), lista choices dla słów, bool = tak/nie, inaczej dowolny tekst."""
 
-    def __init__(self, name, default, about, low=None, high=None, choices=None, off_zero=False, clean=None, forbidden=None):
+    def __init__(self, name, default, about, low=None, high=None, choices=None, off_zero=False, clean=None, forbidden=None, optional=False):
         self.name, self.default, self.about = name, default, about
         self.low, self.high, self.choices, self.off_zero = low, high, choices, off_zero
         self.forbidden = forbidden   # liczba z zakresu, której nie wolno użyć
+        self.optional = optional     # nie dopisuje się samo do pliku (serwer z oknem go nie ma), wpisuje je package_setup
         self.clean = clean       # dla tekstu: funkcja tekst -> (wartość, opis błędu albo None)
 
     def clamp(self, number):
@@ -115,8 +118,16 @@ SETTINGS = [
                           "127.0.0.1 = tylko gry z tego komputera (z sieci i z internetu nikt nie wejdzie)."], clean=clean_address),
     Setting("rozglaszaj", True, ["Czy serwer co sekundę ogłasza się w sieci lokalnej, żeby gry w domu znalazły go same: tak albo nie.",
                                  "Na serwerze w internecie (VPS) wpisz nie: gracze i tak łączą się po adresie."]),
+    Setting("lista_internet", False, ["Czy pokazywać serwer na wspólnej liście, którą gry mają w zakładce „Internet”: tak albo nie. Serwer z hasłem też może na niej być.",
+                                      "Wpisując tak, zgadzasz się, że adres IP i port serwera trafiają do usługi Cloudflare i widzi je każdy.",
+                                      "Działa tylko w serwerze bez okna, otwartym na internet (adres inny niż 127.0.0.1). Po wyłączeniu serwer znika z listy w 15 minut."],
+            optional=True),
     Setting("haslo", "", [f"Hasło do serwera (najwyżej {settings.PASSWORD_LIMIT} znaków, bez cudzysłowu); puste = serwer bez hasła.",
                           "Gra zapyta o nie przy wejściu. Nie używaj tu hasła, które masz gdzieś indziej."],
+            clean=lambda text: (settings.clean_password(text), None)),
+    Setting("haslo_vip", "", [f"Hasło VIP ({VIP_PASSWORD_MIN}–{settings.PASSWORD_LIMIT} znaków, bez cudzysłowu, inne niż haslo); puste = bez VIP-ów.",
+                              "Kto je zna, wejdzie także na pełny serwer: wylatuje wtedy losowy gracz, który nie jest VIP-em. VIP-a nie dotyczy limit_z_adresu.",
+                              "Podaj je tylko znajomym. Gra zapamiętuje je po pierwszym wpisaniu."],
             clean=lambda text: (settings.clean_password(text), None)),
     Setting("limit_graczy", MAX_PLAYERS, ["Ilu ludzi może grać naraz (1–32); boty się nie liczą"], 1, 32),
     Setting("limit_z_adresu", MAX_PER_ADDRESS, ["Ilu ludzi może grać naraz z jednego adresu IP (1–32). W internecie cały dom ma zwykle jeden adres,",
@@ -125,6 +136,8 @@ SETTINGS = [
                                         f"(1–{JOIN_LIMIT_MAX}, 0 = bez limitu). Przy 1 i limit_z_adresu 4: 8 wejść od razu, a potem 4 na minutę;",
                                         "przy 1 i limit_z_adresu 20: 40 od razu, a potem 20 na minutę. Powrót po zerwanym połączeniu się nie liczy."],
             1, JOIN_LIMIT_MAX, off_zero=True),
+    Setting("czat", True, ["Czy gracze mogą pisać do siebie wiadomości w czasie gry (klawisz T): tak albo nie.",
+                           "Jednego gracza wycisza komenda mute, bez wyłączania wiadomości wszystkim."]),
     Setting("limit_wiadomosci", CHAT_BURST, [f"Ile wiadomości jeden gracz może wysłać w ciągu {CHAT_WINDOW:.0f} sekund (1–{CHAT_LIMIT_MAX}).",
                                              "Wyjście z gry i ponowne wejście nie zeruje tego limitu."], 1, CHAT_LIMIT_MAX),
     Setting("mapa", FIRST_MAP, ["Mapa na start: nazwa pliku z folderu „mapy” obok serwera.",
@@ -144,11 +157,11 @@ SETTINGS = [
             BOMB_FUSE_MIN, BOMB_FUSE_MAX),
     Setting("boty_same", BOTS_ALONE, ["Podkładanie bomby: po ilu sekundach od odpadnięcia z rundy ostatniego człowieka odpadają też",
                                       f"wszystkie boty i runda się kończy ({BOTS_ALONE_MIN}–{BOTS_ALONE_MAX})"], BOTS_ALONE_MIN, BOTS_ALONE_MAX),
-    Setting("druzyny", TEAMS_AUTO, ["Przydział do drużyn (we wszystkich trybach poza dm): auto = dobiera serwer, wybor = wybierają gracze"],
+    Setting("druzyny", TEAMS_AUTO, ["Czy drużyny wybierają użytkownicy (tryby poza dm): wybor = tak, auto = nie, dobiera je serwer. Drużyny są zawsze równe (+/-1 miś)."],
             choices=(TEAMS_AUTO, TEAMS_CHOICE)),
-    Setting("wyrownywanie", 0, ["Co ile meczów podzielić graczy na drużyny o podobnej skuteczności (5–20, 0 = nigdy).",
+    Setting("wyrownywanie", 0, ["Autobalans: co ile meczów wyrównać skuteczność drużyn (5–20, 0 = bez autobalansu).",
                                 "Skuteczność to fragi, zgony i flagi z ostatnich meczów (plik statystyki.json obok tego pliku).",
-                                "Gdy włączone, drużyny zawsze dobiera serwer – gracze ich nie wybierają ani nie zmieniają."],
+                                "Liczą się ludzie i boty. Działa także wtedy, gdy drużyny wybierają użytkownicy."],
             5, 20, off_zero=True),
     Setting("boty", 6, ["Miejsca dla botów (0–16); każdy człowiek zajmuje miejsce jednego bota, 0 = bez botów"], 0, 16),
     Setting("poziom", 30, [f"Poziom botów, czyli ile strzałów na 100 trafiają ({LEVEL_MIN}–{LEVEL_MAX})"], LEVEL_MIN, LEVEL_MAX),
@@ -163,6 +176,11 @@ SETTINGS = [
             clean=lambda text: (settings.clean_password(text), None)),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
+# 0.5.2.5: opisy w pliku użytkownika, które mówiłyby nieprawdę; przy starcie serwera zamieniają się na nowe (linia za linię)
+OLD_ABOUT = dict(zip(("Przydział do drużyn (we wszystkich trybach poza dm): auto = dobiera serwer, wybor = wybierają gracze",
+                      "Co ile meczów podzielić graczy na drużyny o podobnej skuteczności (5–20, 0 = nigdy).",
+                      "Gdy włączone, drużyny zawsze dobiera serwer – gracze ich nie wybierają ani nie zmieniają."),
+                     (*BY_NAME["druzyny"].about, BY_NAME["wyrownywanie"].about[0], BY_NAME["wyrownywanie"].about[2])))
 DEFAULTS = {s.name: s.default for s in SETTINGS}
 
 HEADER = """\
@@ -174,6 +192,15 @@ HEADER = """\
 // Ustawienie domyślne wraca, gdy skasujesz jego linię.
 // Gdy skasujesz ten plik, serwer utworzy nowy z ustawieniami początkowymi.
 """
+
+def vip_problem(vip_password, password):
+    """Dlaczego hasło VIP nie może działać; "" = może albo go nie ma."""
+    if not vip_password:
+        return ""
+    if len(vip_password) < VIP_PASSWORD_MIN:
+        return f"haslo_vip jest za krótkie (najmniej {VIP_PASSWORD_MIN} znaków)"
+    return "haslo_vip jest takie samo jak haslo, więc VIP-em byłby każdy" if vip_password == password else ""
+
 
 # nazwa, potem wartość w cudzysłowie albo bez, potem ewentualny komentarz
 _LINE = re.compile(r'^(\s*)([^\s"=]+)(\s*=\s*|\s+|(?="))(?:"([^"]*)"|(.*?))(\s*(?:(?<=[\s"])(?://|#|;).*)?)$')
@@ -286,10 +313,12 @@ class ServerConfig:
     def _block(setting, value):
         return ["", *("// " + line for line in setting.about), setting.line(value)]
 
-    def template(self, values):
+    def template(self, values, everything=False):
+        """Cały plik z opisami; everything: także ustawienia optional (plik dla serwera na VPS)."""
         lines = HEADER.rstrip("\n").split("\n")
         for s in SETTINGS:
-            lines += self._block(s, values[s.name])
+            if everything or not s.optional or values[s.name] != s.default:
+                lines += self._block(s, values[s.name])
         return "\n".join(lines) + "\n"
 
     def closed_at_first(self):
@@ -323,6 +352,8 @@ class ServerConfig:
 
     def _change(self, lines, changes, add_missing=False):
         """Wpisuje zmienione wartości do listy linii pliku; pozostałych linii nie rusza."""
+        if add_missing:
+            lines[:] = ["// " + OLD_ABOUT[line[3:]] if line[:3] == "// " and line[3:] in OLD_ABOUT else line for line in lines]
         found = self._parse(lines)
         for s in SETTINGS:
             if s.name in found:
@@ -334,7 +365,7 @@ class ServerConfig:
                     else:
                         gap = m.group(3) or " "
                         lines[i] = m.group(1) + m.group(2) + gap + quoted(s.to_text(changes[s.name])) + m.group(6)
-            elif s.name in changes or add_missing:
+            elif s.name in changes or (add_missing and not s.optional):
                 while lines and not lines[-1].strip():
                     lines.pop()
                 lines += self._block(s, changes.get(s.name, s.default)) + [""]
@@ -366,7 +397,7 @@ class ServerConfig:
         """Tekst z wpisanymi zmianami; pusty zamienia się w cały plik z opisami."""
         config = cls(FILE_NAME)
         if not text.strip():
-            return config.template({**DEFAULTS, **changes})
+            return config.template({**DEFAULTS, **changes}, everything=True)
         lines = text.split("\n")
         config._change(lines, changes)
         return "\n".join(lines)
@@ -391,3 +422,35 @@ class ServerConfig:
             os.replace(self._json_path(), os.path.join(settings.settings_dir(), "serwer-stary.json"))
         except OSError:
             pass                                             # zostaje, ale nikt go już nie czyta
+
+
+# --- instalacja paczki z serwerem (0.5.3.0) -----------------------------------
+LIST_QUESTION = """
+LISTA SERWERÓW W INTERNECIE
+Gry Miśki LL pokazują w zakładce „Internet” wspólną listę serwerów. Ten serwer może na niej być, także z hasłem.
+Zgadzasz się wtedy, że jego adres IP i port trafiają do usługi Cloudflare i widzi je każdy gracz.
+Dopóki serwer jest zamknięty (adres "127.0.0.1"), niczego nie wysyła.
+Możesz to w każdej chwili wyłączyć: lista_internet "nie" w pliku serwer.cfg i ponowny start serwera."""
+
+
+def package_setup(path):
+    """Wołają to instalatory paczek, zanim serwer wystartuje: serwer jest na początku zamknięty (closed_at_first), a na wspólnej liście
+    domyślnie widoczny. Dopóki w pliku nie ma lista_internet (nowy serwer albo aktualizacja ze starszej wersji), administrator dostaje
+    pytanie; Enter = tak. Gdy nikt nie siedzi przy klawiaturze, zostaje „tak” i widoczna informacja."""
+    config = ServerConfig(path)
+    known = os.path.exists(config.path) and "lista_internet" in config._parse(config._read()[0])
+    config.closed_at_first()
+    if known:
+        return
+    print(LIST_QUESTION, flush=True)
+    listed = True
+    while sys.stdin is not None and sys.stdin.isatty():
+        try:
+            word = input("Pokazywać ten serwer na liście? [T/n]: ").strip().casefold()
+        except EOFError:
+            break
+        if word in ("", "t", "tak", "y", "yes", "n", "nie", "no"):
+            listed = word not in ("n", "nie", "no")
+            break
+    config.save({"lista_internet": listed})
+    print(f"Zapisano w serwer.cfg: lista_internet \"{Setting.to_text(listed)}\"\n", flush=True)

@@ -24,7 +24,7 @@ import settings
 from common import GAME_PORT, GAME_VERSION, MODE_NAMES, read_json, write_file
 from konfigurator import CfgForm
 from serwer_cfg import BY_NAME, DEFAULTS, ServerConfig
-from zarzadzanie import BAN_TIMES, CFG_LIMIT, MAP_LIMIT, AdminError, ban_about, call, ip_group, parse_ip
+from zarzadzanie import BAN_TIMES, CFG_LIMIT, MAP_LIMIT, AdminError, LoginError, ban_about, call, ip_group, parse_ip
 
 MEMORY_FILE = "serwer_w_internecie.json"
 RESTART_WAIT = 40                                 # tyle sekund czekamy, aż serwer wstanie po restarcie
@@ -51,24 +51,25 @@ def read_text(path, limit):
         raise AdminError(f"Nie da się przeczytać pliku {os.path.basename(path)}: {exc}") from None
 
 
-def ask_player(parent, name, ip, warning, act, no_ip=False, kick=None, no_group=False):
+def ask_player(parent, name, ip, warning, act, no_ip=False, kick=None, no_group=False, mute=None):
     """Pytanie, co zrobić z graczem, wspólne z oknem serwera. act(nick, ip, czas): czy zablokować nick, jaki adres albo grupę
-    zablokować ("" = żaden) i na jak długo (jak w komendzie banip, „0” = na stałe); kick() – dodatkowy przycisk „Wyrzuć”."""
+    zablokować ("" = żaden) i na jak długo (jak w komendzie banip, „0” = na stałe); kick() – dodatkowy przycisk „Wyrzuć”; mute: (napis, praca) – przycisk wyciszenia."""
     win = ctk.CTkToplevel(parent)
     win.title("Co zrobić z graczem?" if kick else "Zablokować gracza?")
     win.resizable(False, False)
     win.transient(parent)
     text = (f"Gracz „{name}”, adres IP {ip}\n\n" + ("• Wyrzuć: gracz wyleci z gry, ale może od razu wrócić.\n" if kick else "") +
+            ("• Wycisz: gra dalej, ale nikt nie widzi jego wiadomości.\n" if mute and mute[0] == "Wycisz" else "") +
             "• Nick: gracz wyleci z gry i wróci dopiero pod inną nazwą.\n"
             "• IP: wyleci i nie wejdzie z tego adresu pod żadną nazwą.\n"
             "   To blokada dla graczy, którzy notorycznie łamią zasady. Obejmuje\n"
             "   wszystkich, którzy grają z tego samego domu.\n\n"
             "Każdą blokadę można potem zdjąć. Nick blokuje się zawsze na stałe." + (f"\n\n{warning}" if warning else ""))
-    ctk.CTkLabel(win, text=text, justify="left", anchor="w").grid(row=0, column=0, columnspan=5, sticky="ew", padx=16, pady=(16, 10))
+    ctk.CTkLabel(win, text=text, justify="left", anchor="w").grid(row=0, column=0, columnspan=6, sticky="ew", padx=16, pady=(16, 10))
 
     group = "" if no_group else ip_group(ip)
     row = ctk.CTkFrame(win, fg_color="transparent")
-    row.grid(row=1, column=0, columnspan=5, sticky="w", padx=16, pady=(0, 12))
+    row.grid(row=1, column=0, columnspan=6, sticky="w", padx=16, pady=(0, 12))
     state = "disabled" if no_ip else "normal"
     ctk.CTkLabel(row, text="Blokada IP na jak długo:").grid(row=0, column=0, padx=(0, 8))
     win.time = ctk.CTkOptionMenu(row, values=list(BAN_TIMES), width=120, state=state)
@@ -93,7 +94,10 @@ def ask_player(parent, name, ip, warning, act, no_ip=False, kick=None, no_group=
     if kick:
         win.kick = ctk.CTkButton(win, text="Wyrzuć", width=90, command=lambda: (win.destroy(), kick()), **HONEY)
         win.kick.grid(row=2, column=3, padx=4, pady=(0, 16))
-    ctk.CTkButton(win, text="Anuluj", width=90, command=win.destroy, **GRAY).grid(row=2, column=4, padx=(4, 16), pady=(0, 16))
+    if mute:
+        win.mute = ctk.CTkButton(win, text=mute[0], width=90, command=lambda: (win.destroy(), mute[1]()), **GRAY)
+        win.mute.grid(row=2, column=4, padx=4, pady=(0, 16))
+    ctk.CTkButton(win, text="Anuluj", width=90, command=win.destroy, **GRAY).grid(row=2, column=5, padx=(4, 16), pady=(0, 16))
     win.bind("<Escape>", lambda _e: win.destroy())
     win.after(100, lambda: win.winfo_exists() and (win.lift(), win.focus_force(), win.grab_set()))
     return win
@@ -559,6 +563,8 @@ class RemoteWindow(ctk.CTkToplevel):
                     status = self.ask("stan")
                     if status["start"] != before["start"]:
                         return status, self.ask("mapy")
+                except LoginError:
+                    raise                           # dalsze próby tylko wydłużyłyby przerwę
                 except AdminError:
                     pass                            # serwer właśnie wstaje
                 time.sleep(1)
@@ -578,12 +584,14 @@ class RemoteWindow(ctk.CTkToplevel):
         before, self.players = self.players, answer
         if answer:
             self.show_status(answer["stan"])
-        if answer and before and all(answer[k] == before[k] for k in ("gracze", "nicki", "ip")):
-            return                                  # nic nowego: lista nie miga i nie wraca na początek
-        if not (answer and before and answer["gracze"] == before["gracze"]):
-            self.fill_players(answer["gracze"] if answer else [], "Nikt teraz nie gra." if answer else self.players_problem or "Najpierw połącz się z serwerem.")
-        if not (answer and before and answer["nicki"] == before["nicki"] and answer["ip"] == before["ip"]):
-            self.fill_bans(answer["nicki"] if answer else [], answer["ip"] if answer else [], "Nie ma blokad." if answer else
+        # lista rysuje się od nowa tylko wtedy, gdy coś się zmieniło: nie miga i nie wraca na początek
+        same = {k: bool(answer and before) and answer.get(k) == before.get(k) for k in ("gracze", "wyszli", "nicki", "ip", "wyciszeni")}
+        if all(same.values()):
+            return
+        if not (same["gracze"] and same["wyszli"]):
+            self.fill_players(answer["gracze"] if answer else [], answer.get("wyszli", []) if answer else [], "Nikt teraz nie gra." if answer else self.players_problem or "Najpierw połącz się z serwerem.")
+        if not (same["nicki"] and same["ip"] and same["wyciszeni"]):
+            self.fill_bans(answer["nicki"] if answer else [], answer["ip"] if answer else [], answer.get("wyciszeni", []) if answer else [], "Nie ma blokad." if answer else
                            self.players_problem or "Najpierw połącz się z serwerem.")
         self.enable_later()
 
@@ -598,33 +606,49 @@ class RemoteWindow(ctk.CTkToplevel):
         if empty:
             ctk.CTkLabel(box, text=empty, text_color="gray60", wraplength=280).grid(row=0, column=0, pady=8)
 
-    def row(self, box, i, title, about, buttons):
-        """Wiersz listy: tytuł, pod nim drobny opis, a po prawej przyciski (napis, wygląd, praca)."""
-        ctk.CTkLabel(box, text=title, anchor="w").grid(row=2 * i, column=0, sticky="ew", padx=4, pady=(4, 0))
-        ctk.CTkLabel(box, text=about, anchor="w", justify="left", text_color="gray60", font=ctk.CTkFont(size=11)).grid(row=2 * i + 1, column=0, sticky="ew", padx=4, pady=(0, 6))
+    def row(self, box, i, title, about, buttons, below=False):
+        """Wiersz listy: tytuł, pod nim drobny opis, a po prawej (below: pod opisem) przyciski (napis, wygląd, praca)."""
+        ctk.CTkLabel(box, text=title, anchor="w").grid(row=3 * i, column=0, sticky="ew", padx=4, pady=(4, 0))
+        ctk.CTkLabel(box, text=about, anchor="w", justify="left", text_color="gray60", font=ctk.CTkFont(size=11)).grid(row=3 * i + 1, column=0, sticky="ew", padx=4, pady=(0, 2 if below else 6))
         out = []
+        if below:
+            box = ctk.CTkFrame(box, fg_color="transparent")
+            box.grid(row=3 * i + 2, column=0, sticky="w", padx=2, pady=(0, 8))
         for col, (text, look, work) in enumerate(buttons, 1):
-            out.append(ctk.CTkButton(box, text=text, width=70, command=work, **look))
-            out[-1].grid(row=2 * i, column=col, rowspan=2, padx=3)
+            out.append(ctk.CTkButton(box, text=text, width=80, height=26, command=work, **look))
+            out[-1].grid(row=3 * i, column=col, rowspan=2, padx=3)
         return out
 
-    def fill_players(self, players, empty):
+    def fill_players(self, players, left, empty):
+        """left: gracze, którzy niedawno wyszli (0.5.5.0) – ich też da się zablokować."""
         self.players_title.configure(text=f"Gracze na serwerze: {len(players)}")
         self.clear(self.player_list, "" if players else empty)
         self.player_buttons = []
         for i, p in enumerate(players):
-            about = f"{p['ip']}{' (Twój adres)' if p['ja'] else ''}\nfragi {p['fragi']}, zgony {p['zgony']}"
-            self.player_buttons += self.row(self.player_list, i, f"{p['nr']}. {p['nick']}", about, [
-                ("Wyrzuć", HONEY, lambda p=p: self.command(f"kick {p['nr']}")), ("Zablokuj…", RED, lambda p=p: self.ask_block(p))])
+            about = f"{p['ip']}{' (Twój adres)' if p['ja'] else ''}\nfragi {p['fragi']}, zgony {p['zgony']}{', wyciszony' if p.get('cisza') else ''}"
+            # serwer sprzed 0.5.5.0 nie umie wyciszać i nie podaje „cisza”
+            mute = [("Odcisz" if p["cisza"] else "Wycisz", GRAY, lambda p=p: self.command(f"{'unmute' if p['cisza'] else 'mute'} {p['nr']}"))] if "cisza" in p else []
+            self.player_buttons += self.row(self.player_list, i, f"{p['nr']}. {p['nick']}{'[VIP]' if p.get('vip') else ''}", about, mute + [
+                ("Wyrzuć", HONEY, lambda p=p: self.command(f"kick {p['nr']}")), ("Zablokuj…", RED, lambda p=p: self.ask_block(p))], below=True)
+        if not left:
+            return
+        at = len(players) or 1                      # bez graczy pierwszy wiersz zajmuje napis „Nikt teraz nie gra.”
+        ctk.CTkLabel(self.player_list, text="Niedawno wyszli", font=ctk.CTkFont(weight="bold")).grid(row=3 * at, column=0, columnspan=4, sticky="w", padx=4, pady=(10, 0))
+        today = time.strftime("%d.%m")
+        for i, p in enumerate(left, at + 1):
+            when = time.strftime("%d.%m, %H:%M", time.localtime(p["kiedy"])).removeprefix(today + ", ")
+            self.player_buttons += self.row(self.player_list, i, p["nick"], f"{p['ip']}{' (Twój adres)' if p['ja'] else ''}\nkoniec gry: {when}", [
+                ("Zablokuj…", RED, lambda p=p: self.ask_block(p))])
 
-    def fill_bans(self, nicks, ips, empty):
-        self.bans_title.configure(text=f"Zablokowane nicki: {len(nicks)}, adresy IP: {len(ips)}")
-        self.clear(self.ban_list, "" if nicks or ips else empty)
+    def fill_bans(self, nicks, ips, muted, empty):
+        self.bans_title.configure(text=f"Zablokowane nicki: {len(nicks)}, adresy IP: {len(ips)}" + (f", wyciszeni: {len(muted)}" if muted else ""))
+        self.clear(self.ban_list, "" if nicks or ips or muted else empty)
         rows = [(nick, "nick", f'unban "{nick}"') for nick in sorted(nicks, key=str.casefold)]
         rows += [(e["ip"], ban_about(e), f"unbanip {e['ip']}") for e in ips]
+        rows += [(m["nick"], f"wyciszony gracz, {m['ip']}", f'unmute "{m["nick"]}"') for m in muted]
         self.ban_buttons = []
         for i, (title, about, line) in enumerate(rows):
-            self.ban_buttons += self.row(self.ban_list, i, title, about, [("Odblokuj", GRAY, lambda line=line: self.command(line))])
+            self.ban_buttons += self.row(self.ban_list, i, title, about, [("Odcisz" if line.startswith("unmute") else "Odblokuj", GRAY, lambda line=line: self.command(line))])
 
     def fetch_players(self):
         self.work("Pobieram listę graczy…", lambda: self.ask("gracze"), lambda answer: (self.show_players(answer), self.say("Lista graczy jest aktualna.")))
@@ -639,6 +663,8 @@ class RemoteWindow(ctk.CTkToplevel):
         def run():
             try:
                 answer = call(*target, "gracze")
+            except LoginError as exc:              # hasło zmieniło się na serwerze: okno nie może w kółko wysyłać złego
+                answer = str(exc)
             except Exception:                      # noqa: BLE001 – następna próba za chwilę, a błąd pokaże pierwsze kliknięcie
                 return
             self.results.put((self.players_came, (target, answer), None))
@@ -646,6 +672,13 @@ class RemoteWindow(ctk.CTkToplevel):
 
     def players_came(self, result):
         target, answer = result
+        if isinstance(answer, str):
+            if target == self.target:
+                self.target = None
+                self.show_players(None)
+                self.status.configure(text="Brak połączenia")
+                self.say(answer + " Wpisz aktualny login i hasło, a potem kliknij „Połącz”.", error=True)
+            return
         if target == self.target and not self.busy:         # w czasie polecenia przyjdzie nowsza lista
             self.show_players(answer)
 

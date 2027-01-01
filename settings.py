@@ -24,6 +24,7 @@ DEFAULTS = {
                                # mniejsza (obraz 3D na pełnym ekranie) – zapisanych ustawień to nie zmienia
     "servers": [],           # 0.3.0.18: zapamiętane serwery z internetu, każdy jako "adres:port"
     "passwords": {},         # 0.3.0.17: hasła serwerów: "adres:port" -> hasło (zwykłym tekstem)
+    "vip_passwords": {},     # 0.5.4.0: hasła VIP serwerów, tak samo
     "skip_version": "",      # 0.4.0.0: wersja gry, której gracz nie chce („Pomiń tę wersję”); o następnej gra znowu powie
 }
 PASSWORD_LIMIT = 40
@@ -130,6 +131,58 @@ def strip_bot_prefix(name):
         name = name[end:].strip()
 
 
+VIP_TAG = "[VIP]"            # 0.5.4.1: dopisek po nicku, który serwer daje graczom ze statusem VIP
+# „[VIP]”, „(vip)”, „_V.I.P_”, „V1P”… jako osobne słowo (także sklejone z nickiem, gdy za nim jest nawias); „Vipek” i „Vip2” są w porządku
+VIP_WORD = re.compile(r"(?:(?:^|[\W_])[\W_]*v[\W_]*[i1l|!][\W_]*p(?:[\W_]+|$)|v[\W_]*[i1l|!][\W_]*p[\W_]*[\])}][\W_]*)")
+
+
+def strip_vip_tag(name):
+    """Dopisek „[VIP]” daje tylko serwer: nikt nie może wpisać go sobie sam („Jaś [VIP]” → „Jaś”)."""
+    return _cut(name, VIP_WORD)
+
+
+def _cut(name, word):
+    """Nick bez każdego miejsca, które pasuje do wzoru word (w postaci z plain_letters)."""
+    name = str(name).strip()
+    while True:
+        m = word.search(plain_letters(name))
+        if not m:
+            return name
+        ends = [len(plain_letters(name[:i])) for i in range(len(name) + 1)]      # jak w strip_bot_prefix: cięcie w prawdziwym nicku
+        start = next(i for i in range(len(name)) if ends[i + 1] > m.start())
+        end = next(i for i in range(len(name) + 1) if ends[i] >= m.end())
+        while end < len(name) and unicodedata.combining(name[end]):
+            end += 1
+        name = (name[:start] + " " + name[max(end, start + 1):]).strip()
+
+
+# 0.5.5.0: słowa, którymi ktoś udawałby administratora: „Admin”, „SuperAdmin”, „4dm1n”, „A.d.m.i.n”, „AdminKuba”, „Moderator”…
+# „admin” liczy się na początku albo na końcu słowa, więc „Badminton” i „KonradMinecraft” są w porządku.
+_ADMIN = "[a4@]dm[i1l|!]n"
+ADMIN_WORD = re.compile(rf"{_ADMIN}[i1l|!]st\w*|x{_ADMIN}x|(?<![^\W\d_]){_ADMIN}|{_ADMIN}(?![^\W\d_])|"
+                        r"(?<![^\W\d_])[a4@][\W_]+d[\W_]+m[\W_]+[i1l|!][\W_]+n(?![^\W\d_])|m[o0]der[a4@]t[o0]r(?:k[a4@])?")
+SERVER_NAME = re.compile(r"^[\W\d_]*(?:serwer|server)[\W\d_]*$")     # cały nick „Serwer”: tak podpisane są odpowiedzi serwera w wiadomościach
+
+
+def strip_admin_word(name):
+    """Nikt nie może udawać administratora ani serwera („Admin Kuba” → „Kuba”, „Administrator” → „”)."""
+    name = str(name).strip()
+    if SERVER_NAME.match(plain_letters(name)):
+        return ""
+    better = _cut(name, ADMIN_WORD)
+    return better if better == name or any(ch.isalnum() for ch in better) else ""      # „_admin_” → „”, a nie „_ _”
+
+
+def honest_name(name):
+    """Nick, którego człowiek może używać: oczyszczony, bez „Bot-” na początku, bez „[VIP]” i bez słowa „admin”. Używa go i serwer, i gra."""
+    name = clean_name(name)
+    while True:
+        better = clean_name(strip_bot_prefix(strip_vip_tag(strip_admin_word(name))))
+        if better == name:
+            return name
+        name = better
+
+
 def clean_name(name):
     """Nick bez znaków niedrukowalnych i bez < > – Ursina czyta „<red>”, „<scale:…>” itp. jako znaczniki
     wyglądu napisu, więc nick z nawiasami ostrymi mógłby zmienić kolor/rozmiar tabeli wyników czy zdarzeń."""
@@ -160,7 +213,7 @@ def normalize(data):
     out = dict(DEFAULTS)
     if isinstance(data, dict):
         out.update({k: data[k] for k in DEFAULTS if k in data})
-    out["name"] = clean_name(strip_bot_prefix(clean_name(out["name"])))      # 0.4.0.7: „Bot-” mają tylko boty
+    out["name"] = honest_name(out["name"])      # 0.4.0.7: „Bot-” mają tylko boty, 0.5.4.1: „[VIP]” daje serwer, 0.5.5.0: nikt nie udaje administratora
     try:
         out["sensitivity"] = round(min(SENS_MAX, max(SENS_MIN, float(out["sensitivity"]))), 2)
     except (TypeError, ValueError, OverflowError):
@@ -179,10 +232,11 @@ def normalize(data):
     if isinstance(data, dict) and "servers" not in data:
         servers = [data.get("server_address")]          # 0.3.0.17 pamiętała tylko ostatni wpisany adres
     out["servers"] = list(dict.fromkeys(k for k in servers if good_server(k)))[:SAVED_SERVERS]
-    saved = out["passwords"] if isinstance(out["passwords"], dict) else {}
-    saved = {str(k)[:ADDRESS_LIMIT + 6]: clean_password(v) for k, v in saved.items() if isinstance(v, str) and clean_password(v)}
-    others = [k for k in saved if k not in out["servers"]]
-    out["passwords"] = {k: saved[k] for k in others[-SAVED_PASSWORDS:] + [k for k in out["servers"] if k in saved]}
+    for name in ("passwords", "vip_passwords"):
+        saved = out[name] if isinstance(out[name], dict) else {}
+        saved = {str(k)[:ADDRESS_LIMIT + 6]: clean_password(v) for k, v in saved.items() if isinstance(v, str) and clean_password(v)}
+        others = [k for k in saved if k not in out["servers"]]
+        out[name] = {k: saved[k] for k in others[-SAVED_PASSWORDS:] + [k for k in out["servers"] if k in saved]}
     return out
 
 

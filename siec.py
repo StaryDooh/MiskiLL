@@ -8,7 +8,7 @@ Wysyła ją na 255.255.255.255 ORAZ na adres rozgłoszeniowy każdej karty sieci
 bo Windows z kilkoma kartami (VirtualBox, VPN, Hyper-V) wysyła 255.255.255.255 tylko jedną z nich.
 
 Gra słucha tych wiadomości przez cały czas (ServerFinder) i pokazuje listę na karcie wyboru serwera.
-Serwery z internetu się nie rozgłaszają: gra pyta każdy zapamiętany adres osobno (ServerProbe).
+Serwery z internetu się nie rozgłaszają: gra pyta każdy adres zapamiętany albo ze wspólnej listy (spis.py) osobno (ServerProbe).
 """
 import hashlib
 import hmac
@@ -207,17 +207,21 @@ def parse_beacon(msg, addr, now):
     }
 
 
+NEEDS_PASSWORD = "serwer wymaga hasła"
+LOCKED = " (hasło)"            # 0.5.3.0: dopisek po nazwie serwera, który wymaga hasła
+
+
 def server_label(info):
-    """Krótki opis serwera do menu, np. „Miodowa Dolina (POKOJ-TATA) – Leśna Polana – flagi – 5 misiów”."""
+    """Krótki opis serwera do menu, np. „Miodowa Dolina (hasło) – POKOJ-TATA – Leśna Polana – flagi – 5 misiów”."""
     who = info["host"] or info["ip"]
     if info["name"]:
-        who = f"{info['name']} ({who})"          # nazwy mogą się powtórzyć, więc komputer zostaje widoczny
+        who = f"{info['name']}{LOCKED if info['password'] else ''} – {who}"      # nazwy mogą się powtórzyć, więc komputer zostaje widoczny
+    elif info["password"]:
+        who += LOCKED
     mode = MODE_SHORT.get(info["mode"], info["mode"])
     n = info["players"]
     bears = "miś" if n == 1 else ("misie" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "misiów")
     text = f"{who} – {info['map']} – {mode} – {n} {bears}"
-    if info["password"]:
-        text += " – na hasło"
     if not info["ok"]:
         text += f"  (wersja {info['version']} – inna niż Twoja gra)"
     return text
@@ -379,7 +383,8 @@ class ServerProbe:
     miała jego mapy, więc serwer po sprawdzeniu hasła podaje tylko jej nazwę. Działa też z serwerem 0.3.0.17.
 
     state: "wait" (jeszcze nie wiadomo), "ok", "password" (działa, ale hasło nie pasuje), "refused" (działa, ale nie wpuści),
-    "off" (nie odpowiada). text: opis dla gracza. name: nazwa serwera, "" = jeszcze nieznana albo serwer sprzed 0.3.0.24."""
+    "off" (nie odpowiada). text: opis dla gracza. name: nazwa serwera, "" = jeszcze nieznana albo serwer sprzed 0.3.0.24.
+    locked: serwer ma hasło (0.5.3.0). Dlatego pierwsze pytanie idzie bez hasła, a hasło dopiero wtedy, gdy serwer o nie prosi."""
     RETRY = 0.5                                # pakiety giną, więc pytanie powtarzamy co tyle sekund...
     PATIENCE = 3.0                             # ...aż do tylu sekund bez rozstrzygnięcia
     FIND_NAME = 10.0                           # tyle najwyżej czekamy na zamianę nazwy na numer IP
@@ -391,6 +396,7 @@ class ServerProbe:
         self.state, self.text, self.name = "wait", "", ""
         self.addr = None                       # (IP, port), gdy już znany
         self.key, self.token = b"", ""
+        self.locked = self.asked = False       # asked: w tym sprawdzaniu serwer poprosił o hasło
         self.busy, self.ready = True, False
         self.started, self.next_send = clock(), 0.0
         self.sid = secrets.token_hex(8)
@@ -415,7 +421,7 @@ class ServerProbe:
             return
         for _packet in received(self.sock, 4096):
             pass                               # spóźnione odpowiedzi na poprzednie pytanie już się nie liczą
-        self.busy, self.started, self.next_send = True, clock(), 0.0
+        self.busy, self.started, self.next_send, self.asked = True, clock(), 0.0, False
         if self.addr is None:
             self.ready = False
             threading.Thread(target=self._find_again, daemon=True).start()
@@ -426,6 +432,8 @@ class ServerProbe:
 
     def _done(self, state, text):
         self.state, self.text, self.busy = state, text, False
+        if self.available:
+            self.locked = self.asked
 
     def poll(self, now=None):
         """Wołać co klatkę, dopóki wynik jest potrzebny."""
@@ -454,7 +462,7 @@ class ServerProbe:
             hello = {"t": "hello", "v": self.protocol, "name": "", "map": "", "mf": MAP_VERSION, "sid": self.sid}
             if self.token:
                 hello["k"] = self.token
-                if self.key:
+                if self.key and self.asked:
                     hello["pw"] = password_proof(self.key, self.token)
             try:
                 self.sock.sendto(encode(hello), self.addr)
@@ -472,9 +480,14 @@ class ServerProbe:
         elif t == "map":
             self._done("ok", clean_text(msg.get("name") or "", 40) or "działa")
         elif t == "reject" and msg.get("pw"):
-            if msg["pw"] == "ask" and not self.key:
+            asked, self.asked = self.asked, True
+            if msg["pw"] == "ask" and self.key:
+                if not asked:
+                    self.next_send = 0.001     # od razu odpowiadamy hasłem; powtórzoną prośbę pomijamy
+                return
+            if msg["pw"] == "ask":
                 # hasła nie było albo wcześniejsze okazało się złe
-                self._done("password", self.text if self.state == "password" else "serwer wymaga hasła")
+                self._done("password", self.text if self.state == "password" else NEEDS_PASSWORD)
                 return
             seconds = msg.get("s")
             self._done("password", "złe hasło" if msg["pw"] != "wait" else

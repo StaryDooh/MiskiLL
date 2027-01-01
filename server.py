@@ -71,9 +71,10 @@ from common import (
 import dziennik
 import mapa
 import settings
+import spis
 import zarzadzanie
-from settings import plain_letters, strip_bot_prefix
-from serwer_cfg import BY_NAME, FILE_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig
+from settings import VIP_TAG, honest_name, plain_letters, strip_vip_tag
+from serwer_cfg import BY_NAME, FILE_NAME, FIRST_MAP, TEAMS_AUTO, TEAMS_CHOICE, ServerConfig, vip_problem
 from statystyki import FILE_NAME as STATS_FILE, PlayerStats, split_teams
 from tryby import RULES, count_word
 from zarzadzanie import ban_seconds, ban_time_text, ip_count, ip_label, parse_ip
@@ -81,6 +82,7 @@ from siec import beacon_message, broadcast_addresses, computer_name, local_addre
 
 BAN_MESSAGE = "Widzę Cię!!! Zmień nazwę użytkownika!"   # widzi gracz z zablokowanym nickiem
 IP_BAN_MESSAGE = "Ten komputer ma zakaz gry na tym serwerze!"   # widzi gracz z zablokowanym adresem IP
+VIP_MESSAGE = "Twoje miejsce na pełnym serwerze zajął gracz VIP. Spróbuj wejść trochę później."   # 0.5.4.0
 KICK_MESSAGE = "Administrator wyrzucił Cię z gry."   # widzi gracz wyrzucony komendą kick
 IDLE_MESSAGE = "Twój miś za długo stał bez ruchu."   # widzi gracz wyrzucony za bezczynność
 IDLE_MOVE = 0.05          # tyle kratek trzeba przejść (albo podskoczyć), żeby liczyło się jako ruch
@@ -318,6 +320,73 @@ class IpBanList:
             print("Nie udało się zapisać listy zablokowanych adresów IP:", exc)
 
 
+LEFT_DAYS, LEFT_MAX, LEFT_PER_IP = 7, 60, 5     # 0.5.5.0: jak długo i ilu graczy, którzy wyszli, pamięta serwer (tyle dni co dziennik)
+
+
+class LeftList:
+    """Gracze, którzy niedawno wyszli, od ostatniego: administrator może zablokować kogoś, kto narozrabiał i uciekł. Tylko w pamięci
+    programu. Z jednego adresu IP mieści się kilka nicków, więc wchodzenie pod coraz innym nie wypchnie pozostałych."""
+
+    def __init__(self):
+        self.entries = []               # [{"nick": "Psotnik", "ip": "203.0.113.7", "kiedy": time.time()}]
+
+    def recent(self):
+        self.entries = [e for e in self.entries if time.time() - e["kiedy"] < LEFT_DAYS * 86400]
+        return list(self.entries)
+
+    def back(self, name, ip):
+        """Gracz znowu gra."""
+        self.entries = [e for e in self.entries if (e["ip"], same_name_key(e["nick"])) != (ip, same_name_key(name))]
+
+    def add(self, name, ip):
+        self.back(name, ip)
+        same = [e for e in self.entries if e["ip"] == ip][LEFT_PER_IP - 1:]
+        self.entries = ([{"nick": name, "ip": ip, "kiedy": int(time.time())}] + [e for e in self.entries if e not in same])[:LEFT_MAX]
+
+
+class Mute:
+    """Wyciszony gracz: jego adres IP oraz nicki i uruchomienia gry, po których go poznajemy, gdy wróci."""
+
+    def __init__(self, p):
+        self.ip, self.nick, self.until = p.addr[0], p.name, math.inf
+        self.names, self.sessions = {same_name_key(p.name)}, {p.session} - {""}
+
+    def knows(self, p):
+        return same_name_key(p.name) in self.names or p.session in self.sessions
+
+
+class MuteList:
+    """0.5.5.0: wyciszeni gracze (komenda mute). Tylko w pamięci programu: zdalny restart ich nie zmienia, a zatrzymanie serwera tak."""
+
+    def __init__(self):
+        self.entries = []
+
+    def active(self):
+        self.entries = [m for m in self.entries if m.until > clock()]
+        return self.entries
+
+    def holds(self, p):
+        """Czy ten gracz jest wyciszony."""
+        return p.mute is not None and p.mute in self.active()
+
+    def add(self, p, seconds=0):
+        """Wycisza na tyle sekund, 0 = do odciszenia."""
+        if not self.holds(p):
+            p.mute = Mute(p)
+            self.entries.append(p.mute)
+        p.mute.until = clock() + seconds if seconds else math.inf
+
+    def remove(self, mute):
+        self.entries = [m for m in self.entries if m is not mute]
+
+    def meet(self, p, others):
+        """Gracz wchodzi: czy to ktoś wyciszony. Poznajemy go po adresie IP razem z nickiem albo uruchomieniem gry. Ktoś nowy z tego adresu też
+        jest wyciszony, gdy nie ma w grze tego właściwego: najpewniej to on, tylko z inną nazwą."""
+        here = [m for m in self.active() if m.ip == p.addr[0]]
+        playing = [q.mute for q in others if q is not p]
+        p.mute = next((m for m in here if m.knows(p)), None) or next((m for m in here if m not in playing), None)
+
+
 DROPS_REPEAT = 3           # 0.0.6.33: tyle stanów po zmianie niesie listę "dr"...
 DROPS_REFRESH = TICK_RATE // 2   # ...a poza tym co tyle ticków (0,5 s)
 SHOT_REPEAT = 3            # 0.1.0.1: strzał idzie w tylu kolejnych stanach (było: przez 0,3 s, czyli 9 stanów)
@@ -400,18 +469,25 @@ class Player:
         self.renamed_at = -RENAME_EVERY   # ostatnia zmiana nicku...
         self.new_name = None        # ...i nick, który czeka na swoją kolej
         self.chat_times = []   # kiedy przyjęto ostatnie wiadomości gracza (0.3.0.27)...
-        self.chat_done = deque(maxlen=8)             # ...i (numer, czy przyjęta): powtórka dostaje tę samą odpowiedź
+        self.chat_done = deque(maxlen=8)             # ...i (numer, czy przyjęta, odpowiedź serwera albo b""): powtórka dostaje to samo
+        self.mute = None            # 0.5.5.0: wpis z MuteList, gdy administrator go wyciszył
         self.last_active = clock()  # kiedy gracz ostatnio chodził, obracał się albo strzelał
         self.idle_ref = None        # (x, y, z, a, p) z chwili ostatniej aktywności
         self.session = ""           # losowy identyfikator uruchomienia gry (z "hello"); boty i stare gry – pusty
         self.back_at = -BACK_EVERY   # 0.5.0.4: kiedy ostatnio napisaliśmy, że wraca do gry
         self.wanted = ""            # nick, o który gracz prosił (bez numeru dopisanego przez serwer)
+        self.vip = False            # 0.5.4.0: podał hasło VIP, więc nikt nie zajmie jego miejsca
         self.played = 0.0           # 0.2.3.0: ile sekund grał w tym meczu (do statystyk)
         self.waiting_map = False    # po głosowaniu serwer zmienił mapę, a gracz jeszcze jej nie ma (pobiera)
         self.choosing = False       # 0.1.1.0: gracz jeszcze wybiera drużynę – jego misia nie ma w grze
         self.choose_until, self.choose_limit = 0.0, 0.0   # kiedy serwer wybierze za niego (limit – z otwartym menu)
         self.join_note = ""         # dopisek do „wchodzi do gry” (inny nick niż chciał), gdy najpierw wybiera drużynę
         self.slow = Resend(SLOW_REPEAT)   # 0.1.0.1: kiedy wysłać rzadkie pola (pełną listę misia)
+
+    @property
+    def shown(self):
+        """Nick, który widzą gracze: VIP ma dopisek „[VIP]” (0.5.4.1). Sam nick (name) zostaje bez niego: w statystykach i blokadach."""
+        return self.name + VIP_TAG if self.vip else self.name
 
     def to_fast_list(self):
         """0.1.0.1: miś bez rzadkich pól – lista w kolejności common.PLAYER_FAST."""
@@ -426,7 +502,7 @@ class Player:
         """Miś w stanie gry: lista wartości w kolejności common.PLAYER_FIELDS (0.0.6.33; wcześniej słownik)."""
         owned = sorted(self.owned)
         return [
-            self.id, self.name, self.team,
+            self.id, self.shown, self.team,
             round(self.x, 3), round(self.y, 3), round(self.a, 3), round(self.z, 3), round(self.p, 3),
             self.hp, 1 if self.alive else 0, self.spawn_id, self.score, self.deaths, self.captures,
             1 if self.is_bot else 0,
@@ -701,15 +777,23 @@ class GameServer:
                  map_source=vote_candidates, bot_prefix=True, team_choice=False,
                  team_frag_limit=TEAM_FRAG_LIMIT, skill_every=0, stats=None, rounds_limit=ROUNDS_LIMIT, bots_alone=BOTS_ALONE,
                  bomb_fuse=BOMB_FUSE, vote_maps=None, address="", password="", max_players=MAX_PLAYERS,
-                 max_per_address=MAX_PER_ADDRESS, name="", announce=True, join_limit=JOIN_LIMIT, chat_limit=CHAT_BURST):
+                 max_per_address=MAX_PER_ADDRESS, name="", announce=True, join_limit=JOIN_LIMIT, chat_limit=CHAT_BURST, vip_password="",
+                 chat_on=True, left=None, mutes=None):
         self.port = port
         self.name = name                           # 0.3.0.24: nazwa na liście serwerów w grze ("" = bez nazwy)
         self.secret = secrets.token_bytes(16)      # 0.3.0.17: z niego powstają znaczniki graczy (token)
         self.password_key = password_key(password)   # b"" = serwer bez hasła
         self.wrong_passwords = {}  # IP -> [ile różnych złych haseł, ostatni zły skrót, kiedy, do kiedy przerwa]
+        # 0.5.4.0: kto zna hasło VIP, wejdzie także na pełny serwer; b"" = bez VIP-ów
+        self.vip_problem = vip_problem(vip_password, password)
+        self.vip_key = b"" if self.vip_problem else password_key(vip_password)
+        self.wrong_vips = {}       # jak wrong_passwords, ale osobno: pomyłka w haśle VIP nie zamyka drogi zwykłym graczom z tego domu
         self.max_players, self.max_per_address = max_players, max_per_address
         # 0.5.0.4; te cztery limity komenda konsoli może zmienić w czasie gry (LIVE_SETTINGS)
         self.join_limit, self.chat_limit = join_limit, chat_limit
+        self.chat_on = chat_on     # 0.5.5.0: czy gracze mogą pisać wiadomości (czat w serwer.cfg)
+        self.left = left if left is not None else LeftList()       # gracze, którzy niedawno wyszli...
+        self.mutes = mutes if mutes is not None else MuteList()    # ...i wyciszeni
         self.visits = {}           # (IP, czy powroty) -> (zapas, kiedy policzony); powroty po zerwanym połączeniu mają własny zapas
         self.lost = {}             # (IP, sesja) -> kiedy zerwało połączenie; taki gracz wraca bez zużywania zapasu
         self.left_chats = []       # (IP, sesja, nick, chat_times) graczy, którzy niedawno pisali i wyszli
@@ -717,10 +801,11 @@ class GameServer:
         self.only_here = is_loopback(address)      # 0.3.0.16: serwer tylko dla gier z tego komputera
         self.announce = bool(announce)             # 0.3.0.28: czy ogłaszać się w sieci lokalnej (rozglaszaj w serwer.cfg)
         self.bot_prefix = bool(bot_prefix)   # 0.0.6.37: czy boty mają przedrostek „Bot-” („Bot-Gumiś” albo „Gumiś”)
-        # 0.1.1.0, tryby drużynowe: True – drużynę wybiera gracz (w granicach równych drużyn), False – autobalans bez pytania
-        # 0.2.3.0: co tyle meczów wyrównanie drużyn według skuteczności (0 = nie); wtedy gracze nie wybierają drużyn
+        # Tryby drużynowe, dwa niezależne ustawienia (0.5.2.5). team_choice: True – drużynę wybiera gracz (w granicach
+        # równych drużyn), False – serwer, bez pytania. skill_every: autobalans, czyli co tyle meczów wyrównanie drużyn
+        # według skuteczności (0 = nie).
         self.skill_every = skill_every
-        self.team_choice = bool(team_choice) and not skill_every
+        self.team_choice = bool(team_choice)
         self.stats = stats if stats is not None else PlayerStats()   # wyniki graczy (statystyki.json)
         self.uneven_since = None   # od kiedy drużyny ludzi są za nierówne (patrz balance_teams)
         # ile punktów wygrywa: przechwycenia, fragi misia, fragi drużyny, wygrane krótkie rundy (oba tryby rundowe)
@@ -856,8 +941,8 @@ class GameServer:
         return wanted
 
     def allowed_gap(self, people):
-        """O ilu ludzi może być więcej w jednej drużynie. Autobalans: o 1. Przy wyborze drużyn różnicę mogą
-        wyrównać boty (np. 2 kolegów razem przeciw 2 botom), byle całe drużyny różniły się najwyżej o 1 misia."""
+        """O ilu ludzi może być więcej w jednej drużynie. Gdy drużyny dobiera serwer: o 1. Gdy wybierają je gracze, różnicę
+        mogą wyrównać boty (np. 2 kolegów razem przeciw 2 botom), byle całe drużyny różniły się najwyżej o 1 misia."""
         return 1 + (self.bots_wanted(people) if self.team_choice else 0)
 
     def team_open(self, team, me=None):
@@ -902,7 +987,7 @@ class GameServer:
         """Serwer przenosi misia (człowieka albo bota) dla wyrównania drużyn; miś od razu stoi w nowej bazie."""
         self.rules.lost(p)
         p.team = 1 - p.team
-        self.add_event(f"{p.name} przechodzi do drużyny {TEAM_NAMES[p.team]} (wyrównanie drużyn)")
+        self.add_event(f"{p.shown} przechodzi do drużyny {TEAM_NAMES[p.team]} (wyrównanie drużyn)")
         if not p.waiting_map:
             self.rules.enter(p)
 
@@ -935,15 +1020,20 @@ class GameServer:
         bots = [(p.played, p.score, p.deaths, p.captures) for p in self.bots()]
         self.stats.add_match(self.mode, humans, bots, self.bot_level)
 
+    def skill_due(self):
+        """Czy przed tą rundą autobalans ma wyrównać drużyny."""
+        return bool(self.skill_every) and self.teamplay and self.stats.since >= self.skill_every
+
     def balance_by_skill(self):
-        """Co skill_every meczów, przed nową rundą: dzieli ludzi na drużyny o podobnej skuteczności."""
-        humans = self.humans()
-        if not self.skill_every or not self.teamplay or self.stats.since < self.skill_every or len(humans) < 2:
+        """Autobalans: co skill_every meczów, przed nową rundą, dzieli ludzi na drużyny o podobnej skuteczności (liczą się ludzie
+        i boty), także wtedy, gdy drużyny wybierają gracze. Kto właśnie wybiera drużynę, nie jest jeszcze w żadnej – pomijamy go."""
+        humans = [p for p in self.humans() if not p.choosing]
+        if not self.skill_due() or len(humans) < 2:
             return
         keys = {p: same_name_key(p.name) for p in humans}
         skills, bot_skill = self.stats.skills(keys.values(), self.bot_level, self.mode, self.skill_every)
         moved, brown_bots, power = split_teams([(p, p.team, skills[keys[p]]) for p in humans],
-                                               self.bots_wanted(len(humans)), bot_skill)
+                                               self.bots_wanted(len(humans)), bot_skill, self.allowed_gap(len(humans)))
         bots = self.bots()
         extra = self.team_bots()[TEAM_BROWN] - brown_bots      # boty dopełniają drużyny po cichu, bez napisów
         side = TEAM_BROWN if extra > 0 else TEAM_POLAR
@@ -953,7 +1043,7 @@ class GameServer:
         self.log("Skuteczność (1.00 = średnia): " + ", ".join(f"{p.name} {skills[keys[p]]:.2f}" for p in humans)
                  + f"; bot {bot_skill:.2f}. Siła drużyn: {TEAM_NAMES[0]} {power[0]:.2f}, {TEAM_NAMES[1]} {power[1]:.2f}")
         if moved:
-            names = ", ".join(p.name for p in moved[:4]) + (f" i jeszcze {len(moved) - 4}" if len(moved) > 4 else "")
+            names = ", ".join(p.shown for p in moved[:4]) + (f" i jeszcze {len(moved) - 4}" if len(moved) > 4 else "")
             self.add_event(f"Wyrównanie drużyn: {names} – zmiana drużyny")
         else:
             self.log("Drużyny są wyrównane – nikt nie zmienia drużyny")
@@ -1001,7 +1091,7 @@ class GameServer:
                 p.alive = False
                 p.respawn_at = clock() + (0.0 if self.mode in ROUND_MODES else RESPAWN_TIME)
                 p.lose_weapons()
-            self.add_event(f"{p.name} zmienia drużynę na {TEAM_NAMES[p.team]}")
+            self.add_event(f"{p.shown} zmienia drużynę na {TEAM_NAMES[p.team]}")
             self.sync_bots()
         self.send_teams(p)
 
@@ -1018,7 +1108,7 @@ class GameServer:
         """Miś człowieka wchodzi do gry (od razu po połączeniu albo po wybraniu drużyny)."""
         self.rules.enter(p)
         team = f" (drużyna {TEAM_NAMES[p.team]})" if self.teamplay else ""
-        self.add_move(p.name, f"{p.name} wchodzi do gry{team}{p.join_note}")
+        self.add_move(p.name, f"{p.shown} wchodzi do gry{team}{p.join_note}")
         p.join_note = ""
         self.sync_bots(newcomer=p)
         self.restore_names()                 # np. „Gumiś 2” -> „Gumiś”, gdy ustąpił mu bot Gumiś
@@ -1074,7 +1164,7 @@ class GameServer:
     def free_name(self, wanted, me=None):
         """Nick dla człowieka: bez przedrostka „Bot-”, a gdy ktoś już gra pod tym nickiem
         (albo bardzo podobnym) – z kolejnym numerem: „Miś”, „Miś 2”, „Miś 3”…"""
-        base = settings.clean_name(strip_bot_prefix(wanted))
+        base = honest_name(wanted)
         taken = {same_name_key(p.name) for p in self.players.values() if p is not me}
         if not base:                     # 0.0.6.40: pusta nazwa – „Wstydliwy_1”, „Wstydliwy_2”… (pierwszy wolny numer)
             for n in range(1, 1000):
@@ -1092,7 +1182,7 @@ class GameServer:
     @staticmethod
     def wanted_base(wanted, name):
         """Nick, o który gracz prosił (bez „Bot-”); pusty, gdy dostał losowe imię misia."""
-        base = settings.clean_name(strip_bot_prefix(wanted))
+        base = honest_name(wanted)
         return base if base else name
 
     def find_ghost(self, addr, wanted, session):
@@ -1101,7 +1191,7 @@ class GameServer:
         - gra uruchomiona ponownie po awarii: ten sam komputer, ten sam nick, a ze starej gry
           od ponad GHOST_SILENCE s nic nie przychodzi (żywa gra wysyła ruch 30 razy na sekundę)."""
         now = clock()
-        base = settings.clean_name(strip_bot_prefix(wanted))
+        base = honest_name(wanted)
         best = None
         for q in self.players.values():
             if q.is_bot or q.addr == addr or q.addr[0] != addr[0]:
@@ -1133,8 +1223,8 @@ class GameServer:
         self.rename_waiting(p, p.last_seen)
         if p.last_seen - p.back_at >= BACK_EVERY:
             p.back_at = p.last_seen
-            self.log(f"{p.name}: nowe połączenie {addr[0]}:{addr[1]} (było :{old[1]}) – przejmuje swojego misia")
-            self.add_move(p.name, f"{p.name} wraca do gry")
+            self.log(f"{p.shown}: nowe połączenie {addr[0]}:{addr[1]} (było :{old[1]}) – przejmuje swojego misia")
+            self.add_move(p.name, f"{p.shown} wraca do gry")
         self.map_ready(p)                     # 0.3.0.12: stara gra mogła paść, zanim wczytała nową mapę
 
     def map_ready(self, p):
@@ -1151,7 +1241,7 @@ class GameServer:
                 continue
             new = self.free_name(q.wanted, me=q)
             if new == q.wanted:
-                self.add_event(f"{q.name} odzyskuje swój nick: {new}")
+                self.add_event(f"{q.shown} odzyskuje swój nick: {new}")
                 q.name = new
 
     @staticmethod
@@ -1159,7 +1249,11 @@ class GameServer:
         """Dopisek w zdarzeniach, gdy gracz dostał inny nick niż chciał."""
         if not wanted or wanted == name:
             return ""
-        stripped = settings.clean_name(strip_bot_prefix(wanted))
+        stripped = honest_name(wanted)
+        if stripped == name and strip_vip_tag(wanted) != wanted:
+            return f" (jako „{name}” – dopisek [VIP] daje tylko serwer)"
+        if settings.strip_admin_word(wanted) != wanted:
+            return f" (jako „{name}” – nie wolno udawać administratora)"
         if stripped == name:
             return f" (jako „{name}” – przedrostek „Bot-” mają tylko boty)"
         if not stripped:
@@ -1186,7 +1280,7 @@ class GameServer:
         self.players[p.addr] = p
         self.rules.enter(p)
         team = f" (drużyna {TEAM_NAMES[p.team]})" if self.teamplay else ""
-        self.add_event(f"{p.name} wchodzi do gry{team}")
+        self.add_event(f"{p.shown} wchodzi do gry{team}")
 
     def remove_bot(self, newcomer=None, team=None):
         """Usuwa bota (z drużyny team, jeśli podana); najchętniej takiego, który nie niesie flagi ani bomby."""
@@ -1201,7 +1295,7 @@ class GameServer:
             same = [b for b in everyone if b not in carrying and same_name_key(b.name) == key]
             if same:
                 bot = same[0]
-        who = f" graczowi {newcomer.name}" if newcomer else ""
+        who = f" graczowi {newcomer.shown}" if newcomer else ""
         self.remove(bot.addr, f"{bot.name} ustępuje miejsca{who}")
 
     def sync_bots(self, newcomer=None):
@@ -1383,11 +1477,13 @@ class GameServer:
         if mode != self.mode:
             had_teams = self.teamplay
             self.set_mode(mode)                      # napis o trybie był już po głosowaniu na tryb
+            # autobalans wypada teraz: drużyny dzieli serwer, a nie gracze
+            ask = self.team_choice and not had_teams and (not self.skill_due() or len(self.humans()) < 2)
             for p in self.humans():
                 if not self.teamplay:
                     p.choosing = False
-                elif self.team_choice and not had_teams:   # 0.1.1.0: w „każdy na każdego” drużyn nie było – gracze
-                    self.ask_team(p)                       # wybierają teraz (flagi <-> walka drużynowa: drużyny zostają)
+                elif ask:                            # 0.1.1.0: w „każdy na każdego” drużyn nie było – gracze
+                    self.ask_team(p)                 # wybierają teraz (flagi <-> walka drużynowa: drużyny zostają)
         self.restart_round()
 
     def switch_map(self, game_map, package):
@@ -1444,29 +1540,28 @@ class GameServer:
         known = msg.get("mf", PLAIN_MAP_VERSION)
         return (known if isinstance(known, int) else PLAIN_MAP_VERSION) < self.map_package.format
 
-    def password_fits(self, msg):
-        proof = msg.get("pw")
-        return not self.password_key or (isinstance(proof, str) and hmac.compare_digest(
-            proof.encode("utf-8", "replace"), password_proof(self.password_key, str(msg.get("k"))).encode()))
+    @staticmethod
+    def proof_fits(key, proof, token):
+        return isinstance(proof, str) and hmac.compare_digest(proof.encode("utf-8", "replace"), password_proof(key, str(token)).encode())
 
-    def check_password(self, msg, addr, now):
-        """Czy wpuścić nową grę; jeśli nie, odpowiada jej: podaj hasło, złe hasło albo poczekaj."""
-        if not self.password_key:
-            return True
-        proof = msg.get("pw")
-        wrong = self.wrong_passwords.get(addr[0])
+    def password_fits(self, msg):
+        return not self.password_key or self.proof_fits(self.password_key, msg.get("pw"), msg.get("k"))
+
+    def judge_proof(self, key, proof, msg, addr, tries, now, what):
+        """Ocena hasła (do gry albo VIP), ze wspólną ochroną przed zgadywaniem. tries: złe próby z adresów IP przy tym haśle.
+        Zwraca ("ok" | "ask" = gra nie podała hasła | "wrong" | "wait", ile sekund przerwy)."""
+        wrong = tries.get(addr[0])
         if wrong is not None and now < wrong[3]:
-            self.send(encode(self.signed({"t": "reject", "pw": "wait", "s": math.ceil(wrong[3] - now)})), addr)
-            return False
-        if self.password_fits(msg):
-            self.wrong_passwords.pop(addr[0], None)
-            return True
+            return "wait", math.ceil(wrong[3] - now)
+        if self.proof_fits(key, proof, msg.get("k")):
+            tries.pop(addr[0], None)
+            return "ok", 0
         if not isinstance(proof, str) or not proof:
-            self.send(encode(self.signed({"t": "reject", "pw": "ask"})), addr)
-            return False
+            return "ask", 0
         if wrong is None:
-            self.wrong_passwords = {ip: w for ip, w in self.wrong_passwords.items() if now - w[2] < PASSWORD_MEMORY}
-            wrong = self.wrong_passwords[addr[0]] = [0, "", now, 0.0]
+            for ip in [ip for ip, w in tries.items() if now - w[2] >= PASSWORD_MEMORY]:
+                del tries[ip]
+            wrong = tries[addr[0]] = [0, "", now, 0.0]
         elif now - wrong[2] >= PASSWORD_MEMORY:
             wrong[0] = 0
         if proof != wrong[1]:                       # ten sam pakiet drugi raz to nie następna próba
@@ -1475,21 +1570,55 @@ class GameServer:
         wrong[2] = now
         if wrong[0] >= WRONG_PASSWORDS:
             wrong[0], wrong[1], wrong[3] = 0, "", now + PASSWORD_PAUSE
-            self.log(f"{WRONG_PASSWORDS} złych haseł z adresu {addr[0]} – przerwa {int(PASSWORD_PAUSE)} s")
-            self.send(encode(self.signed({"t": "reject", "pw": "wait", "s": int(PASSWORD_PAUSE)})), addr)
-        else:
-            self.send(encode(self.signed({"t": "reject", "pw": "wrong"})), addr)
-        return False
+            self.log(f"{WRONG_PASSWORDS} złych haseł{what} z adresu {addr[0]} – przerwa {int(PASSWORD_PAUSE)} s")
+            return "wait", int(PASSWORD_PAUSE)
+        return "wrong", 0
 
-    def no_room(self, addr):
+    def check_password(self, msg, addr, now):
+        """Czy wpuścić nową grę; jeśli nie, odpowiada jej: podaj hasło, złe hasło albo poczekaj."""
+        if not self.password_key:
+            return True
+        verdict, seconds = self.judge_proof(self.password_key, msg.get("pw"), msg, addr, self.wrong_passwords, now, "")
+        if verdict != "ok":
+            self.send(encode(self.signed({"t": "reject", "pw": verdict, **({"s": seconds} if seconds else {})})), addr)
+        return verdict == "ok"
+
+    def check_vip(self, msg, addr, now):
+        """0.5.4.0: co z hasłem VIP w "hello": jak judge_proof, a "" = serwer nie ma hasła VIP. Gra bez hasła VIP dostaje „ask”
+        także w czasie przerwy po złych hasłach, bo przerwa dotyczy tylko tych, którzy je podają."""
+        if not self.vip_key:
+            return "", 0
+        if not msg.get("vip"):
+            return "ask", 0
+        return self.judge_proof(self.vip_key, msg["vip"], msg, addr, self.wrong_vips, now, " VIP")
+
+    def no_room(self, addr, vip=False):
         """Dlaczego nie ma miejsca dla nowego gracza spod addr; "" = jest. Gry z tego samego komputera co serwer nie mają
-        limitu na adres (testy, bot.py)."""
+        limitu na adres (testy, bot.py). VIP (0.5.4.0) też go nie ma, a na pełnym serwerze zajmie miejsce kogoś, kto nie jest VIP-em."""
         humans = self.humans()
         if len(humans) >= self.max_players:
-            return f"Serwer jest pełny (graczy: {self.max_players}). Spróbuję znowu za chwilę."
-        if not is_loopback(addr[0]) and sum(p.addr[0] == addr[0] for p in humans) >= self.max_per_address:
+            if not vip:
+                return f"Serwer jest pełny (graczy: {self.max_players}). Spróbuję znowu za chwilę."
+            if all(p.vip for p in humans):
+                return "Serwer jest pełny, a wszyscy gracze to VIP-y. Spróbuję znowu za chwilę."
+        if not vip and not is_loopback(addr[0]) and sum(p.addr[0] == addr[0] for p in humans) >= self.max_per_address:
             return f"Z Twojego domu (adresu IP) gra już {self.max_per_address} graczy i więcej się nie zmieści."
         return ""
+
+    def refuse_full(self, addr, why, vip, seconds):
+        """Nie ma miejsca. Gra 0.5.4.0 zapyta o hasło VIP ("vip"), starsza pokaże tylko powód i sama spróbuje znowu."""
+        ask = {}
+        if vip in ("ask", "wrong", "wait"):
+            ask = {"vip": vip, **({"s": seconds} if seconds else {}), **({} if len(self.humans()) >= self.max_players else {"home": 1})}
+        self.send(encode(self.signed({"t": "reject", "why": why, "full": 1, **ask})), addr)
+
+    def free_seat(self, name):
+        """Miejsce dla VIP-a na pełnym serwerze: wylatuje losowy gracz bez statusu VIP. Jeden za jednego, także wtedy, gdy
+        administrator zmniejszył limit_graczy w czasie gry."""
+        humans = self.humans()
+        others = [p for p in humans if not p.vip]
+        if len(humans) >= self.max_players and others:
+            self.throw_out(random.choice(others), VIP_MESSAGE, f"ustępuje miejsca graczowi VIP ({name})")
 
     # --- limit wejść (0.5.0.4) ---------------------------------------------
     def join_supply(self, ip, now, back=False):
@@ -1551,7 +1680,7 @@ class GameServer:
 
     def name_banned(self, wanted):
         """Czy nick jest zablokowany. 0.4.0.7: także z dopisanym „Bot-”, bo serwer i tak go zdejmie („Bot-Psotnik” = „Psotnik”)."""
-        return wanted in self.banned or strip_bot_prefix(wanted) in self.banned
+        return wanted in self.banned or honest_name(wanted) in self.banned
 
     def log_banned(self, addr, text):
         now = clock()
@@ -1589,9 +1718,10 @@ class GameServer:
                     return
                 session = clean_session(msg.get("sid"))
                 ghost = self.find_ghost(addr, wanted, session)
-                full = self.no_room(addr) if ghost is None else ""
+                vip, vip_wait = self.check_vip(msg, addr, clock())
+                full = self.no_room(addr, vip == "ok") if ghost is None else ""
                 if full:                             # przed pobieraniem mapy, żeby nie czekać na darmo
-                    self.send(encode(self.signed({"t": "reject", "why": full, "full": 1})), addr)
+                    self.refuse_full(addr, full, vip, vip_wait)
                     return
                 wait = self.join_wait(addr, session, clock()) if ghost is None else 0
                 if wait:                             # „full”: gra (też starsza) pokaże napis i sama spróbuje znowu
@@ -1609,21 +1739,27 @@ class GameServer:
                     return
                 p = ghost
                 if p is not None:                    # ta sama gra albo gra uruchomiona ponownie po awarii
+                    p.vip = vip == "ok"
                     self.take_over(p, addr, wanted, session)
-                    self.send(encode(self.signed({"t": "welcome", "id": p.id, "m": self.mode,
-                                             "map": self.map_package.sha})), addr)
+                    self.send_welcome(p, vip)
                     return
+                if vip == "ok":                      # dopiero teraz, gdy gra ma już mapę i na pewno wchodzi
+                    self.free_seat(honest_name(wanted) or "bez nazwy")
                 name = self.free_name(wanted)        # bez „Bot-”, zajęty nick dostaje numer
                 p = Player(self.next_id, name, addr, self.choose_team(), self.map.spawn_points[0])
                 p.session, p.wanted = session, self.wanted_base(wanted, name)
+                p.vip = vip == "ok"
                 p.join_note = self.renamed_note(wanted, name)
                 self.next_id += 1
                 self.players[addr] = p
                 self.count_join(p, p.last_seen)
                 self.take_chat_times(p, p.last_seen)
+                self.mutes.meet(p, self.humans())
+                self.left.back(p.name, addr[0])
+                self.log(f"Wejście: „{p.name}”, adres IP {addr[0]}" + (" (wyciszony)" if p.mute else ""))      # tylko dziennik: gracze adresów nie widzą
                 if self.teamplay and self.team_choice:    # 0.1.1.0: najpierw okienko wyboru drużyny
                     self.ask_team(p)
-                    self.log(f"{p.name} łączy się i wybiera drużynę")
+                    self.log(f"{p.shown} łączy się i wybiera drużynę")
                 else:
                     self.join_game(p)
             else:
@@ -1631,14 +1767,18 @@ class GameServer:
                 if msg.get("map") != self.map_package.sha:
                     if self.map_too_new(msg):        # po głosowaniu weszła mapa, której ta gra nie wczyta
                         self.send(encode(self.signed(self.version_refusal())), addr)
-                        self.remove(addr, f"{p.name} wychodzi (gra jest za stara na tę mapę)")
+                        self.remove(addr, f"{p.shown} wychodzi (gra jest za stara na tę mapę)")
                         self.sync_bots()
                         return
                     # po głosowaniu serwer ma nową mapę: gracz pobiera ją jak przy wejściu na serwer
                     self.send(encode(self.signed(self.map_package.info())), addr)
                     return
                 self.map_ready(p)
-            self.send(encode(self.signed({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha})), addr)
+                vip, _ = self.check_vip(msg, addr, clock())      # hasło VIP można też wpisać w czasie gry
+                if vip == "ok" and not p.vip:
+                    p.vip = True
+                    self.log(f"{p.shown} ma teraz status VIP")
+            self.send_welcome(p, vip)
         elif t == "mapget":
             if p is not None:
                 p.last_seen = clock()                 # pobiera nową mapę po głosowaniu – nie wyrzucamy
@@ -1657,7 +1797,7 @@ class GameServer:
         elif t == "name":
             wanted = settings.clean_name(msg.get("name", ""))
             if self.name_banned(wanted):
-                self.add_event(f"{p.name} zmienia nazwę na zablokowaną i wylatuje z gry")
+                self.add_event(f"{p.shown} zmienia nazwę na zablokowaną i wylatuje z gry")
                 self.kick(p)
             else:                                  # 0.0.6.40: także pusta nazwa (dostaje „Wstydliwy_N”)
                 p.new_name = wanted                # 0.3.0.17: najwyżej raz na RENAME_EVERY s; liczy się ostatnia prośba
@@ -1677,29 +1817,43 @@ class GameServer:
             p.last_seen = clock()
             self.take_chat(p, msg, clock())
         elif t == "bye":
-            self.remove(addr, f"{p.name} wychodzi")
+            self.remove(addr, f"{p.shown} wychodzi")
             self.sync_bots()
+
+    def send_welcome(self, p, vip):
+        """Powitanie. "vip" (0.5.4.0; nie ma go, gdy serwer nie ma hasła VIP): "ok" = gracz jest VIP-em, "ask" = może nim zostać,
+        "wrong" albo "wait" = podał złe hasło VIP (wchodzi jako zwykły gracz, a jego gra to hasło zapomni)."""
+        extra = {"vip": "ok" if p.vip else vip} if vip else {}
+        self.send(encode(self.signed({"t": "welcome", "id": p.id, "m": self.mode, "map": self.map_package.sha, **extra})), p.addr)
 
     def take_chat(self, p, msg, now):
         """Wiadomość gracza do wszystkich (0.3.0.27). Gra powtarza ją, aż dostanie odpowiedź: "ok" 1 = przyjęta,
-        0 = za dużo wiadomości naraz. Treść nie trafia do dziennika."""
+        0 = za dużo wiadomości naraz. Treść nie trafia do dziennika. Gdy wiadomości są wyłączone albo gracz jest wyciszony, odpowiada mu
+        „Serwer”, zwykłą wiadomością tylko do niego, więc rozumieją to też starsze gry."""
         number, text = msg.get("n"), msg.get("x")
         if not isinstance(number, int) or isinstance(number, bool) or not isinstance(text, str):
             return
         text = chat_text(text)
         if not text:
             return
-        accepted = dict(p.chat_done).get(number)
+        accepted, note = next(((ok, note) for n, ok, note in p.chat_done if n == number), (None, b""))
         if accepted is None:
             p.chat_times = [t for t in p.chat_times if now - t < CHAT_WINDOW]
             accepted = len(p.chat_times) < self.chat_limit
-            p.chat_done.append((number, accepted))
+            closed = "Wiadomości są na tym serwerze wyłączone." if not self.chat_on else \
+                "Administrator wyciszył Twoje wiadomości. Nikt ich nie widzi." if self.mutes.holds(p) else ""
             if accepted:
                 p.chat_times.append(now)
-                p.last_active = now                # kto pisze, ten nie jest bezczynny
                 self.chat_id += 1
-                self.chats.append((encode({"t": "chat", "id": self.chat_id, "who": p.name, "tm": p.team, "x": text}),
+            if accepted and closed:
+                note = encode({"t": "chat", "id": self.chat_id, "who": "Serwer", "tm": None, "x": closed})
+            elif accepted:
+                p.last_active = now                # kto pisze, ten nie jest bezczynny
+                self.chats.append((encode({"t": "chat", "id": self.chat_id, "who": p.shown, "tm": p.team, "x": text}),
                                    [self.tick + 1 + later for later in CHAT_REPEAT]))
+            p.chat_done.append((number, accepted, note))
+        if note:
+            self.send(note, p.addr)
         self.send(encode({"t": "chat", "n": number, "ok": 1 if accepted else 0}), p.addr)
 
     def send_chats(self):
@@ -1720,7 +1874,9 @@ class GameServer:
         new = self.free_name(wanted, me=p)
         p.wanted = self.wanted_base(wanted, new)
         if new != p.name:
-            self.add_event(f"{p.name} zmienia nazwę na {new}" + self.renamed_note(wanted, new))
+            self.add_event(f"{p.shown} zmienia nazwę na {new}{VIP_TAG if p.vip else ''}" + self.renamed_note(wanted, new))
+            if p.mute is not None and p.mute.knows(p):      # wyciszony pod nowym nickiem to dalej on
+                p.mute.names.add(same_name_key(new))
             p.name, p.renamed_at = new, now
 
     def measure_lag(self, p, now):
@@ -1815,17 +1971,21 @@ class GameServer:
         """Wyrzuca gracza z zablokowanym nickiem; jego gra pokaże BAN_MESSAGE."""
         self.send_ban(p.addr)
         if p.addr in self.players:
-            self.remove(p.addr, f"{p.name} wylatuje z gry (zablokowany nick)")
+            self.remove(p.addr, f"{p.shown} wylatuje z gry (zablokowany nick)")
         self.sync_bots()
 
     def kick_by_admin(self, p):
-        """Komenda kick (0.3.0.25): gracz wylatuje i sam decyduje, czy wrócić. To nie blokada. Gra 0.3.0.17 (jeszcze bez
-        wyboru serwera) rozumie tylko „idle”, więc ono idzie na końcu: nowsze gry wyszły już wtedy z serwera."""
-        for extra in ({"kick": 1}, {"kick": 1}, {"idle": 1}):      # UDP może zgubić pakiet
-            self.send(encode({"t": "reject", "why": KICK_MESSAGE, **extra}), p.addr)
-        if p.addr in self.players:
-            self.remove(p.addr, f"{p.name} wylatuje z gry (wyrzucony przez administratora)")
+        """Komenda kick (0.3.0.25): gracz wylatuje i sam decyduje, czy wrócić. To nie blokada."""
+        self.throw_out(p, KICK_MESSAGE, "wylatuje z gry (wyrzucony przez administratora)")
         self.sync_bots()
+
+    def throw_out(self, p, why, text):
+        """Gracz wraca do wyboru serwera z napisem why. Gra 0.3.0.17 (jeszcze bez wyboru serwera) rozumie tylko „idle”, więc ono
+        idzie na końcu: nowsze gry wyszły już wtedy z serwera."""
+        for extra in ({"kick": 1}, {"kick": 1}, {"idle": 1}):      # UDP może zgubić pakiet
+            self.send(encode({"t": "reject", "why": why, **extra}), p.addr)
+        if p.addr in self.players:
+            self.remove(p.addr, f"{p.shown} {text}")
 
     def kick_idle(self, p):
         """Wyrzuca z gry gracza, który za długo stał bez ruchu. To nie blokada: gdy kliknie
@@ -1836,7 +1996,7 @@ class GameServer:
             self.send(msg, p.addr)
         if p.addr in self.players:
             where = " (w menu)" if p.in_menu else ""
-            self.remove(p.addr, f"{p.name} wylatuje z gry – nie ruszał się przez {int(limit)} s{where}")
+            self.remove(p.addr, f"{p.shown} wylatuje z gry – nie ruszał się przez {int(limit)} s{where}")
         self.sync_bots()
 
     def note_activity(self, p, now):
@@ -1870,7 +2030,7 @@ class GameServer:
         self.log(f"Adres IP {label} zablokowany {'na ' + ban_time_text(seconds) if seconds else 'na stałe'}" + (f" (gracz „{nick}”)" if nick else ""))
         for p in [p for p in self.humans() if p.addr[0] in self.banned_ips]:
             self.send_ip_ban(p.addr)
-            self.remove(p.addr, f"{p.name} wylatuje z gry (zablokowany adres IP)")
+            self.remove(p.addr, f"{p.shown} wylatuje z gry (zablokowany adres IP)")
         self.sync_bots()
         return label
 
@@ -1887,6 +2047,7 @@ class GameServer:
             self.add_event(text)
         else:
             self.keep_chat_times(p, clock())
+            self.left.add(p.name, p.addr[0])
             self.add_move(p.name, text)
             self.restore_names()
 
@@ -2270,7 +2431,7 @@ class GameServer:
         if best.hp <= 0:
             best.deaths += 1
             shooter.score += 1
-            self.add_event(f"{shooter.name} rozprawił się z {best.name}")
+            self.add_event(f"{shooter.shown} rozprawił się z {best.shown}")
             self.knock_out(best)
             self.rules.killed(shooter, best)
 
@@ -2297,7 +2458,7 @@ class GameServer:
                 self.update_bear(addr, p, now)
             except Exception:               # noqa: BLE001 – 0.3.0.12: ten miś stoi, a reszta gra dalej
                 if self.bear_errors.add() <= self.bear_errors.LOGGED:
-                    self.log(f"Błąd w obsłudze misia {p.name} (szczegóły w serwer.log) – pozostali grają dalej")
+                    self.log(f"Błąd w obsłudze misia {p.shown} (szczegóły w serwer.log) – pozostali grają dalej")
         if self.teamplay and self.mode not in ROUND_MODES:
             self.balance_teams(now)
         if self.round_over:
@@ -2324,7 +2485,7 @@ class GameServer:
             self.measure_lag(p, now)
         if now - p.last_seen > CLIENT_TIMEOUT:
             self.remember_lost(p, now)
-            self.remove(addr, f"{p.name} stracił połączenie")
+            self.remove(addr, f"{p.shown} stracił połączenie")
             self.sync_bots()
         elif self.idle_too_long(p, now):
             self.kick_idle(p)
@@ -2402,7 +2563,7 @@ class GameServer:
         """0.1.0.1: czy w tym stanie wysłać pełną listę misia (z polami PLAYER_SLOW: nick, wynik, bronie, amunicja).
         Tak – przez SLOW_REPEAT stanów po ich zmianie i co DROPS_REFRESH ticków (każdy miś w innym ticku,
         żeby stany miały równą wielkość). Gry pamiętają rzadkie pola z ostatniej pełnej listy."""
-        key = (p.name, p.score, p.deaths, p.captures, p.is_bot, tuple(sorted(p.owned)),
+        key = (p.shown, p.score, p.deaths, p.captures, p.is_bot, tuple(sorted(p.owned)),
                tuple(p.ammo.get(w, 0) for w in sorted(p.owned)))
         return p.slow.due(key, (self.tick + p.id) % DROPS_REFRESH == 0)
 
@@ -2578,9 +2739,8 @@ class GameServer:
         self.log(f"Miejsca dla botów: {self.bot_slots} (każdy człowiek zajmuje miejsce jednego bota), "
                  f"poziom botów: {self.bot_level} (trafiają średnio {self.bot_level} na 100 strzałów), "
                  + ("imiona botów z przedrostkiem „Bot-”" if self.bot_prefix else "imiona botów bez przedrostka „Bot-”"))
-        self.log("Przydział do drużyn (wszystkie tryby poza „każdy na każdego”): " + ("wybierają gracze, serwer pilnuje równych drużyn" if self.team_choice
-                                            else "autobalans – dobiera serwer, bez pytania graczy")
-                 + (f"; co {count_word(self.skill_every, 'mecz', 'mecze', 'meczów')} wyrównanie według skuteczności" if self.skill_every else ""))
+        self.log(f"Drużyny (wszystkie tryby poza „każdy na każdego”) wybierają użytkownicy: {'tak' if self.team_choice else 'nie, dobiera je serwer'}. "
+                 f"Autobalans: {autobalance_text(self.skill_every)}")
         ip = local_ip()
         if self.only_here:
             self.log("Serwer przyjmuje połączenia TYLKO z tego komputera (ustawienie adres): z sieci i z internetu nikt nie wejdzie.")
@@ -2590,8 +2750,11 @@ class GameServer:
         if not self.announce and not self.only_here:
             self.log("Serwer nie ogłasza się w sieci lokalnej (ustawienie rozglaszaj).")
         self.log(f"Miejsca dla ludzi: {self.max_players}, z jednego adresu IP: {self.max_per_address}; hasło: "
-                 + ("ustawione" if self.password_key else "nie ma"))
-        self.log(f"Wejścia do gry z jednego adresu IP: {self.joins_text()}; wiadomości jednego gracza: najwyżej {self.chat_limit} w {CHAT_WINDOW:.0f} s")
+                 + ("ustawione" if self.password_key else "nie ma") + ("; hasło VIP: ustawione" if self.vip_key else ""))
+        if self.vip_problem:
+            self.log(f"UWAGA – wejście VIP jest wyłączone: {self.vip_problem}.")
+        self.log(f"Wejścia do gry z jednego adresu IP: {self.joins_text()}; wiadomości "
+                 + (f"jednego gracza: najwyżej {self.chat_limit} w {CHAT_WINDOW:.0f} s" if self.chat_on else "graczy: wyłączone (ustawienie czat)"))
         prepare_map(self.map)         # drogi botów i sprawdzenie mapy liczymy od razu, a nie w pierwszym ticku gry
         self.load_maps()              # spis map do głosowania powstaje w tle
         self.sync_bots()
@@ -2726,6 +2889,7 @@ class GameServer:
         for p in self.humans():
             for _ in range(3):                    # UDP może zgubić pakiet
                 self.send(news, p.addr)
+            self.left.add(p.name, p.addr[0])
         self.sock.close()
         self.beacon.close()
 
@@ -2823,7 +2987,8 @@ def ask_number(prompt, default, low, high):
         print(f"Podaj liczbę od {low} do {high}.")
 
 
-TEAM_MODES = {TEAMS_AUTO: "autobalans (dobiera serwer)", TEAMS_CHOICE: "wybierają gracze"}
+def autobalance_text(every):
+    return f"tak, co {count_word(every, 'mecz', 'mecze', 'meczów')}" if every else "nie"
 
 
 def open_stats(config):
@@ -2880,11 +3045,6 @@ def initial_config(args):
             warnings.append(f"--{name} {value}: tej liczby nie można użyć; zostaje {cfg[name]}.")
             continue
         cfg[name] = value if setting.low is None else setting.clamp(value)
-    if args.druzyny == TEAMS_CHOICE and args.wyrownywanie is None:
-        cfg["wyrownywanie"] = 0                    # --druzyny wybor: gracze mają wybierać, cokolwiek jest w pliku
-    if cfg["druzyny"] == TEAMS_CHOICE and cfg["wyrownywanie"]:
-        warnings.append("Wyrównywanie drużyn według skuteczności jest włączone, więc gracze nie wybierają drużyn "
-                        "(druzyny „wybor” działa tylko z wyrownywanie „0”).")
     for name, value in (("przedrostek", args.przedrostek), ("rozglaszaj", args.rozglaszaj)):
         if value is not None:
             cfg[name] = value == "tak"
@@ -2918,8 +3078,8 @@ def configure(args, cfg):
         print(f"  boty:   {cfg['boty']}")
         print(f"  poziom botów: {cfg['poziom']} (celność w procentach)")
         print(f"  przedrostek „Bot-” przed imionami botów: {'tak' if cfg['przedrostek'] else 'nie'}")
-        print(f"  przydział do drużyn (we wszystkich trybach poza „każdy na każdego”): {TEAM_MODES[cfg['druzyny']]}")
-        print(f"  wyrównywanie drużyn według skuteczności: {'co ' + count_word(cfg['wyrownywanie'], 'mecz', 'mecze', 'meczów') if cfg['wyrownywanie'] else 'nie'}")
+        print(f"  drużyny wybierają użytkownicy: {'tak' if cfg['druzyny'] == TEAMS_CHOICE else 'nie'}")
+        print(f"  autobalans (drużyny o podobnej skuteczności): {autobalance_text(cfg['wyrownywanie'])}")
         try:
             text = input("Enter = graj z tymi ustawieniami, Z + Enter = zmień je: ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -2939,17 +3099,14 @@ def configure(args, cfg):
             f"Poziom botów, czyli ich celność w procentach ({LEVEL_MIN} = prawie nie trafiają, "
             f"{LEVEL_MAX} = zawsze trafiają)", cfg["poziom"], LEVEL_MIN, LEVEL_MAX)
     if args.druzyny is None and cfg["tryb"] in TEAMPLAY_MODES:
-        modes = list(TEAM_MODES)
-        number = ask_number("Przydział do drużyn: 1 = autobalans (dobiera serwer), 2 = wybierają gracze",
-                            modes.index(cfg["druzyny"]) + 1, 1, len(modes))
-        cfg["druzyny"] = modes[number - 1]
-        if cfg["druzyny"] == TEAMS_CHOICE:
-            cfg["wyrownywanie"] = 0
-        elif args.wyrownywanie is None:
-            setting = BY_NAME["wyrownywanie"]
-            cfg["wyrownywanie"] = setting.clamp(ask_number(
-                f"Co ile meczów wyrównywać drużyny według skuteczności graczy ({setting.low}–{setting.high}, 0 = nigdy)?",
-                cfg["wyrownywanie"], 0, setting.high))
+        number = ask_number("Drużyny wybierają użytkownicy? 1 = tak, 0 = nie (dobiera je serwer)",
+                            int(cfg["druzyny"] == TEAMS_CHOICE), 0, 1)
+        cfg["druzyny"] = TEAMS_CHOICE if number else TEAMS_AUTO
+    if args.wyrownywanie is None and cfg["tryb"] in TEAMPLAY_MODES:
+        setting = BY_NAME["wyrownywanie"]
+        cfg["wyrownywanie"] = setting.clamp(ask_number(
+            f"Autobalans: co ile meczów wyrównywać skuteczność drużyn ({setting.low}–{setting.high}, 0 = bez autobalansu)?",
+            cfg["wyrownywanie"], 0, setting.high))
     args.config.save({k: v for k, v in cfg.items() if v != before[k]})
     return cfg
 
@@ -2982,7 +3139,9 @@ class RemoteHost:
         self.game, self.started = None, 0.0
         self.pending = None                        # (cfg, mapa) czekające na restart
         self.over = threading.Event()              # koniec tej gry (nie programu)
+        self.reporter = None                       # zgłasza serwer na listę serwerów w internecie (spis.Reporter)
         self.stats, self.banned, self.banned_ips = open_stats(args.config), BanList(), IpBanList()
+        self.left, self.mutes = LeftList(), MuteList()
 
     @property
     def restarting(self):
@@ -3010,10 +3169,23 @@ class RemoteHost:
                           skill_every=cfg["wyrownywanie"], stats=self.stats, rounds_limit=cfg["rundy"],
                           bots_alone=cfg["boty_same"], bomb_fuse=cfg["wybuch"], vote_maps=vote_maps, address=cfg["adres"],
                           password=cfg["haslo"], max_players=cfg["limit_graczy"], max_per_address=cfg["limit_z_adresu"],
-                          join_limit=cfg["limit_wejsc"], chat_limit=cfg["limit_wiadomosci"],
-                          name=cfg["nazwa"], announce=cfg["rozglaszaj"])
+                          join_limit=cfg["limit_wejsc"], chat_limit=cfg["limit_wiadomosci"], vip_password=cfg["haslo_vip"],
+                          chat_on=cfg["czat"], left=self.left, mutes=self.mutes, name=cfg["nazwa"], announce=cfg["rozglaszaj"])
         with self.lock:
             self.game, self.started, self.pending = game, time.time(), None
+        self.show_in_list(cfg["lista_internet"])
+
+    def show_in_list(self, wanted):
+        """0.5.3.0: serwer otwarty na internet zgłasza się do wspólnej listy, jeśli administrator tego chce."""
+        if self.reporter is not None:
+            self.reporter.close()
+            self.reporter = None
+        if not wanted:
+            self.log("Serwer nie zgłasza się na listę serwerów w internecie (ustawienie lista_internet).")
+        elif self.game.only_here:
+            self.log("Serwer przyjmuje gry tylko z tego komputera, więc nie zgłasza się na listę serwerów w internecie.")
+        else:
+            self.reporter = spis.Reporter(self.game.port, self.args.adres, self.log)
 
     def is_set(self):
         """Dla GameServer.run: czy pętla tej gry ma się skończyć."""
@@ -3120,10 +3292,10 @@ def main():
                     help=f"celność botów w procentach ({LEVEL_MIN}-{LEVEL_MAX})")
     ap.add_argument("--przedrostek", choices=["tak", "nie"], default=None,
                     help="czy boty mają przedrostek „Bot-” w imieniu (tak = „Bot-Gumiś”, nie = „Gumiś”)")
-    ap.add_argument("--druzyny", choices=list(TEAM_MODES), default=None,
-                    help="tryby z drużynami: auto = drużyny dobiera serwer bez pytania, wybor = wybierają gracze")
+    ap.add_argument("--druzyny", choices=[TEAMS_AUTO, TEAMS_CHOICE], default=None,
+                    help="czy drużyny wybierają użytkownicy: wybor = tak, auto = nie (dobiera je serwer)")
     ap.add_argument("--wyrownywanie", type=int, default=None, metavar="N",
-                    help="co N meczów (5-20) podziel graczy na drużyny o podobnej skuteczności (0 = nie)")
+                    help="autobalans: co N meczów (5-20) drużyny o podobnej skuteczności, także gdy wybierają je użytkownicy (0 = nie)")
     ap.add_argument("--mapa", default=None, help="mapa z folderu mapy (nazwa pliku bez .json albo ścieżka)")
     ap.add_argument("--mapy-losowane", default=None, metavar="MAPY",
                     help="mapy, z których losuje głosowanie po rundzie, po przecinku (\"\" = wszystkie)")
@@ -3257,7 +3429,11 @@ CONSOLE_HELP = """Komendy:
   banip <nr albo IP> 2h     blokuje adres IP na czas: 30m, 2h, 7d
   banip <nr>/24             blokuje grupę 256 podobnych adresów (też z czasem)
   unban <nick albo IP>      zdejmuje blokadę
-  banlist                   zablokowane nicki i adresy IP
+  banlist                   zablokowane nicki i adresy IP oraz wyciszeni gracze
+  last                      gracze, którzy niedawno wyszli, z adresami IP
+  mute <nr albo nick> [2h]  wycisza gracza: gra dalej, ale nikt nie widzi jego wiadomości
+  unmute <nr albo nick>     pozwala mu znowu pisać
+  czat [tak albo nie]       włącza i wyłącza wiadomości wszystkich graczy
   maps [tryb]               lista map z numerami
   map <nr albo mapa> [tryb] zmienia mapę od razu, do następnego głosowania albo restartu
   mode <tryb>               zmienia tryb gry na tej samej mapie: ctf, tdm, dm, bomb
@@ -3268,11 +3444,11 @@ CONSOLE_HELP = """Komendy:
   restart                   czyta serwer.cfg i uruchamia serwer od nowa
   quit                      wyłącza serwer
   help                      ta lista
-Komendy limit_… bez liczby pokazują limit, a z liczbą zmieniają go od razu i zapisują w serwer.cfg.
+Komendy limit_… i czat bez dopisku pokazują ustawienie, a z dopiskiem zmieniają je od razu i zapisują w serwer.cfg.
 Nick z samych cyfr wpisuj w cudzysłowie: kick "5"."""
 
 # 0.5.0.4: ustawienia z serwer.cfg, które komenda o tej samej nazwie zmienia od razu, bez restartu -> pole GameServer
-LIVE_SETTINGS = {"limit_graczy": "max_players", "limit_z_adresu": "max_per_address", "limit_wejsc": "join_limit", "limit_wiadomosci": "chat_limit"}
+LIVE_SETTINGS = {"limit_graczy": "max_players", "limit_z_adresu": "max_per_address", "limit_wejsc": "join_limit", "limit_wiadomosci": "chat_limit", "czat": "chat_on"}
 
 COMMAND_NAMES = {name: command for command, names in {
     "status": "status users players lista gracze",
@@ -3284,6 +3460,9 @@ COMMAND_NAMES = {name: command for command, names in {
     "banlist": "banlist bans",
     "listid": "listid zablokowane",
     "listip": "listip zablokowaneip",
+    "last": "last wyszli",
+    "mute": "mute gag wycisz",
+    "unmute": "unmute ungag odcisz",
     "maps": "maps mapy",
     "map": "map changelevel mapa",
     "mode": "mode gamemode tryb",
@@ -3333,11 +3512,12 @@ def command_player(game, arg):
         if target is None:                        # 0.0.6.41: sam numer to numer gracza, więc nie szukamy nicku „5”
             raise zarzadzanie.AdminError(f"Nie ma gracza nr {arg}. Numery pokazuje komenda status. Nick z samych cyfr wpisz w cudzysłowie: \"{arg}\".")
         return target, target.name
+    name = strip_vip_tag(name) or name            # nick przepisany z ekranu razem z „[VIP]”
     return next((p for p in game.humans() if same_name_key(p.name) == same_name_key(name)), None), name
 
 
 def player_lines(game):
-    return "\n".join(f"  {p.id}. {p.name}  ({p.addr[0]})  fragi {p.score}, zgony {p.deaths}" for p in game.humans()) or "  Nie ma graczy (same boty)."
+    return "\n".join(f"  {p.id}. {p.shown}  ({p.addr[0]})  fragi {p.score}, zgony {p.deaths}{', wyciszony' if game.mutes.holds(p) else ''}" for p in game.humans()) or "  Nie ma graczy (same boty)."
 
 
 def ip_ban_line(entry):
@@ -3379,7 +3559,41 @@ def ban_ip_command(game, arg):
 def ban_lines(game, nicks=True, ips=True):
     lines = (["Zablokowane nicki:"] + (["  " + name for name in game.banned.names] or ["  (brak)"]) if nicks else [])
     lines += (["Zablokowane adresy IP:"] + ([ip_ban_line(e) for e in game.banned_ips.entries] or ["  (brak)"]) if ips else [])
+    if nicks and ips and game.mutes.active():
+        lines += ["Wyciszeni:"] + [f"  {m.nick}  {m.ip}  " + ("do odciszenia" if m.until == math.inf else f"jeszcze {ban_time_text(m.until - clock())}")
+                                   for m in game.mutes.active()]
     return "\n".join(lines)
+
+
+def mute_command(game, arg):
+    """mute <nr|nick> [czas]."""
+    who, _, last = arg.rpartition(" ")
+    try:
+        seconds = ban_seconds(last) if who else None
+    except ValueError as exc:
+        raise zarzadzanie.AdminError(str(exc)) from None
+    target, name = command_player(game, who if seconds is not None else arg)
+    if target is None and seconds is not None:
+        target, _ = command_player(game, arg)     # nick, który kończy się jak czas: „Miś 2h”
+        seconds = None if target else seconds
+    if target is None:
+        raise zarzadzanie.AdminError(f"Nie ma gracza „{name}”. Wyciszyć można tylko kogoś, kto teraz gra. Listę graczy pokazuje komenda status.")
+    game.mutes.add(target, seconds or 0)
+    how_long = f"na {ban_time_text(seconds)}" if seconds else "do odciszenia albo wyłączenia serwera"
+    game.log(f"Gracz „{target.name}” ({target.addr[0]}) wyciszony {how_long}")
+    return f"Wyciszono: {target.name}, {how_long}.".replace("..", ".") + " Gra dalej, ale nikt nie widzi jego wiadomości."
+
+
+def unmute_command(game, arg):
+    """unmute <nr|nick>; nick także kogoś, kto już wyszedł."""
+    target, name = command_player(game, arg)
+    found = [m for m in game.mutes.active() if (target is not None and m is target.mute) or same_name_key(m.nick) == same_name_key(name)]
+    if not found:
+        raise zarzadzanie.AdminError(f"Gracz „{name}” nie jest wyciszony. Wyciszonych pokazuje komenda banlist.")
+    for mute in found:
+        game.mutes.remove(mute)
+    game.log(f"Gracz „{name}” może znowu pisać")
+    return f"{name} może znowu pisać wiadomości."
 
 
 def game_command(game, command, arg):
@@ -3393,6 +3607,9 @@ def game_command(game, command, arg):
         return ban_lines(game)
     if command in ("listid", "listip"):
         return ban_lines(game, nicks=command == "listid", ips=command == "listip")
+    if command == "last":
+        lines = [f"  {e['nick']}  ({e['ip']})  {ban_time_text(time.time() - e['kiedy'])} temu" for e in game.left.recent()]
+        return "\n".join(["Niedawno wyszli:"] + lines + ["Zablokować można też ich: banip <adres IP> [czas]."]) if lines else "Nikt niedawno nie wyszedł."
     if command == "maps":
         mode = command_mode(arg) if arg else None
         lines = [f"  {i}. {name}  [{mapa.map_key(path)}]  {', '.join(modes) or 'nie da się na niej grać'}"
@@ -3439,6 +3656,8 @@ def game_command(game, command, arg):
         return f"Odblokowano adres IP {ip_label(net)}." + (f" Nadal obejmuje go blokada grupy {around[0]}." if around else "")
     if command == "banip" or (command == "ban" and parse_ip(arg.split()[0]) is not None):
         return ban_ip_command(game, arg)
+    if command in ("mute", "unmute"):
+        return (mute_command if command == "mute" else unmute_command)(game, arg)
     target, name = command_player(game, arg)
     if command == "kick":
         if target is None:
@@ -3457,27 +3676,27 @@ def game_command(game, command, arg):
 
 
 def limit_command(host, name, arg):
-    """limit_wejsc, limit_wiadomosci…: bez liczby pokazuje ustawienie, z liczbą zmienia je w trwającej grze i zapisuje w serwer.cfg."""
+    """limit_wejsc, limit_wiadomosci, czat…: bez dopisku pokazuje ustawienie, z dopiskiem zmienia je w trwającej grze i zapisuje w serwer.cfg."""
     setting, field, text = BY_NAME[name], LIVE_SETTINGS[name], arg.strip('"').strip()
-    allowed = f"{setting.low}–{setting.high}" + (", 0 = bez limitu" if setting.off_zero else "")
+    allowed = "tak albo nie" if setting.low is None else f"{setting.low}–{setting.high}" + (", 0 = bez limitu" if setting.off_zero else "")
     saved = True
     if text:
         value, error = setting.parse(text)
         if error:                                  # w pliku zła liczba dostaje najbliższą dobrą, a tu lepiej zapytać jeszcze raz
-            raise zarzadzanie.AdminError(f"{name}: wpisz liczbę ({allowed}). Nic nie zmieniono.")
+            raise zarzadzanie.AdminError(f"{name}: wpisz {allowed if setting.low is None else f'liczbę ({allowed})'}. Nic nie zmieniono.")
         saved = host.args.config.save({name: value})
         with host.lock:
             setattr(host.game, field, value)
             host.game.visits.clear()               # nowy limit od razu daje cały zapas wejść, także temu, kto właśnie czeka
     with host.lock:
         game = host.game
-        answer = f'{name} "{getattr(game, field)}"  ({allowed})'
+        answer = f'{name} "{setting.to_text(getattr(game, field))}"  ({allowed})'
         if name in ("limit_wejsc", "limit_z_adresu"):
             answer += f"\nWejścia do gry z jednego adresu IP: {game.joins_text()}."
         if name in ("limit_graczy", "limit_z_adresu") and game.max_per_address > game.max_players:
             answer += f"\nUwaga: limit_graczy to {game.max_players}, więc więcej ludzi i tak nie wejdzie."
     if text:
-        answer += "\nDziała od razu" + (" i jest zapisane w serwer.cfg." if saved else ", ale NIE udało się tego zapisać w serwer.cfg, więc po restarcie wróci stara liczba.")
+        answer += "\nDziała od razu" + (" i jest zapisane w serwer.cfg." if saved else ", ale NIE udało się tego zapisać w serwer.cfg, więc po restarcie wróci stare ustawienie.")
     return answer
 
 

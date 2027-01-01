@@ -94,7 +94,7 @@ class DmMode(Mode):
 
     def killed(self, shooter, victim):
         if shooter.score >= self.limit:
-            self.game.end_round(f"{shooter.name} wygrywa rundę! ({count_word(shooter.score, 'frag', 'fragi', 'fragów')})")
+            self.game.end_round(f"{shooter.shown} wygrywa rundę! ({count_word(shooter.score, 'frag', 'fragi', 'fragów')})")
 
 
 class TdmMode(Mode):
@@ -151,7 +151,7 @@ class CtfMode(Mode):
                 flag.x, flag.y = p.x, p.y
                 flag.z = self.game.map.ground_height(p.x, p.y, p.z)     # spada na podłogę pod misiem
                 flag.dropped_at = self.game.clock()
-                self.game.add_event(f"{p.name} gubi flagę drużyny {TEAM_NAMES[flag.team]}")
+                self.game.add_event(f"{p.shown} gubi flagę drużyny {TEAM_NAMES[flag.team]}")
 
     def carriers(self):
         return {f.carrier for f in self.flags.values() if f.carrier}
@@ -174,10 +174,10 @@ class CtfMode(Mode):
                 if flag.team != p.team:
                     if near and flag.state in (Flag.AT_BASE, Flag.DROPPED):
                         flag.state, flag.carrier = Flag.CARRIED, p
-                        game.add_event(f"{p.name} porywa flagę drużyny {TEAM_NAMES[flag.team]}!")
+                        game.add_event(f"{p.shown} porywa flagę drużyny {TEAM_NAMES[flag.team]}!")
                 elif near and flag.state == Flag.DROPPED:
                     flag.reset()
-                    game.add_event(f"{p.name} odzyskuje flagę drużyny {TEAM_NAMES[flag.team]}")
+                    game.add_event(f"{p.shown} odzyskuje flagę drużyny {TEAM_NAMES[flag.team]}")
             # przechwycenie: niesie flagę wroga, stoi przy swojej bazie, a jego flaga jest w bazie
             own = self.flags[p.team]
             enemy = self.flags[1 - p.team]
@@ -187,7 +187,7 @@ class CtfMode(Mode):
                 p.captures += 1
                 score = game.team_score
                 score[p.team] += 1
-                game.add_event(f"{p.name} zdobywa punkt dla drużyny {TEAM_NAMES[p.team]}! ({score[0]}:{score[1]})")
+                game.add_event(f"{p.shown} zdobywa punkt dla drużyny {TEAM_NAMES[p.team]}! ({score[0]}:{score[1]})")
                 if score[p.team] >= self.limit:
                     game.end_round(f"Misie {TEAM_NAMES[p.team].lower()} wygrywają rundę!", p.team)
                     return
@@ -394,7 +394,7 @@ class BombMode(RoundMode):
             bomb.state, bomb.carrier = Bomb.DROPPED, None
             bomb.x, bomb.y, bomb.z = p.x, p.y, self.game.map.ground_height(p.x, p.y, p.z)
             if self.stage in ("start", "play"):
-                self.game.add_event(f"{p.name} gubi bombę!")
+                self.game.add_event(f"{p.shown} gubi bombę!")
 
     def carriers(self):
         return {self.bomb.carrier} if self.bomb is not None and self.bomb.carrier else set()
@@ -435,7 +435,7 @@ class BombMode(RoundMode):
             near = [p for p in game.players.values() if p.alive and p.team == self.attackers and bomb.near(p, FLAG_TOUCH)]
             if near:
                 bomb.state, bomb.carrier = Bomb.CARRIED, near[0]
-                game.add_event(f"{near[0].name} podnosi bombę")
+                game.add_event(f"{near[0].shown} podnosi bombę")
         self.update_works(now)
         done = [p for p in game.players.values() if p.id in self.works and now - self.works[p.id][0] >= self.work_time]
         if done:
@@ -444,12 +444,12 @@ class BombMode(RoundMode):
             self.works = {}
             if bomb.state == Bomb.PLANTED:
                 bomb.state = Bomb.DEFUSED
-                self.finish(defenders, f"{p.name} rozbraja bombę! Ule uratowane")
+                self.finish(defenders, f"{p.shown} rozbraja bombę! Ule uratowane")
                 return
             bomb.state, bomb.carrier, bomb.hive = Bomb.PLANTED, None, self.hive_near(p)
             bomb.x, bomb.y, bomb.z = p.x, p.y, game.map.ground_height(p.x, p.y, p.z)
             self.until = now + game.bomb_fuse
-            game.add_event(f"{p.name} podkłada bombę przy ulu {self.hive_name(bomb.hive)}!")
+            game.add_event(f"{p.shown} podkłada bombę przy ulu {self.hive_name(bomb.hive)}!")
         alive = self.team_sizes(alive=True)
         planted = bomb.state == Bomb.PLANTED
         if not alive[self.attackers] and not planted:
