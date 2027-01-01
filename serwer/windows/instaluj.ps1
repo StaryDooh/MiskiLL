@@ -41,6 +41,14 @@ Copy-Item (Join-Path $PSScriptRoot 'mapy\*.json') (Join-Path $Code 'mapy') -Forc
 & icacls $Data /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "nie udalo sie nadac praw do $Data" }
 
+# pytanie, czy pokazywac serwer na wspolnej liscie w grze (tylko gdy w serwer.cfg nie ma jeszcze lista_internet)
+$Cfg = Join-Path $Data 'MiskiLL\serwer.cfg'
+Push-Location $Code
+& $Python -B -c 'import sys; from serwer_cfg import package_setup; package_setup(sys.argv[1])' $Cfg
+$ok = $LASTEXITCODE -eq 0
+Pop-Location
+if (-not $ok) { Fail "nie udalo sie przygotowac pliku $Cfg" }
+
 $action = New-ScheduledTaskAction -Execute $Python -Argument '-B uruchom.py' -WorkingDirectory $Code
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $account = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited
@@ -57,4 +65,9 @@ if ((Get-ScheduledTask -TaskName $TaskName).State -ne 'Running') {
 Write-Host ''
 Write-Host 'Serwer Miski LL dziala i bedzie startowal razem z komputerem.' -ForegroundColor Green
 Write-Host 'Na poczatku przyjmuje polaczenia tylko z tego komputera. Jak otworzyc go na internet: CZYTAJ.txt.'
+if (Select-String -Path $Cfg -Pattern '^\s*lista_internet[\s"=]*tak' -Quiet) {
+    Write-Host 'Lista serwerow w internecie: TAK (otwarty serwer widza wszyscy gracze). Wylaczenie: lista_internet "nie" w serwer.cfg.'
+} else {
+    Write-Host 'Lista serwerow w internecie: NIE (serwera na niej nie ma).'
+}
 Write-Host "Ustawienia: $Data\MiskiLL\serwer.cfg"

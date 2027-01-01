@@ -51,7 +51,7 @@ class GameConsole(Entity):
         self.target = target
         self.login = None                         # (serwer, login, hasło) po udanym logowaniu
         self.saved = None                         # logowanie z pliku, które właśnie sprawdza serwer
-        self.refused = None                       # serwer, który odrzucił logowanie z pliku: nie próbujemy znowu (5 złych = 15 minut przerwy)
+        self.refused = None                       # serwer, który odrzucił logowanie z pliku: nie próbujemy znowu (każda zła próba wydłuża przerwę)
         self.typed_login = ""                            # login wpisany przed chwilą, czekamy na hasło
         self.prompt = COMMAND
         self.text, self.at = "", 0                # wpisywana linia i miejsce kursora

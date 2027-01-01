@@ -11,6 +11,94 @@ zmianach w grze.
 ### Planowane
 - Poprawa sterowania i wyglądu.
 
+## [0.5.5.0] - 2027-01-01
+
+### Dodano
+- **Administrator zaloguje się zawsze, także podczas ataku.** Obce połączenia, które się nie logują, szybko tracą miejsce i nie mogą zająć wszystkich.
+- **Lista graczy, którzy niedawno wyszli.** Jest pod listą graczy w oknie „Serwer w internecie” i w komendzie `last`. Kto narozrabiał i uciekł,
+  tego można zablokować także po wyjściu.
+- **Wyciszanie gracza.** Gra dalej, ale nikt nie widzi jego wiadomości. Służy do tego przycisk „Wycisz” w obu oknach serwera oraz komendy `mute` i `unmute`.
+- **Wiadomości graczy można wyłączyć.** Robi to ustawienie `czat` w `serwer.cfg` i w konfiguratorze albo komenda `czat nie`, która działa od razu.
+
+### Zmieniono
+- **Po złym haśle administratora przerwa jest coraz dłuższa.** Po 1. i 2. błędzie trwa 30 sekund, po 3., 4. i 5. 5 minut, a po każdym następnym dobę.
+  Okno i konsola mówią, ile trzeba poczekać. Dobre hasło zeruje licznik.
+- **Nikt nie może udawać administratora.** Gra i serwer nie przyjmują nazw ze słowem „Admin”, „Administrator” albo „Moderator” ani nazwy „Serwer”.
+- **Dziennik serwera zapisuje adres IP każdego, kto wchodzi do gry.** Treści wiadomości nadal nie zapisuje.
+- **Paczki serwera do internetu mają jaśniejsze nazwy:** `MiskiLL-Serwer-Internetowy-Linux-0.5.5.0.zip` i `MiskiLL-Serwer-Internetowy-Windows-0.5.5.0.zip`.
+
+### Techniczne
+- Na zalogowanie jest 5 sekund (było 10). Czekać mogą naraz 64 połączenia (było 8), po 3 z adresu IP. Przy braku miejsca ustępuje połączenie z adresu, który ma ich
+  najwięcej: najpierw takie, które nic nie wysłało, potem najstarsze. Zalogowani nie zajmują miejsc, a adresy, z których administrator już się logował, ustępują ostatnie.
+- Przerwa dotyczy adresu IP, a nie loginu. W jej czasie serwer odrzuca też dobre hasło, ale prób nie liczy. Zatrzymanie i uruchomienie serwera kasuje przerwy.
+- Okno „Serwer w internecie” przestaje odświeżać listę, gdy serwer odrzuci hasło, żeby samo nie wydłużało przerwy. Zrywanie połączenia przez starszy serwer opisuje osobny komunikat.
+- Wyciszenie i lista „Niedawno wyszli” (7 dni, 60 graczy, 5 z jednego adresu) są tylko w pamięci serwera: przetrwają zdalny restart, ale nie zatrzymanie programu.
+  Wyciszonego serwer poznaje po adresie IP razem z nickiem albo uruchomieniem gry; ktoś nowy z tego adresu też jest wyciszony, gdy tamtego nie ma w grze.
+- Odmowę wysłania wiadomości pokazuje zwykła wiadomość od „Serwer”, więc widzą ją też starsze gry. Protokół (25) i format mapy (10) bez zmian.
+- Nowe stałe testy: `test_admin_crowd`, `test_admin_names`, `test_mute_and_left`.
+
+## [0.5.4.1] - 2027-01-01
+
+### Dodano
+- **Dopisek [VIP] po nazwie gracza.** Gracz ze statusem VIP nazywa się np. „Stanisław[VIP]”: nad misiem, w tabeli wyników, w zdarzeniach, w wiadomościach
+  i na liście graczy administratora. Dopisek daje tylko serwer, nikt nie wpisze go sobie sam.
+
+### Zmieniono
+- **Gdy administrator zmieni hasło VIP, gra od razu prosi o nowe.** Dotąd na serwerze z wolnym miejscem wchodziło się wtedy po cichu bez VIP.
+
+### Techniczne
+- Gra i serwer usuwają z nicku słowo „VIP” w każdej postaci („[VIP]”, „(vip)”, „V1P”, litery z innych alfabetów); „Vipek” i „Vip2” zostają.
+  Blokady, statystyki i komendy używają nicku bez dopisku. Protokół (25) i format mapy (10) bez zmian; dopisek widzą też starsze gry.
+
+## [0.5.4.0] - 2027-01-01
+
+### Dodano
+- **Wejście VIP na pełny serwer.** Gdy nie ma wolnych miejsc, gra pokazuje „Serwer zapchany” i prosi o hasło VIP. Kto je zna, wchodzi od razu,
+  a z gry wylatuje losowy gracz, który nie jest VIP-em. Kto go nie zna, może poczekać na wolne miejsce: gra wejdzie wtedy sama.
+- **Hasło VIP można wpisać też wcześniej.** W menu Esc jest przycisk „Mam hasło VIP”. VIP nie traci miejsca, gdy wchodzi następny VIP. Gra zapamiętuje hasło.
+- **Administrator ustawia hasło VIP w `haslo_vip`** w `serwer.cfg` albo w konfiguratorze okna „Serwer w internecie”. Puste = bez VIP-ów. VIP-a nie dotyczy
+  `limit_z_adresu`, więc cała rodzina może wejść z jednego domu.
+
+### Techniczne
+- Hasło VIP ma od 8 do 40 znaków i musi być inne niż `haslo`; inaczej jest wyłączone, a serwer pisze o tym w dzienniku. Po 5 złych hasłach adres IP czeka 30 s.
+- Miejsce zwalnia się dopiero wtedy, gdy VIP ma już mapę serwera i naprawdę wchodzi. Wyrzucony gracz widzi powód i może wrócić, gdy zrobi się miejsce.
+- VIP-ów pokazują komenda `status` i zakładka „Gracze”. W sieci: pole "vip" w "hello", "welcome" i "reject"; protokół (25) i format mapy (10) bez zmian.
+  Starsze gry wchodzą na nowy serwer jak dotąd, tylko bez pytania o hasło VIP.
+- Nowy stały test: `test_vip`.
+
+## [0.5.3.0] - 2026-12-31
+
+### Dodano
+- **Lista serwerów w internecie.** Zakładka „Internet” sama pokazuje włączone serwery, nie trzeba już znać ich adresu. Jedno kliknięcie wchodzi do gry,
+  a „Zapamiętaj” dopisuje serwer do własnej listy.
+- **Od razu widać, który serwer ma hasło.** Po jego nazwie jest „(hasło)”, a zielone tło ma odcień czerwieni. Tak samo w zakładce „Sieć lokalna”.
+- **Serwer na VPS sam trafia na listę.** Instalator paczki (Linux i Windows) pyta o to raz, także przy aktualizacji starszej wersji. Domyślna odpowiedź to „tak”,
+  a wyłącza to `lista_internet "nie"` w `serwer.cfg`. Serwer uruchamiany z okna niczego nie zgłasza.
+
+### Techniczne
+- Spis prowadzi program `cloudflare/spis.js` (Cloudflare Workers i baza D1). Jego adres jest w pliku `spis-serwerow.json` na GitHubie; dopóki jest pusty,
+  lista nie działa, a reszta gry tak. Uruchomienie opisuje `cloudflare/CZYTAJ.md`.
+- Serwer wysyła do spisu tylko numer portu, co ok. 5 minut i zawsze przez IPv4, a adres IP dopisuje Cloudflare. Serwer z adresem 127.0.0.1 nic nie wysyła.
+- Gra przyjmuje z listy tylko publiczne adresy IPv4, najwyżej 200, i sama pyta każdy serwer o nazwę, mapę i hasło. Serwerów, które milczą, nie pokazuje.
+- Nowy plik `spis.py`; sprawdzanie serwera (`ServerProbe`) wysyła skrót hasła dopiero wtedy, gdy serwer o nie poprosi. `Licencja.txt` wymienia też CustomTkinter.
+- Protokół (25) i format mapy (10) bez zmian. Nowe stałe testy: `test_package_setup`, `test_public_list`, `test_listing`.
+
+## [0.5.2.5] - 2026-12-31
+
+### Zmieniono
+- **Porządek w ustawieniach drużyn.** W oknie serwera są teraz dwa niezależne przełączniki Tak/Nie: „Drużyny wybierają użytkownicy” i „Autobalans”.
+- **Autobalans działa zawsze, gdy jest włączony.** Co 5–20 meczów (suwak) wyrównuje skuteczność drużyn, także wtedy, gdy drużyny wybierają gracze.
+  Dotąd włączenie go zabierało graczom wybór drużyny.
+- **Autobalans liczy ludzi i boty.** Gdy drużyny wybierają gracze, koledzy mogą po wyrównaniu dalej grać razem przeciw botom, jeśli siły są podobne.
+  Liczebność drużyn (ludzie i boty) różni się zawsze najwyżej o 1.
+
+### Techniczne
+- W `serwer.cfg` nazwy i wartości są takie same (`druzyny`: `wybor` albo `auto`, `wyrownywanie`: 0 albo 5–20), zmieniły się tylko opisy; serwer poprawia je
+  w istniejącym pliku przy starcie. Jedyna różnica: `druzyny "wybor"` razem z `wyrownywanie` od 5 do 20 działało dotąd jak `auto`, a teraz działa jedno i drugie.
+- Opcja `--druzyny wybor` nie wyłącza już autobalansu zapisanego w pliku.
+- Gdy autobalans wypada przy przejściu z „każdy na każdego” do trybu z drużynami, gracze nie wybierają drużyn, tylko od razu dzieli ich serwer.
+- Zmiany działają na serwerze 0.5.2.5. Protokół (25) i format mapy (10) bez zmian. Nowy stały test `test_choice_and_balance` w `sprawdz_serwer.py`.
+
 ## [0.5.2.4] - 2026-12-30
 
 ### Zmieniono

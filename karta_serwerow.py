@@ -1,7 +1,7 @@
 """Karta wyboru serwera (0.3.0.18): zakładki „Sieć lokalna” i „Internet”.
 
 Widać ją po włączeniu gry, a potem z menu Esc („Zmień serwer”) i zawsze, gdy z serwerem nie da się połączyć.
-Listę serwerów z sieci lokalnej daje siec.ServerFinder, a serwery z internetu odpytuje siec.ServerProbe.
+Listę serwerów z sieci lokalnej daje siec.ServerFinder, wspólną listę z internetu spis.PublicList, a serwery z internetu odpytuje siec.ServerProbe.
 Importuje Ursinę, więc client.py wczytuje ten plik dopiero w run_game.
 """
 import functools
@@ -17,19 +17,24 @@ from ursina.shaders import unlit_shader
 import settings
 from common import GAME_PAGE, GAME_PORT, clean_text, clock
 from okno_aktualizacji import UpdatePanel
-from siec import PLAYER_IS_OLD, ServerProbe, parse_address, rejected_version, server_label, split_key, version_note
+from siec import LOCKED, NEEDS_PASSWORD, PLAYER_IS_OLD, ServerProbe, parse_address, rejected_version, server_label, split_key, version_note
+from spis import PublicList
 
 LOCAL, INTERNET = 0, 1
 LOCAL_ROWS, SAVED_ROWS = 8, 6       # tyle serwerów mieści się na jednej stronie listy
-NAME_SHOWN, NAME_SHORT, ROW_SHOWN = 32, 22, 64       # tyle liter adresu (drugie: gdy obok jest nazwa serwera) i całego wiersza mieści się na liście zapamiętanych
-CHECK_EVERY = 5.0                   # co tyle sekund sprawdzamy zapamiętane serwery (gdy widać zakładkę „Internet”)
+NAME_SHOWN, NAME_SHORT, ROW_SHOWN = 32, 22, 64       # tyle liter adresu (drugie: gdy obok jest nazwa serwera) i całego wiersza mieści się na liście
+CHECK_EVERY = 5.0                   # co tyle sekund sprawdzamy zapamiętane serwery (gdy widać zakładkę „Internet”)...
+CHECK_PUBLIC = 15.0                 # ...i serwery ze wspólnej listy
+NEW_PROBES = 4                      # tyle nowych serwerów z listy zaczynamy sprawdzać w jednej klatce
 BOLD_FONT = "OpenSans-Bold.ttf"
 CHECK_AGAIN = 60.0                  # serwer ma nowszą wersję, a gra o niej nie wie: pytamy GitHuba najwyżej co tyle sekund
+FULL_LIST = f"Pamiętam już {settings.SAVED_SERVERS} serwerów. Usuń któryś z listy."
 SURE_TIME = 3.0                     # „Usuń” trzeba kliknąć drugi raz w tym czasie
 
 GREEN, RED, GREY = color.rgb32(60, 130, 60), color.rgb32(170, 45, 40), color.rgb32(75, 75, 75)
 BLUE = color.rgb32(70, 80, 130)
 LIGHT_GREEN, LIGHT_RED, LIGHT_GREY = color.rgb32(175, 230, 165), color.rgb32(245, 180, 170), color.rgb32(205, 205, 205)
+LOCKED_GREEN = color.rgb32(204, 210, 138)       # 0.5.3.0: serwer z hasłem – zieleń z odcieniem czerwieni
 
 
 def paint(button, back, text=color.white):
@@ -85,7 +90,9 @@ class ServerCard(Entity):
         self.tab, self.page = LOCAL, 0
         self.shown = []                 # serwery w widocznych wierszach obecnej zakładki
         self.probes = {}                # "adres:port" -> (ServerProbe, hasło) zapamiętanych serwerów
-        self.next_check = 0.0
+        self.next_check = self.next_public_check = 0.0
+        self.public = PublicList()      # wspólna lista serwerów (0.5.3.0)
+        self.found = []                 # te z niej, które odpowiadają
         self.probe = None               # sprawdzanie serwera wpisanego w pola
         self.probe_typed = None         # co było w polach, gdy zaczęło się sprawdzanie
         self.editing = ""               # "adres:port" serwera, który właśnie zmieniamy
@@ -125,7 +132,8 @@ class ServerCard(Entity):
                 self.button("", -0.2, y, 0.84, 0.054, functools.partial(self.pick_saved, i), self.internet),
                 self.button("Połącz", 0.295, y, 0.13, 0.054, functools.partial(self.pick_saved, i), self.internet, GREEN, 0.8),
                 self.button("Modyfikuj", 0.437, y, 0.144, 0.054, functools.partial(self.edit, i), self.internet, BLUE, 0.8),
-                self.button("Usuń", 0.567, y, 0.106, 0.054, functools.partial(self.remove, i), self.internet, RED, 0.8)))
+                self.button("Usuń", 0.567, y, 0.106, 0.054, functools.partial(self.remove, i), self.internet, RED, 0.8),
+                self.button("Zapamiętaj", 0.4925, y, 0.255, 0.054, functools.partial(self.remember, i), self.internet, BLUE, 0.8)))
 
         self.page_text = Text("", parent=self, y=-0.35, origin=(0, 0), scale=0.95)
         self.previous = self.button("Poprzednie", -0.22, -0.35, 0.2, 0.045, functools.partial(self.turn, -1), size=0.8)
@@ -282,7 +290,7 @@ class ServerCard(Entity):
                 info = self.shown[i]
                 current = self.is_current(info)
                 write(row, ("Teraz: " if current else "") + server_label(info))
-                paint(row, LIGHT_GREEN if info["ok"] else LIGHT_RED, color.black)      # 0.5.2.1: kolory jak w zakładce „Internet”
+                paint(row, LIGHT_RED if not info["ok"] else LOCKED_GREEN if info["password"] else LIGHT_GREEN, color.black)      # 0.5.2.1: kolory jak w zakładce „Internet”
 
     def pick_local(self, i):
         if i >= len(self.shown):
@@ -333,7 +341,7 @@ class ServerCard(Entity):
             key, text = self.probe.key_name, self.probe.text
             write(self.note, rejected_version(text))
             self.say(f"Serwer {key} nie odpowiada. Sprawdź adres IP i port." if text == "nie odpowiada" else
-                     "Ten serwer wymaga hasła. Wpisz je i sprawdź jeszcze raz." if text == "serwer wymaga hasła" else
+                     "Ten serwer wymaga hasła. Wpisz je i sprawdź jeszcze raz." if text == NEEDS_PASSWORD else
                      f"{key}: {text}", LIGHT_RED)
             self.drop_probe()
 
@@ -362,6 +370,9 @@ class ServerCard(Entity):
         servers, passwords = self.cfg["servers"], self.cfg["passwords"]
         if self.editing and self.editing in servers:
             passwords.pop(self.editing, None)
+            vip = self.cfg["vip_passwords"].pop(self.editing, "")
+            if vip:
+                self.cfg["vip_passwords"].setdefault(key, vip)      # hasło VIP idzie za serwerem
             if key != self.editing and key in servers:
                 servers.remove(self.editing)           # po zmianie to samo co inny serwer z listy
             else:
@@ -370,7 +381,7 @@ class ServerCard(Entity):
         elif key in servers:
             message = f"{key} już jest na liście. Zapisałem hasło."
         elif len(servers) >= settings.SAVED_SERVERS:
-            self.say(f"Lista jest pełna ({settings.SAVED_SERVERS}). Usuń któryś serwer.", LIGHT_RED)
+            self.say(FULL_LIST, LIGHT_RED)
             return
         else:
             servers.append(key)
@@ -387,12 +398,49 @@ class ServerCard(Entity):
     def stop_editing(self):
         self.clear_form()
 
-    # --- zakładka „Internet”: zapamiętane serwery ---
+    # --- zakładka „Internet”: zapamiętane serwery i wspólna lista ---
+    def check_public(self):
+        """Odpytuje serwery ze wspólnej listy. Pokazujemy tylko te, które odpowiadają: na końcu te z inną wersją gry."""
+        self.public.refresh()
+        saved, passwords, now = self.cfg["servers"], self.cfg["passwords"], clock()
+        again = now >= self.next_public_check
+        if again:
+            self.next_public_check = now + CHECK_PUBLIC
+        known = {self.probes[k][0].addr for k in saved if k in self.probes}       # ten sam serwer zapamiętany pod nazwą
+        fresh, found = NEW_PROBES, []
+        for key in self.public.servers:
+            if key in saved:
+                continue
+            if key not in self.probes:
+                if fresh:
+                    fresh -= 1
+                    self.probes[key] = (ServerProbe(*split_key(key), passwords.get(key, "")), passwords.get(key, ""))
+                continue
+            probe = self.probes[key][0]
+            if again:
+                probe.again()
+            probe.poll()
+            if probe.state in ("ok", "password", "refused") and probe.addr not in known:
+                found.append(key)
+        self.found = sorted(found, key=lambda k: (not self.probes[k][0].available, self.probes[k][0].name.casefold(), k))
+
+    def list_note(self):
+        """Nagłówek listy: ile jest serwerów i co słychać ze wspólną listą."""
+        state, count = self.public.state, len(self.cfg["servers"]) + len(self.found)
+        text = f"Serwery ({count})" if count else "Serwery"
+        if state in ("", "wait"):
+            return text + " – pobieram listę z internetu..."
+        if state == "old":
+            return text + " – nie udało się pobrać nowej listy z internetu"
+        if state == "none":
+            return text + " – wspólna lista jeszcze nie działa, możesz dodać serwer sam"
+        return text if count else text + " – teraz żaden nie jest włączony"
+
     def check_saved(self):
         """Odpytuje zapamiętane serwery co CHECK_EVERY; poprzedni wynik widać, dopóki nie ma nowego."""
         servers, passwords, now = self.cfg["servers"], self.cfg["passwords"], clock()
         for key, (probe, password) in list(self.probes.items()):
-            if key not in servers or passwords.get(key, "") != password:
+            if (key not in servers and key not in self.public.servers) or passwords.get(key, "") != password:
                 probe.close()
                 del self.probes[key]
         again = now >= self.next_check
@@ -407,11 +455,15 @@ class ServerCard(Entity):
 
     def refresh_saved(self):
         self.check_saved()
-        servers = self.cfg["servers"]
-        self.take_page(servers, SAVED_ROWS)
-        write(self.saved_head, "Zapamiętane serwery" if servers else "Zapamiętane serwery: na razie żadnego")
+        self.check_public()
+        saved = self.cfg["servers"]
+        self.take_page(saved + self.found, SAVED_ROWS)
+        write(self.saved_head, self.list_note())
         for i, row in enumerate(self.saved_rows):
-            show(i < len(self.shown), *row)
+            mine = i < len(self.shown) and self.shown[i] in saved
+            show(i < len(self.shown), *row[:2])
+            show(mine, *row[2:4])
+            show(i < len(self.shown) and not mine, row[4])
             if i >= len(self.shown):
                 continue
             key = self.shown[i]
@@ -420,16 +472,32 @@ class ServerCard(Entity):
             text = {"wait": "sprawdzam..."}.get(probe.state, probe.text)
             limit = NAME_SHORT if probe.name else NAME_SHOWN
             name = key if len(key) <= limit else key[:limit - 1] + "…"
-            if probe.name:
-                name = f"{probe.name} ({name})"        # nazwy mogą się powtórzyć, więc adres zostaje widoczny
-            write(row[0], clean_text(("Teraz: " if current else "") + f"{name} – {text}", ROW_SHOWN))
-            paint(row[0], LIGHT_GREY if probe.state == "wait" else LIGHT_GREEN if probe.available else LIGHT_RED, color.black)
+            locked = LOCKED if probe.locked and probe.available else ""
+            # nazwy mogą się powtórzyć, więc adres zostaje widoczny
+            name = f"{probe.name}{locked} – {name}" if probe.name else name + locked
+            if not (locked and text == NEEDS_PASSWORD):       # to samo mówi już dopisek „(hasło)”
+                name += f" – {text}"
+            write(row[0], clean_text(("Teraz: " if current else "") + name, ROW_SHOWN))
+            paint(row[0], LIGHT_GREY if probe.state == "wait" else LIGHT_RED if not probe.available else LOCKED_GREEN if locked else LIGHT_GREEN,
+                  color.black)
             write(row[3], "Usunąć?" if self.sure[0] == key and clock() < self.sure[1] else "Usuń")
 
     def pick_saved(self, i):
         if i < len(self.shown):
             probe = self.probes[self.shown[i]][0]
             self.game.connect_to({"ip": probe.host, "port": probe.port, "name": probe.name, "addr": probe.addr})
+
+    def remember(self, i):
+        """Serwer ze wspólnej listy trafia do zapamiętanych: zostaje w grze także wtedy, gdy zniknie z tamtej listy."""
+        servers = self.cfg["servers"]
+        if i >= len(self.shown) or self.shown[i] in servers:
+            return
+        if len(servers) >= settings.SAVED_SERVERS:
+            self.say(FULL_LIST, LIGHT_RED)
+            return
+        servers.append(self.shown[i])
+        settings.save(self.cfg)
+        self.say(f"Zapamiętano serwer {self.shown[i]}", LIGHT_GREEN)
 
     def edit(self, i):
         if i < len(self.shown):
@@ -447,6 +515,7 @@ class ServerCard(Entity):
         self.sure = ("", 0.0)
         self.cfg["servers"].remove(key)
         self.cfg["passwords"].pop(key, None)
+        self.cfg["vip_passwords"].pop(key, None)
         settings.save(self.cfg)
         if self.editing == key:
             self.clear_form()

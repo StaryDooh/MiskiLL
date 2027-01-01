@@ -1,7 +1,7 @@
 """Buduje paczki z samym serwerem gry (bez gry, okna, grafiki i dźwięków): jedną dla Linuksa i jedną dla Windows Server.
 
 Uruchom:  python serwer/buduj_paczki.py
-Wynik:    MiskiLL-Serwer-Linux-<wersja>.zip i MiskiLL-Serwer-Windows-<wersja>.zip w głównym folderze.
+Wynik:    MiskiLL-Serwer-Internetowy-Linux-<wersja>.zip i MiskiLL-Serwer-Internetowy-Windows-<wersja>.zip w głównym folderze.
 
 Kod serwera jest w repozytorium tylko raz, w głównym folderze. Tutaj leży tylko to, czym systemy się różnią:
   serwer/linux/    – instalacja jako usługa systemd,
@@ -72,7 +72,7 @@ def contents(system):
 
 
 def build(system, version, target=ROOT):
-    path = os.path.join(target, f"MiskiLL-Serwer-{system}-{version}.zip")
+    path = os.path.join(target, f"MiskiLL-Serwer-Internetowy-{system}-{version}.zip")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in contents(system).items():
             info = zipfile.ZipInfo.from_file(os.path.join(ROOT, "wersja.txt"), name)   # data wydania

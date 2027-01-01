@@ -67,6 +67,8 @@ na swojej licencji (licencja MIT gry ich nie zmienia):
   i inne. Pełna lista: https://docs.panda3d.org/1.10/python/distribution/thirdparty-licenses
 - panda3d-gltf, panda3d-simplepbr - licencja BSD-3-Clause
 - Pillow (obsługa obrazów) - licencja MIT-CMU (HPND)
+- CustomTkinter (okno serwera) - licencja MIT, (c) Tom Schimansky
+  https://github.com/TomSchimansky/CustomTkinter
 - screeninfo, sswg - licencja MIT
 - pyperclip - licencja BSD
 - Open Sans Bold (czcionka nagłówków) - licencja Apache 2.0,

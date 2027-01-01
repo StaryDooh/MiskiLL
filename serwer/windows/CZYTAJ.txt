@@ -36,6 +36,14 @@ OTWARCIE NA INTERNET
   Zamknięcie: ustaw z powrotem adres "127.0.0.1" i uruchom serwer ponownie.
   Gra i serwer muszą mieć tę samą wersję.
 
+LISTA SERWERÓW W INTERNECIE
+  Gry pokazują w zakładce „Internet” wspólną listę serwerów. Instalator pyta raz (także przy aktualizacji ze starszej wersji), czy ten
+  serwer ma na niej być. Enter = tak. Gdy nikt nie może odpowiedzieć, zostaje „tak”.
+  Zgadzasz się wtedy, że adres IP i port serwera trafiają do usługi Cloudflare i widzi je każdy gracz. Serwer z hasłem ma na liście
+  dopisek „(hasło)”. Zamknięty serwer (adres "127.0.0.1") niczego nie wysyła.
+  Wyłączenie: w serwer.cfg ustaw lista_internet "nie", potem zatrzymaj i uruchom zadanie MiskiLL-Serwer.
+  Serwer zniknie z listy w ciągu 15 minut.
+
 INNY PORT
   W serwer.cfg zmień port "27960" na inny (nie 27961), uruchom serwer ponownie i otwórz nowy port w zaporze.
   Domyślny port wraca, gdy wpiszesz 27960 albo skasujesz tę linię. Gracze zmieniają port w grze: „Internet” i „Modyfikuj”.

@@ -99,11 +99,14 @@ Potem kliknij **[Restart]**. Gracze zobaczą w grze napis, a po 5 sekundach serw
 - **Limit wejść do gry** i **limit wiadomości**: chronią przed kimś, kto dla zabawy bez przerwy wchodzi i wychodzi albo pisze. Zwykle nie trzeba ich zmieniać.
 - **Dla dorosłych:** przycisk „serwer.cfg” (obok napisu „Ustawienia serwera”) otwiera plik ze wszystkimi ustawieniami. Można je tam zmienić ręcznie, zapisać plik i kliknąć [Restart].
 
-#### Przydział do drużyn
+#### Drużyny
 
-- **„Autobalans”**: drużyny dobiera serwer i o nic nie pyta.
-- **„Wybierają gracze”**: każdy sam wybiera drużynę, gdy wchodzi do gry.
-- Suwak **„Według skuteczności”** (tylko przy „Autobalans”): co kilka meczów (od 5 do 20) serwer dzieli graczy tak, żeby obie drużyny były podobnie silne. Wtedy nie można samemu zmienić drużyny.
+W oknie serwera są dwa przełączniki. Każdy działa niezależnie od drugiego.
+
+- **„Drużyny wybierają użytkownicy”**: „Tak” – każdy sam wybiera drużynę, gdy wchodzi do gry. „Nie” – drużyny dobiera serwer i o nic nie pyta.
+- **„Autobalans”**: „Tak” – co kilka meczów (od 5 do 20, ustawisz to suwakiem) serwer dzieli graczy tak, żeby obie drużyny były podobnie silne. Liczą się ludzie i boty. Działa też wtedy, gdy drużyny wybierają gracze.
+
+Drużyny zawsze są równe albo różnią się o jednego misia. Liczą się ludzie i boty, więc gdy drużyny wybierają gracze, dwóch kolegów może grać razem przeciw dwóm botom.
 
 Po zmianie kliknij [Restart].
 
@@ -121,7 +124,9 @@ Przycisk „Zablokowane nicki” pokazuje listę. Możesz tam nick **odblokować
 
 **Chcesz tylko upomnieć gracza?** Kliknij go na liście i wybierz **„Wyrzuć”**. Wyleci z gry, ale może od razu wrócić.
 
-**Nazwy misiów.** Dwa misie nie mogą mieć tej samej nazwy: drugi dostanie numer (np. „Miś 2”). Nazwy „Bot-…” mają tylko boty: gdy ktoś wpisze taką w menu Esc, gra jej nie przyjmie i poprosi o inną. Gdy pole „Przedrostek Bot-” w oknie serwera jest odznaczone, boty nazywają się bez „Bot-” (np. „Gumiś” zamiast „Bot-Gumiś”).
+**Ktoś pisze brzydkie wiadomości?** Kliknij go na liście i wybierz **„Wycisz”**. Gra dalej, ale nikt nie widzi tego, co pisze. Przycisk „Odcisz” w tym samym miejscu cofa wyciszenie. Żeby wyłączyć wiadomości wszystkim, wpisz w pliku ustawień `czat "nie"` i kliknij [Restart].
+
+**Nazwy misiów.** Dwa misie nie mogą mieć tej samej nazwy: drugi dostanie numer (np. „Miś 2”). Nazwy „Bot-…” mają tylko boty: gdy ktoś wpisze taką w menu Esc, gra jej nie przyjmie i poprosi o inną. Gdy pole „Przedrostek Bot-” w oknie serwera jest odznaczone, boty nazywają się bez „Bot-” (np. „Gumiś” zamiast „Bot-Gumiś”). Nikt nie może też nazwać się „Admin”, „Administrator”, „Moderator” ani „Serwer”.
 
 ### Włącz grę (na każdym komputerze)
 
@@ -132,13 +137,22 @@ Przycisk „Zablokowane nicki” pokazuje listę. Możesz tam nick **odblokować
 
 **Zakładka „Sieć lokalna”:** serwery w domu pojawiają się same. Kliknij ten, na którym chcesz grać. Jasnozielone tło ma serwer, na którym można grać, a jasnoczerwone serwer z inną wersją gry.
 
-**Zakładka „Internet”:** serwery spoza domu.
+**Zakładka „Internet”:** serwery spoza domu. Włączone serwery pojawiają się same. Kliknij ten, na którym chcesz grać:
+
+- jasnozielony: może wejść każdy,
+- zielony z odcieniem czerwieni i dopiskiem „(hasło)”: gra zapyta o hasło od gospodarza serwera,
+- jasnoczerwony: nie odpowiada albo ma inną wersję gry.
+
+„Zapamiętaj” dopisuje serwer do Twojej listy. Po kliknięciu „Internet” gra łączy się z listą serwerów (GitHub i Cloudflare) i z serwerami, które na niej są,
+więc widzą one Twój adres IP.
+
+**Serwera nie ma na liście?** Dodaj go sam:
 
 1. Wpisz IP i hasło od gospodarza serwera (port zwykle zostaje).
 2. Kliknij czerwony przycisk **„Sprawdź”**. Gdy zrobi się zielony i pokaże **„Dodaj”**, kliknij go jeszcze raz.
-3. Serwer jest teraz na liście z nazwą i adresem: jasnozielony działa, jasnoczerwony nie. Kliknij go, żeby zagrać.
+3. Serwer jest teraz na początku listy. Kliknij go, żeby zagrać.
 
-Obok są przyciski „Połącz”, „Modyfikuj” i „Usuń”.
+Obok Twoich serwerów są przyciski „Połącz”, „Modyfikuj” i „Usuń”.
 
 Gra pyta o **hasło**? Podał je gospodarz serwera. Wpisz je raz, gra je zapamięta.
 
@@ -279,7 +293,7 @@ Zawsze grasz na tym samym serwerze? Zrób osobny skrót z jego adresem. Gra pomi
 
 - Drużyny: misie **brunatne** i misie **polarne**.
 - Widzisz okienko „Wybierz drużynę”? Kliknij drużynę albo naciśnij 1 (Brunatne), 2 (Polarne) lub 3 (Losowo). Szara drużyna ma już dość misiów. Drużynę zmienisz potem w menu (klawisz Esc). Nie ma okienka? To znaczy, że drużyny dobiera serwer.
-- Drużyny są zawsze równe albo prawie równe. Gdy ktoś wyjdzie z gry, serwer może przenieść Cię do drugiej drużyny – zobaczysz napis.
+- Drużyny są zawsze równe albo prawie równe. Gdy ktoś wyjdzie z gry albo jedna drużyna jest za silna, serwer może przenieść Cię do drugiej drużyny – zobaczysz napis.
 - Każda drużyna ma flagę w swojej bazie.
 - Dobiegnij do flagi przeciwników – podniesiesz ją sam(a).
 - Zanieś ją do **swojej** bazy. Punkt liczy się tylko wtedy, gdy Twoja flaga też stoi w bazie.
@@ -398,7 +412,7 @@ aż polecenie się skończy, i dopiero wtedy wklej następne.
 ### Krok 1. Pobierz serwer z GitHuba
 
 1. Otwórz stronę <https://github.com/StaryDooh/MiskiLL/releases/latest>.
-2. W części **Assets** kliknij plik **`MiskiLL-Serwer-Linux-0.4.0.0.zip`** (numer może być nowszy).
+2. W części **Assets** kliknij plik **`MiskiLL-Serwer-Internetowy-Linux-0.5.5.0.zip`** (numer może być nowszy).
 3. Zostaw plik w folderze **Pobrane**. **Nie rozpakowuj go.**
 
 Nie pobieraj „Source code” ani zielonego przycisku „Code”. To pliki dla programistów i ta część instrukcji z nimi nie zadziała.
@@ -416,7 +430,7 @@ Nie pobieraj „Source code” ani zielonego przycisku „Code”. To pliki dla 
 3. Wyślij plik. **Dwukropek na końcu jest ważny:**
 
    ```
-   scp MiskiLL-Serwer-Linux-0.4.0.0.zip root@203.0.113.10:
+   scp MiskiLL-Serwer-Internetowy-Linux-0.5.5.0.zip root@203.0.113.10:
    ```
 
 4. Za pierwszym razem pojawi się pytanie „Are you sure you want to continue connecting?”. Wpisz `yes` i naciśnij Enter.
@@ -442,7 +456,7 @@ Niektórzy dostawcy każą przy pierwszym logowaniu ustawić nowe hasło. Wpisz 
 Wklej te trzy linie, po jednej:
 
 ```
-python3 -m zipfile -e MiskiLL-Serwer-Linux-0.4.0.0.zip .
+python3 -m zipfile -e MiskiLL-Serwer-Internetowy-Linux-0.5.5.0.zip .
 ```
 
 ```
@@ -454,6 +468,14 @@ sudo sh instaluj.sh
 ```
 
 W pierwszej linii **spacja i kropka na końcu są ważne**. Jeśli `sudo` zapyta o hasło, wpisz hasło do VPS.
+
+Instalator zapyta: **„Pokazywać ten serwer na liście? [T/n]”**. Chodzi o listę, którą każdy gracz widzi w zakładce „Internet”.
+
+- **Enter** = tak. Zgadzasz się wtedy, że adres IP i port serwera trafiają do usługi Cloudflare i widzi je każdy. Do gry i tak wejdą tylko ci, którzy znają hasło,
+  jeśli je ustawisz.
+- **n** i Enter = nie. Gracze muszą wtedy sami wpisać adres.
+
+Zmienisz to później ustawieniem `lista_internet` (`"tak"` albo `"nie"`) w pliku `serwer.cfg`.
 
 ✅ Udało się, gdy widzisz „Serwer Miśki LL działa i będzie startował razem z komputerem”.
 
@@ -531,14 +553,17 @@ To koniec pracy na VPS. Wpisz `exit` i naciśnij Enter. Serwer działa dalej, ta
 1. Uruchom Miśki LL i kliknij zakładkę **Internet**.
 2. Wpisz **IP** swojego VPS i **Hasło** do gry. **Port** zostaw `27960`.
 3. Kliknij czerwony przycisk **Sprawdź**. Gdy zmieni się w zielony **Dodaj**, kliknij go.
-4. Serwer jest teraz na liście i ma jasnozielone tło. Kliknij go, żeby wejść do gry.
+4. Serwer jest teraz na liście z dopiskiem „(hasło)”. Kliknij go, żeby wejść do gry.
+
+Jeśli serwer jest na wspólnej liście, w ciągu kilku minut pojawi się w tej zakładce sam. Wystarczy go wtedy kliknąć i podać hasło.
 
 Tak jest w grze od wersji 0.3.0.18.
 
 Gra zapamięta adres i hasło. Możesz też zrobić [skrót, który od razu łączy z serwerem](#skrót-który-od-razu-łączy-z-serwerem). Znajomym wyślij adres, port, hasło do gry i link do gry w tej samej wersji. **Nigdy nie wysyłaj im hasła
 do VPS.**
 
-Naraz może grać 16 osób, w tym najwyżej 4 z jednego domu (z jednego adresu IP).
+Naraz może grać 16 osób, w tym najwyżej 4 z jednego domu (z jednego adresu IP). Ten limit nie dotyczy [graczy VIP](#gracze-vip-wejście-na-pełny-serwer),
+którzy wejdą także na pełny serwer.
 
 
 ### Zarządzaj serwerem z domu
@@ -578,6 +603,9 @@ Potem już zawsze z domu:
 | Wgrać swój plik `serwer.cfg` | „Wczytaj z pliku…”, „Wgraj ustawienia na serwer”, „Restart serwera” |
 | Uruchomić serwer ponownie | „Restart serwera”. Gracze widzą ostrzeżenie, a po 5 sekundach ich gry łączą się same |
 | Zobaczyć, kto gra | Zakładka „Gracze”. Lista odświeża się sama co 10 sekund |
+| Uciszyć gracza, który brzydko pisze | „Gracze” → „Wycisz”. Gra dalej, ale nikt nie widzi jego wiadomości. „Odcisz” to cofa |
+| Zablokować kogoś, kto już wyszedł | „Gracze” → „Niedawno wyszli” → „Zablokuj…”. Lista sięga 7 dni wstecz |
+| Wyłączyć wiadomości wszystkim | W polu „Komenda” wpisz `czat nie`. Działa od razu. `czat tak` włącza je z powrotem |
 | Wyrzucić gracza | „Gracze” → „Wyrzuć”. Gracz może wrócić |
 | Zablokować gracza | „Gracze” → „Zablokuj…” i wybierz: nick, adres IP albo jedno i drugie. Przy adresie IP wybierz też czas i ewentualnie całą grupę adresów |
 | Zdjąć blokadę | „Blokady” → „Odblokuj”. Na dole tej zakładki można też dopisać nick, adres IP albo grupę adresów (`203.0.113.*`). Blokady na czas znikają same |
@@ -601,6 +629,35 @@ Portu, adresu oraz loginu i hasła administratora nie da się zmienić z domu, �
 tylko na VPS. Hasło do gry (`haslo`) jest częścią ustawień: gdy wgrasz plik z pustym hasłem, okno ostrzeże, że serwer będzie bez hasła.
 
 Żeby to wyłączyć, ustaw na VPS z powrotem `admin_login ""` i `admin_haslo ""` i uruchom serwer ponownie.
+
+#### Gracze VIP: wejście na pełny serwer
+
+Ty i Twoi znajomi możecie wejść do gry nawet wtedy, gdy wszystkie miejsca zajęli obcy. Ustaw na serwerze hasło VIP:
+
+1. W oknie „Serwer w internecie” znajdź w konfiguratorze pole **„Hasło VIP”** (część „Gracze”) i wpisz hasło od 8 do 40 znaków, inne niż hasło do gry.
+   W pliku `serwer.cfg` to ta linia:
+
+   ```
+   haslo_vip "WPISZ-TU-SWOJE-HASLO-VIP"
+   ```
+
+2. Kliknij „Wgraj ustawienia na serwer”, a potem „Restart serwera”.
+3. Podaj to hasło tylko znajomym.
+
+Jak to działa:
+
+- Na pełnym serwerze gra pokazuje **„Serwer zapchany”** i pole na hasło VIP. Po dobrym haśle wchodzisz od razu, a z gry wylatuje losowy gracz bez VIP.
+  Gdy wchodzi pięciu VIP-ów, miejsce traci pięciu graczy.
+- VIP nie zajmie miejsca innego VIP-a. Gdy grają sami VIP-y, następny musi poczekać.
+- Jesteś już w grze? Naciśnij **Esc** i kliknij **„Mam hasło VIP”**, żeby nikt nie zajął Twojego miejsca.
+- Hasło VIP wpisujesz raz. Gra je zapamiętuje i następnym razem od razu jesteś VIP-em. Gdy administrator je zmieni, gra poprosi o nowe.
+- VIP ma po nazwie dopisek, np. **Stanisław[VIP]** (od wersji 0.5.4.1). Daje go serwer, a nie gracz: z wpisanej nazwy słowo „VIP” znika.
+- VIP-a nie dotyczy `limit_z_adresu`, więc z jednego domu może wejść więcej niż 4 VIP-ów.
+- Bez hasła VIP można kliknąć **„Poczekaj na wolne miejsce”**. Gra wejdzie sama, gdy ktoś wyjdzie.
+- VIP-ów widać w zakładce „Gracze” i w komendzie `status`. VIP nie ma żadnej władzy nad serwerem. Wyrzucić go możesz tak jak każdego.
+- Ktoś rozdał hasło obcym? Zmień `haslo_vip` i uruchom serwer ponownie.
+
+Gra i serwer muszą mieć wersję co najmniej 0.5.4.0. Starsza gra nie zapyta o hasło VIP, tylko poczeka na wolne miejsce.
 
 ### Konsola i komendy administratora
 
@@ -639,7 +696,16 @@ komputerze (na Linuksie hasło jest zwykłym tekstem w pliku, który czyta tylko
 **Zmiana loginu albo hasła:** zmień `admin_login` lub `admin_haslo` w `serwer.cfg` na serwerze i uruchom serwer ponownie poleceniem
 `sudo systemctl restart miski-ll`. Konsola powie, że stare dane nie pasują, zapyta o nowe i sama je zapamięta.
 
-**Złe hasło:** po 5 złych próbach serwer nie przyjmuje administratora z Twojego adresu przez 15 minut. Grać możesz dalej.
+**Złe hasło:** serwer każe wtedy poczekać, zanim przyjmie następne. Chroni to przed zgadywaniem hasła. Ile trzeba czekać, pokaże konsola:
+
+| Które złe hasło z rzędu | Przerwa |
+|---|---|
+| 1. i 2. | 30 sekund |
+| 3., 4. i 5. | 5 minut |
+| 6. i każde następne | doba |
+
+Przerwa dotyczy tylko Twojego adresu IP, więc nikt obcy nie zablokuje Cię swoimi pomyłkami. Poprawne logowanie zeruje licznik. Grać możesz dalej. Nie chcesz czekać? Zaloguj
+się na VPS i uruchom serwer ponownie: `sudo systemctl restart miski-ll`.
 
 | Klawisz w konsoli | Co robi |
 |---|---|
@@ -663,7 +729,9 @@ komputerze (na Linuksie hasło jest zwykłym tekstem w pliku, który czyta tylko
 3. Wraca i dalej przeszkadza? `ban 6` blokuje jego nick. Sprawdź najpierw numer komendą `status`, bo po powrocie gracz ma nowy.
 4. Wchodzi pod innym nickiem? `banip 7 1d` blokuje jego adres IP na dzień, a `banip 7` na stałe.
 5. Wraca z podobnym adresem? `banip 8/24 7d` blokuje na 7 dni całą grupę 256 adresów.
-6. Pomyłka? `banlist` pokazuje blokady, a `unban Psotnik` albo `unban 203.0.113.77` je zdejmuje.
+6. Uciekł, zanim zdążysz go zablokować? `last` pokazuje, kto niedawno wyszedł, razem z adresem IP. Potem wpisz np. `banip 203.0.113.77 1d`.
+7. Tylko brzydko pisze? `mute 5` go wycisza.
+8. Pomyłka? `banlist` pokazuje blokady, a `unban Psotnik` albo `unban 203.0.113.77` je zdejmuje.
 
 #### Wykaz wszystkich komend
 
@@ -681,7 +749,10 @@ komendy nie ma znaczenia.
 | `banip <nr albo adres IP> <czas>` | to samo, ale na czas: `30m` to 30 minut, `2h` to 2 godziny, `7d` to 7 dni | `banip 5 2h` |
 | `banip <nr>/24 [czas]` | blokuje grupę 256 adresów podobnych do adresu tego gracza | `banip 5/24 7d` |
 | `unban <nick albo adres IP>` | zdejmuje blokadę | `unban Psotnik` |
-| `banlist` | pokazuje zablokowane nicki i adresy IP | `banlist` |
+| `banlist` | pokazuje zablokowane nicki i adresy IP oraz wyciszonych graczy | `banlist` |
+| `last` | pokazuje graczy, którzy niedawno wyszli (do 7 dni wstecz), z adresami IP | `last` |
+| `mute <nr albo nick> [czas]` | wycisza gracza: gra dalej, ale nikt nie widzi jego wiadomości | `mute 5` albo `mute 5 2h` |
+| `unmute <nr albo nick>` | pozwala mu znowu pisać | `unmute Psotnik` |
 | `listid` | pokazuje tylko zablokowane nicki | `listid` |
 | `listip` | pokazuje tylko zablokowane adresy IP | `listip` |
 
@@ -690,6 +761,9 @@ komendy nie ma znaczenia.
 - Na czas blokuje się tylko adres IP. Nick jest blokowany na stałe, do zdjęcia blokady.
 - Ponowne `banip` z innym czasem zmienia czas blokady.
 - Blokady zostają po restarcie serwera i po aktualizacji.
+- Wyciszenie bez czasu trwa do `unmute` albo do zatrzymania serwera. Wyjście z gry i zmiana nazwy go nie zdejmują.
+- Gdy wyciszony wyjdzie, a z tego samego domu wejdzie ktoś inny, też będzie wyciszony, bo serwer nie wie, czy to nie ta sama osoba. Cofa to `unmute`.
+- Komendy `last`, `mute`, `unmute` i `czat` działają od wersji serwera 0.5.5.0.
 - Nie blokuj adresu, z którego sam grasz. Gdyby się to stało, zdejmij blokadę w oknie „Serwer w internecie”.
 
 **Mapa i tryb gry**
@@ -717,10 +791,11 @@ komendy nie ma znaczenia.
 |---|---|---|
 | `limit_wejsc` | wejścia do gry na minutę z jednego adresu IP, na każde miejsce z `limit_z_adresu` (0–20, 0 = bez limitu) | `limit_wejsc 2` |
 | `limit_wiadomosci` | wiadomości jednego gracza w 8 sekund (1–20) | `limit_wiadomosci 3` |
+| `czat` | czy gracze mogą pisać wiadomości (`tak` albo `nie`) | `czat nie` |
 | `limit_graczy` | ilu ludzi może grać naraz (1–32) | `limit_graczy 24` |
 | `limit_z_adresu` | ...w tym z jednego adresu IP (1–32) | `limit_z_adresu 20` |
 
-- Sama nazwa, bez liczby, pokazuje, co jest ustawione.
+- Sama nazwa, bez dopisku, pokazuje, co jest ustawione.
 - Zmiana działa od razu, bez restartu, i zapisuje się w `serwer.cfg`. Te same limity możesz wpisać w pliku ręcznie albo ustawić w konfiguratorze.
 - Zapas wejść wystarcza na dwie minuty: przy `limit_wejsc` 1 i czterech osobach z adresu to 8 wejść od razu, a potem 4 na minutę. Powrót po zerwanym
   połączeniu się nie liczy.
@@ -755,6 +830,8 @@ komendy nie ma znaczenia.
 | `unban` z adresem IP | `unbanip`, `removeip`, `odblokujip` |
 | `banlist` | `bans` |
 | `listid`, `listip` | `zablokowane`, `zablokowaneip` |
+| `last` | `wyszli` |
+| `mute`, `unmute` | `gag`, `ungag`, `wycisz`, `odcisz` |
 | `maps` | `mapy` |
 | `map` | `changelevel`, `mapa` |
 | `mode` | `gamemode`, `tryb` |
@@ -769,6 +846,7 @@ komendy nie ma znaczenia.
 | Klawisz `~` nic nie robi | Zamknij menu (Esc). Konsola otwiera się dopiero po wejściu do gry na serwerze |
 | „Nie da się połączyć…” | Serwer działa w oknie, nie ma ustawionych `admin_login` i `admin_haslo` albo port TCP jest zamknięty w zaporze |
 | „Zły login albo hasło administratora” | Sprawdź `admin_login` i `admin_haslo` w `serwer.cfg` na serwerze. To nie jest hasło do gry |
+| „Po złym haśle trzeba poczekać” | Poczekaj tyle, ile pokazuje napis. W tym czasie serwer nie przyjmie nawet dobrego hasła |
 | „Serwer nie zna tego polecenia” | Serwer jest starszy niż 0.3.0.25. Zaktualizuj go |
 
 Te same komendy (oprócz `clear`, `remember` i `logout`) działają w polu „Komenda” okna „Serwer w internecie” oraz na komputerze z serwerem uruchomionym ręcznie z opcją `--konsola`.
@@ -786,8 +864,8 @@ Najpierw zaloguj się na VPS jak w kroku 3.
 | Zobaczyć ostatnie wpisy dziennika | `sudo journalctl -u miski-ll -n 50 --no-pager` |
 | Zmienić hasło, mapę, tryb gry lub liczbę botów | `sudo nano /var/lib/miski-ll/serwer.cfg` |
 
-W pliku `serwer.cfg` każde ustawienie jest opisane po polsku. Zmiany działają po ponownym uruchomieniu serwera. W dzienniku są adresy
-IP graczy, więc nie publikuj go w całości.
+W pliku `serwer.cfg` każde ustawienie jest opisane po polsku. Zmiany działają po ponownym uruchomieniu serwera. W dzienniku są nazwy
+i adresy IP graczy, więc nie publikuj go w całości. Treści wiadomości serwer nie zapisuje.
 
 **Ile miejsca zajmują dzienniki?** Własny dziennik serwera, `/var/lib/miski-ll/serwer.log`, ma razem z poprzednim najwyżej ok. 2 MB. Stare wpisy
 znikają same. Kopię wpisów trzyma też dziennik całego systemu (`journalctl`). System sam go ogranicza, ale na małym dysku możesz ustawić
@@ -806,6 +884,9 @@ Ten limit dotyczy wpisów wszystkich programów na VPS. Ile miejsca zajmują ter
 **Ustawienie `rozglaszaj`** ma na VPS wartość `nie`. Serwer nie ogłasza się wtedy w sieci lokalnej dostawcy, bo i tak nikt tam na niego nie czeka.
 Gracze łączą się po adresie. Jeśli instalujesz ten serwer na komputerze w domu, wpisz `rozglaszaj "tak"`, żeby gry znajdowały go same.
 
+**Ustawienie `lista_internet`** decyduje, czy serwer jest na wspólnej liście w grze. Po zmianie na `"nie"` i ponownym uruchomieniu serwer znika z niej
+w ciągu 15 minut. Czy zgłoszenie się udało, mówi dziennik: „Serwer jest na liście serwerów w internecie jako…”.
+
 ### Aktualizacja do nowszej wersji
 
 1. Pobierz nowy plik i wyślij go na VPS (kroki 1 i 2).
@@ -815,7 +896,7 @@ Gracze łączą się po adresie. Jeśli instalujesz ten serwer na komputerze w d
    rm -rf ~/miski-ll-serwer
    ```
 
-3. Zainstaluj nową wersję tak samo jak w kroku 4.
+3. Zainstaluj nową wersję tak samo jak w kroku 4. Przy przejściu na wersję 0.5.3.0 lub nowszą instalator raz zapyta, czy pokazywać serwer na wspólnej liście w grze.
 
 Hasło, ustawienia, statystyki i własne mapy zostają. Kroków 5 i 6 nie powtarzasz.
 
@@ -868,7 +949,7 @@ Zwykły `ping` tego nie sprawdzi, bo nie pokazuje, czy port gry jest otwarty.
 **Okno „Serwer w internecie” nie może się połączyć**
 
 Sprawdź, czy na VPS są ustawione `admin_login` i `admin_haslo` (co najmniej 12 znaków), czy po zmianie serwer był uruchomiony ponownie i czy
-port 27960 jest otwarty dla **TCP** w obu zaporach. Po 5 złych hasłach serwer nie przyjmuje administratora z tego adresu przez 15 minut.
+port 27960 jest otwarty dla **TCP** w obu zaporach. Po złym haśle trzeba chwilę poczekać; okno pokaże, jak długo.
 
 **Gra pisze „Serwer czeka na hasło”, a okienka nie widać**
 
@@ -881,7 +962,7 @@ serwera. Gdy to Ty, kliknij „Aktualizuj grę”. Przycisk „Otwórz stronę�
 
 **Piąta osoba z jednego domu nie może wejść**
 
-Zwiększ ustawienie `limit_z_adresu`: komendą, np. `limit_z_adresu 6` (działa od razu), albo w pliku `serwer.cfg` i uruchom serwer ponownie.
+Podaj jej hasło VIP (jeśli serwer je ma) albo zwiększ ustawienie `limit_z_adresu`: komendą, np. `limit_z_adresu 6` (działa od razu), albo w pliku `serwer.cfg` i uruchom serwer ponownie.
 
 **„Za dużo wejść do gry z Twojego adresu IP”**
 
@@ -934,7 +1015,7 @@ Ustawienia, statystyki i własne mapy zostają w folderze `/var/lib/miski-ll`.
 
 ### VPS z Windows Server
 
-Jest też paczka `MiskiLL-Serwer-Windows-….zip`. Instaluje się ją inaczej: instrukcja jest w pliku `CZYTAJ.txt` w tej paczce.
+Jest też paczka `MiskiLL-Serwer-Internetowy-Windows-….zip`. Instaluje się ją inaczej: instrukcja jest w pliku `CZYTAJ.txt` w tej paczce.
 
 ---
 

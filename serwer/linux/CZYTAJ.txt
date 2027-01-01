@@ -13,10 +13,10 @@ POMIAR (czy ten komputer wystarczy, ok. 2 minuty)
 
 INSTALACJA I AKTUALIZACJA (tak samo)
   1. Na swoim komputerze (NAZWA i ADRES podaje dostawca VPS, WERSJA to numer z nazwy pliku):
-       scp MiskiLL-Serwer-Linux-WERSJA.zip NAZWA@ADRES:
+       scp MiskiLL-Serwer-Internetowy-Linux-WERSJA.zip NAZWA@ADRES:
        ssh NAZWA@ADRES
   2. Na serwerze:
-       python3 -m zipfile -e MiskiLL-Serwer-Linux-WERSJA.zip .
+       python3 -m zipfile -e MiskiLL-Serwer-Internetowy-Linux-WERSJA.zip .
        cd miski-ll-serwer
        sudo sh instaluj.sh
   Aktualizacja nie zmienia ustawień, blokad, statystyk ani własnych map.
@@ -39,6 +39,14 @@ OTWARCIE NA INTERNET
   4. W grze: zakładka „Internet”, wpisz IP, port i hasło, „Sprawdź”, potem „Dodaj”.
   Zamknięcie: ustaw z powrotem adres "127.0.0.1" i uruchom serwer ponownie.
   Gra i serwer muszą mieć tę samą wersję.
+
+LISTA SERWERÓW W INTERNECIE
+  Gry pokazują w zakładce „Internet” wspólną listę serwerów. Instalator pyta raz (także przy aktualizacji ze starszej wersji), czy ten
+  serwer ma na niej być. Enter = tak. Gdy nikt nie może odpowiedzieć, zostaje „tak”.
+  Zgadzasz się wtedy, że adres IP i port serwera trafiają do usługi Cloudflare i widzi je każdy gracz. Serwer z hasłem ma na liście
+  dopisek „(hasło)”. Zamknięty serwer (adres "127.0.0.1") niczego nie wysyła.
+  Wyłączenie: w serwer.cfg ustaw lista_internet "nie", potem sudo systemctl restart miski-ll.
+  Serwer zniknie z listy w ciągu 15 minut.
 
 INNY PORT
   W serwer.cfg zmień port "27960" na inny (nie 27961), uruchom serwer ponownie i otwórz nowy port w zaporze.

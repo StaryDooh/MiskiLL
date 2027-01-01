@@ -10,17 +10,17 @@ import customtkinter as ctk
 
 from common import MODE_NAMES
 from mapa import listed_maps
-from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, DEFAULTS, SETTINGS, TEAMS_AUTO, TEAMS_CHOICE
+from serwer_cfg import ADMIN_PASSWORD_MIN, BY_NAME, DEFAULTS, SETTINGS, TEAMS_AUTO, TEAMS_CHOICE, VIP_PASSWORD_MIN
 from tryby import count_word
 
 SECTIONS = [
-    ("Serwer", ("nazwa", "rozglaszaj")),
+    ("Serwer", ("nazwa", "lista_internet", "rozglaszaj")),
     ("Gra", ("tryb", "mapa", "mapy_losowane")),
     ("Kiedy koniec rundy", ("limit", "fragi", "fragi_druzyn", "rundy")),
     ("Podkładanie bomby", ("wybuch", "boty_same")),
     ("Boty", ("boty", "poziom", "przedrostek")),
     ("Drużyny", ("druzyny", "wyrownywanie")),
-    ("Gracze", ("haslo", "limit_graczy", "limit_z_adresu", "limit_wejsc", "limit_wiadomosci", "bezczynnosc")),
+    ("Gracze", ("haslo", "haslo_vip", "limit_graczy", "limit_z_adresu", "limit_wejsc", "czat", "limit_wiadomosci", "bezczynnosc")),
     ("Dostęp do serwera", ("port", "adres", "admin_login", "admin_haslo")),
 ]
 SECTION_NOTES = {"Dostęp do serwera": "Tych czterech ustawień nie da się zmienić z domu: „Wgraj ustawienia na serwer” je pomija. Przydają się, "
@@ -29,6 +29,7 @@ SECTION_NOTES = {"Dostęp do serwera": "Tych czterech ustawień nie da się zmie
 LABELS = {
     "nazwa": ("Nazwa serwera", "Widzą ją gracze na liście serwerów. Puste = losowa nazwa z 8 liter."),
     "rozglaszaj": ("Ogłaszanie w sieci lokalnej", "Gry w domu same znajdują serwer. Na VPS niepotrzebne."),
+    "lista_internet": ("Na liście serwerów w internecie", "Adres IP i port serwera trafiają do Cloudflare i widzi je każdy gracz."),
     "tryb": ("Tryb gry", ""),
     "mapa": ("Mapa na start", "Na liście są mapy z wybranym trybem gry."),
     "mapy_losowane": ("Mapy do losowania po rundzie", "Zaznaczone wszystkie = także te, które dodasz później."),
@@ -41,12 +42,14 @@ LABELS = {
     "boty": ("Miejsca dla botów", "Każdy człowiek zajmuje miejsce jednego bota; 0 = bez botów."),
     "poziom": ("Poziom botów", "Ile strzałów na 100 trafiają."),
     "przedrostek": ("Przedrostek „Bot-” przed imionami botów", ""),
-    "druzyny": ("Przydział do drużyn", ""),
-    "wyrownywanie": ("Wyrównanie według skuteczności", "Gdy włączone, drużyny zawsze dobiera serwer."),
+    "druzyny": ("Drużyny wybierają użytkownicy", "Drużyny (ludzie i boty) są zawsze równe, różnica najwyżej 1."),
+    "wyrownywanie": ("Autobalans", "Co kilka meczów wyrównuje skuteczność drużyn."),
     "haslo": ("Hasło do gry", "Puste = serwer bez hasła."),
+    "haslo_vip": ("Hasło VIP", f"Od {VIP_PASSWORD_MIN} znaków. Kto je zna, wejdzie także na pełny serwer, na miejsce losowego gracza bez VIP. Puste = bez VIP-ów."),
     "limit_graczy": ("Ilu ludzi może grać naraz", "Boty się nie liczą."),
     "limit_z_adresu": ("...w tym z jednego adresu IP", "W internecie cały dom ma zwykle jeden adres."),
     "limit_wejsc": ("Limit wejść do gry na minutę", "Na każde miejsce z jednego adresu IP. Przy 1 i czterech miejscach: 8 wejść od razu, potem 4 na minutę. 0 = bez limitu."),
+    "czat": ("Wiadomości graczy (klawisz T)", "Odznaczone = nikt nie może pisać. Jednego gracza wyciszysz w zakładce „Gracze”."),
     "limit_wiadomosci": ("Limit wiadomości gracza", "Ile wiadomości jeden gracz może wysłać w 8 sekund."),
     "bezczynnosc": ("Wyrzucanie za bezczynność (sekundy)", "0 = nigdy."),
     "port": ("Port", "Zwykle 27960; nie może być 27961."),
@@ -54,7 +57,7 @@ LABELS = {
     "admin_login": ("Login administratora", "Puste = bez zarządzania z domu."),
     "admin_haslo": ("Hasło administratora", f"Od {ADMIN_PASSWORD_MIN} znaków, inne niż hasło do gry."),
 }
-CHOICES = {"tryb": MODE_NAMES, "druzyny": {TEAMS_AUTO: "Autobalans (dobiera serwer)", TEAMS_CHOICE: "Wybierają gracze"}}
+CHOICES = {"tryb": MODE_NAMES, "druzyny": {TEAMS_CHOICE: "Tak", TEAMS_AUTO: "Nie"}}
 SLIDER_MAX = 200               # dla większych zakresów suwak byłby za mało dokładny – zostaje samo pole
 RED, GRAY = "#ff7b6b", "gray60"
 WIDTH = 230
@@ -244,7 +247,7 @@ class CfgForm(ctk.CTkScrollableFrame):
         if isinstance(setting.default, bool):
             field = CheckField(self, setting, change, "")
         elif name == "wyrownywanie":
-            field = ChoiceField(self, setting, change, {0: "Wyłączone", **{n: "Co " + count_word(n, "mecz", "mecze", "meczów")
+            field = ChoiceField(self, setting, change, {0: "Nie", **{n: "Tak, co " + count_word(n, "mecz", "mecze", "meczów")
                                                                             for n in range(setting.low, setting.high + 1)}})
         elif setting.choices:
             names = CHOICES.get(name, {})

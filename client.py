@@ -371,7 +371,7 @@ def main():
         cfg["fullscreen"] = False
     elif args.fullscreen:
         cfg["fullscreen"] = True
-    name = settings.clean_name(settings.strip_bot_prefix(settings.clean_name(args.name))) if args.name is not None else cfg["name"]
+    name = settings.honest_name(args.name) if args.name is not None else cfg["name"]
     run_game(args.host, args.port, cfg, name, first_run, args.screenshot, finder, updater,
              settings.clean_password(args.haslo or ""))
 
@@ -950,7 +950,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     server = search.addr if search else None
 
     # 0.3.0.17: znacznik od serwera (idzie w każdym pakiecie) i hasło tego serwera
-    link = {"token": "", "password": "", "key": b"", "name": ""}    # name: nazwa serwera z powitania
+    link = {"token": "", "password": "", "key": b"", "name": "", "vip": "", "vip_key": b""}    # vip: hasło VIP; name: nazwa serwera z powitania
 
     def server_key():
         return f"{host}:{port}"
@@ -958,7 +958,19 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
     def use_password(password):
         link["password"], link["key"] = password, password_key(password)
 
+    def use_vip(password):
+        link["vip"], link["vip_key"] = password, password_key(password)
+
+    def save_password(kind, password):
+        """Zapamiętuje hasło tego serwera (kind: "passwords" albo "vip_passwords"); "" = zapomina."""
+        if cfg[kind].get(server_key(), "") != password:
+            cfg[kind].pop(server_key(), None)      # nowe hasło na koniec: najstarsze znikają pierwsze
+            if password:
+                cfg[kind][server_key()] = password
+            settings.save(cfg)
+
     use_password(password or cfg["passwords"].get(server_key(), ""))
+    use_vip(cfg["vip_passwords"].get(server_key(), ""))
 
     def send(msg):
         if server is None:                     # karta wyboru serwera albo nie znamy jeszcze numeru IP (find_server)
@@ -967,6 +979,8 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
             msg = {**msg, "k": link["token"]}
             if link["key"] and msg["t"] in ("hello", "mapget"):
                 msg["pw"] = password_proof(link["key"], link["token"])
+            if link["vip_key"] and msg["t"] == "hello":
+                msg["vip"] = password_proof(link["vip_key"], link["token"])
         try:
             sock.sendto(encode(msg), server)
         except OSError:
@@ -998,6 +1012,7 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
             server = search.addr
         link["token"] = link["name"] = ""
         use_password(cfg["passwords"].get(server_key(), ""))
+        use_vip(cfg["vip_passwords"].get(server_key(), ""))
 
     def follow_port(new_port):
         """Serwer uruchamia się ponownie na innym porcie: idziemy za nim (0.3.0.17)."""
@@ -1007,8 +1022,9 @@ def run_game(host, port, cfg, name, first_run, screenshot_path, finder, updater,
         old, new = server_key(), f"{host}:{new_port}"
         if old in cfg["servers"] and new not in cfg["servers"]:
             cfg["servers"][cfg["servers"].index(old)] = new
-            if old in cfg["passwords"]:
-                cfg["passwords"][new] = cfg["passwords"].pop(old)
+            for passwords in (cfg["passwords"], cfg["vip_passwords"]):
+                if old in passwords:
+                    passwords[new] = passwords.pop(old)
         port, server = new_port, (server[0], new_port)
         link["token"] = ""
         settings.save(cfg)
@@ -1369,6 +1385,11 @@ void main() { col = texture(scene, uv); }
             self.next_hello = 0.0
             self.password_note = None   # 0.3.0.17: serwer czeka na hasło – napis w okienku; None = nie czeka
             self.password_box = None   # okienko (PasswordBox)
+            # 0.5.4.0: to samo okienko pyta o hasło VIP. "" = o hasło do gry, "full" = serwer jest pełny, "play" = w czasie gry
+            self.vip_box = ""
+            self.vip_state = ""        # co serwer mówi o VIP-ie w powitaniu: "ok", "ask" = można nim zostać, "" = nie ma VIP-ów
+            self.vip_asked = False     # w czasie gry: czekamy, czy serwer przyjmie hasło VIP
+            self.vip_later = False     # gracz woli poczekać na wolne miejsce
             self.console = None        # konsola administratora (GameConsole, 0.3.0.26)
             self.console_at = 0.0
             self.chat = Chat(send)     # wiadomości do wszystkich graczy (0.3.0.27)
@@ -1468,6 +1489,8 @@ void main() { col = texture(scene, uv); }
                 if msg.get("map") != self.map_sha or self.ready_map is None:
                     return                         # powitanie do innej mapy (serwer właśnie się zmienił)
                 my_id = clean_id(msg["id"])
+                if self.vip_box == "full":             # zwolniło się miejsce albo hasło VIP było dobre
+                    self.close_password()
                 link["name"] = settings.clean_server_name(msg.get("srv") or "")
                 if self.world is None:
                     self.load_map(self.ready_map)
@@ -1477,10 +1500,9 @@ void main() { col = texture(scene, uv); }
                     start_playing()
                 self.last_state = clock()
                 self.banned = self.picked = False
-                if link["password"] and cfg["passwords"].get(server_key()) != link["password"]:
-                    cfg["passwords"].pop(server_key(), None)     # nowe hasło na koniec: najstarsze znikają pierwsze
-                    cfg["passwords"][server_key()] = link["password"]
-                    settings.save(cfg)
+                if link["password"]:
+                    save_password("passwords", link["password"])
+                self.take_vip(msg)
             elif t == "token":
                 token = str(msg.get("k") or "")[:64]
                 if token != link["token"]:
@@ -1494,6 +1516,8 @@ void main() { col = texture(scene, uv); }
                 self.take_fix(msg)
             elif t == "reject" and msg.get("pw"):
                 self.ask_password(msg)
+            elif t == "reject" and msg.get("full") and msg.get("vip"):
+                self.vip_offered(msg)
             elif t == "reject" and msg.get("full"):
                 self.next_hello = clock() + 3.0
                 set_text(status_text, clean_text(msg.get("why") or "Serwer jest pełny.", 120))
@@ -1538,7 +1562,7 @@ void main() { col = texture(scene, uv); }
                 self.chat.answered(_int(msg["n"]), bool(msg.get("ok")))
             elif t == "chat" and self.my_id is not None:
                 team = _team(msg.get("tm"))
-                self.chat.receive(_int(msg["id"]), clean_text(msg["who"], settings.NAME_LIMIT),
+                self.chat.receive(_int(msg["id"]), clean_text(msg["who"], settings.NAME_LIMIT + len(settings.VIP_TAG)),
                                   None if team is None else TEAM_TAG_COLORS[team], chat_text(msg["x"]))
 
         # --- wiadomości do graczy (0.3.0.27) ---
@@ -1554,6 +1578,7 @@ void main() { col = texture(scene, uv); }
             self.close_console()
             self.chat.close()
             why = msg["pw"]
+            self.vip_box = ""
             self.password_note = {
                 "wrong": "To nie jest dobre hasło. Spróbuj jeszcze raz.",
                 "wait": f"Za dużo złych haseł. Poczekaj {_int(msg.get('s', 30), 0, 3600)} s i spróbuj jeszcze raz.",
@@ -1563,6 +1588,77 @@ void main() { col = texture(scene, uv); }
                 self.password_box = PasswordBox(self)
             self.password_box.show(self.password_note)
             look.capture(False)
+
+        # --- hasło VIP (0.5.4.0) ---
+        def show_vip_box(self, kind, note, title="Hasło VIP"):
+            self.close_console()
+            self.chat.close()
+            self.vip_box, self.password_note = kind, note
+            if self.password_box is None:
+                self.password_box = PasswordBox(self)
+            self.password_box.show(note, title)
+            look.capture(False)
+
+        def vip_problem(self, msg):
+            """Napis o złym haśle VIP; złe gra zapomina. "" = to nie pomyłka, serwer dopiero o nie pyta."""
+            why = msg["vip"]
+            if why not in ("wrong", "wait"):
+                return ""
+            use_vip("")
+            if why == "wait":
+                return f"Za dużo złych haseł VIP. Poczekaj {_int(msg.get('s', 30), 0, 3600)} s i spróbuj jeszcze raz."
+            if cfg["vip_passwords"].get(server_key()):       # zapamiętane, więc kiedyś było dobre
+                save_password("vip_passwords", "")
+                return "Administrator zmienił hasło VIP. Wpisz nowe."
+            return "To nie jest dobre hasło VIP. Spróbuj jeszcze raz."
+
+        def vip_offered(self, msg):
+            """Nie ma miejsca, ale z hasłem VIP można wejść. Gra dalej pyta serwer, więc gdy miejsce się zwolni, wejdzie sama."""
+            self.next_hello = clock() + 3.0
+            if msg["vip"] != "ask" and not link["vip_key"]:
+                return                                 # ta sama odmowa drugi raz
+            problem = self.vip_problem(msg)
+            why = clean_text(msg.get("why") or "Serwer jest pełny.", 120)
+            set_text(status_text, why)
+            if problem or not (self.vip_later or self.password_open()):
+                note = "Wpisz hasło VIP, aby wejść na serwer."
+                self.show_vip_box("full", problem or (why + "\n" + note if msg.get("home") else note),
+                                  "Wejście VIP" if msg.get("home") else "Serwer zapchany")
+
+        def take_vip(self, msg):
+            """Pole "vip" z powitania: czy jesteśmy VIP-em."""
+            state = msg.get("vip")
+            if state == "ok":
+                self.vip_state, self.vip_asked = "ok", False
+                if link["vip"]:
+                    save_password("vip_passwords", link["vip"])
+            elif state == "ask":
+                if not link["vip_key"]:                # inaczej to spóźnione powitanie sprzed podania hasła
+                    self.vip_state = "ask"
+            elif state in ("wrong", "wait"):
+                self.vip_state = "ask"
+                if link["vip_key"]:
+                    # hasło wpisane teraz albo zapamiętane, które administrator zmienił: gramy bez VIP, ale można je podać
+                    problem, self.vip_asked = self.vip_problem(msg), False
+                    self.show_vip_box("play", problem)
+            else:
+                self.vip_state, self.vip_asked = "", False
+
+        def become_vip(self):
+            """Menu Esc: wpisanie hasła VIP w czasie gry, żeby nikt nie zajął naszego miejsca."""
+            self.close_menu()
+            if not self.menu_open() and self.my_id is not None and self.vip_state == "ask":
+                self.show_vip_box("play", "VIP wejdzie na pełny serwer i nie straci miejsca.")
+
+        def wait_for_seat(self):
+            """Drugi przycisk okienka VIP: czekanie na wolne miejsce albo powrót do gry."""
+            playing = self.vip_box == "play"
+            self.vip_later = True
+            self.close_password()
+            if playing:
+                look.capture(True)
+            else:
+                ask_name["later"] = True
 
         # --- konsola administratora (0.3.0.26) ---
         def console_open(self):
@@ -1594,15 +1690,20 @@ void main() { col = texture(scene, uv); }
             password = settings.clean_password(text)
             if not password:
                 return
-            use_password(password)
+            kind = self.vip_box
+            (use_vip if kind else use_password)(password)
             self.close_password()
             self.next_hello, self.heard = 0.0, clock()
-            set_text(status_text, "Sprawdzam hasło...")
+            if kind == "play":
+                self.vip_asked = True
+                look.capture(True)
+                return
+            set_text(status_text, "Sprawdzam hasło VIP..." if kind else "Sprawdzam hasło...")
             ask_name["later"] = True               # pierwsze uruchomienie: o nazwę misia zapytamy po wejściu do gry
             look.capture(True)
 
         def close_password(self):
-            self.password_note = None
+            self.password_note, self.vip_box = None, ""
             if self.password_box is not None:
                 self.password_box.enabled = False
 
@@ -1635,6 +1736,7 @@ void main() { col = texture(scene, uv); }
             self.banned = False
             self.idle_kicked = ""
             self.close_password()
+            self.vip_later = False
             self.next_hello, self.heard, self.picked = 0.0, clock(), True
             ask_name["later"] = True               # celowanie myszą (i pytanie o nazwę misia) dopiero po wejściu do gry
             self.card.enabled = False
@@ -1744,6 +1846,9 @@ void main() { col = texture(scene, uv); }
             self.changing_team, self.team_note_until = False, 0.0
             vote_text.enabled = vote_bg.enabled = False
             self.my_id, self.alive, self.spawn_id = None, False, -1
+            self.vip_state, self.vip_asked = "", False
+            if self.vip_box == "play":
+                self.close_password()
             self.fix, self.lag = 0, None
             self.download = None       # mapa zostaje w pamięci: jeśli serwer ma tę samą, wejdziemy od razu
             set_text(feed_text, "")        # zdarzenia poprzedniej gry
@@ -2463,7 +2568,8 @@ void main() { col = texture(scene, uv); }
                 self.idle_kicked = ""                  # gracz kliknął w grę: wchodzimy od nowa
                 self.next_hello = 0.0
                 set_text(status_text, "Wracam do gry...")
-            elif self.my_id is None and now >= self.next_hello and not self.idle_kicked and not self.password_open():
+            elif (self.my_id is None or self.vip_asked) and now >= self.next_hello and not self.idle_kicked \
+                    and (not self.password_open() or (self.vip_box == "full" and not self.password_box.field.text)):
                 send({"t": "hello", "v": PROTOCOL_VERSION, "name": self.name, "map": self.map_sha,
                       "mf": MAP_VERSION, "sid": SESSION_ID})
                 self.next_hello = now + 0.5
@@ -3026,9 +3132,9 @@ void main() { col = texture(scene, uv); }
             application.quit()
 
         def set_name(self, new_name):
-            """Zmienia nazwę misia. Zwraca False, gdy zaczyna się od „Bot-” (0.4.0.7) – wtedy zostaje stara."""
+            """Zmienia nazwę misia. Zwraca False, gdy nie wolno jej użyć („Bot-”, „[VIP]”, „Admin”) – wtedy zostaje stara."""
             new_name = settings.clean_name(new_name)
-            if settings.strip_bot_prefix(new_name) != new_name:
+            if settings.honest_name(new_name) != new_name:
                 return False
             if new_name == cfg["name"] and new_name == self.name:
                 return True
@@ -3060,6 +3166,8 @@ void main() { col = texture(scene, uv); }
                 elif self.menu_open():
                     if not self.card.close_update():
                         self.close_card()
+                elif self.vip_box == "play":
+                    self.wait_for_seat()
                 elif self.connecting() and not self.banned:
                     self.leave_server()                # jeszcze nie gramy: z powrotem do listy serwerów
                 else:
@@ -3139,18 +3247,24 @@ void main() { col = texture(scene, uv); }
             super().__init__(parent=camera.ui, z=-4, enabled=False)
             self.game = game
             Entity(parent=self, model="quad", color=color.rgba(0.05, 0.04, 0.03, 0.92), scale=(1.0, 0.5), z=1)
-            Text("Hasło serwera", parent=self, y=0.17, origin=(0, 0), scale=2.2)
+            self.title = Text("", parent=self, y=0.17, origin=(0, 0), scale=2.2)
             self.note = Text("", parent=self, y=0.09, origin=(0, 0), scale=1.1)
             self.field = InputField(parent=self, character_limit=settings.PASSWORD_LIMIT, y=0.0, scale=(0.8, 0.065))
             self.field.submit_on = ["enter"]
             self.field.on_submit = self.done
-            Button(parent=self, text="Wejdź do gry", color=color.rgb32(60, 130, 60), scale=(0.38, 0.07), y=-0.1,
-                   on_click=self.done)
-            Button(parent=self, text="Wróć do listy serwerów (Esc)", scale=(0.38, 0.05), y=-0.18, text_size=0.8,
-                   on_click=game.leave_server)
+            self.enter_btn = Button(parent=self, text="", color=color.rgb32(60, 130, 60), scale=(0.38, 0.07), y=-0.1,
+                                    on_click=self.done)
+            self.wait_btn = Button(parent=self, text="", scale=(0.38, 0.05), y=-0.18, text_size=0.8, on_click=game.wait_for_seat)
+            self.leave_btn = Button(parent=self, text="Wróć do listy serwerów (Esc)", scale=(0.38, 0.05), y=-0.18, text_size=0.8,
+                                    on_click=game.leave_server)
 
-        def show(self, note):
-            self.note.text = note
+        def show(self, note, title="Hasło serwera"):
+            kind = self.game.vip_box
+            self.title.text, self.note.text = title, note
+            self.enter_btn.text = {"full": "Wejdź jako VIP", "play": "Zostań VIP-em"}.get(kind, "Wejdź do gry")
+            self.wait_btn.text = "Wróć do gry (Esc)" if kind == "play" else "Poczekaj na wolne miejsce"
+            self.wait_btn.x, self.leave_btn.x = (-0.21, 0.21) if kind == "full" else (0, 0)
+            self.wait_btn.enabled, self.leave_btn.enabled = bool(kind), kind != "play"
             self.enabled = True
             self.field.text = ""                   # po złym haśle wpisuje się od nowa
             self.field.active = True
@@ -3187,6 +3301,8 @@ void main() { col = texture(scene, uv); }
                                      on_click=self.change_server)      # 0.3.0.18: karta wyboru serwera
             self.team_btn = Button(parent=self, text="", scale=(0.86, 0.045), y=-0.13, text_size=0.8, enabled=False,
                                    on_click=self.change_team)     # 0.1.1.0
+            self.vip_btn = Button(parent=self, text="", scale=(0.86, 0.045), y=-0.19, text_size=0.8, enabled=False,
+                                  on_click=game.become_vip)       # 0.5.4.0
             self.back_btn = Button(parent=self, text="Wróć do gry (Esc)", color=color.rgb32(60, 130, 60), scale=(0.42, 0.065),
                    x=-0.22, y=-0.33, on_click=game.close_menu)
             Button(parent=self, text="Wyjdź z gry", color=color.rgb32(150, 50, 40), scale=(0.42, 0.065),
@@ -3222,12 +3338,15 @@ void main() { col = texture(scene, uv); }
                 self.name_field.active = True     # pierwsze uruchomienie: od razu wpisz nazwę
 
         def commit_name(self):
-            """Zapisuje nazwę z pola. Zwraca False, gdy zaczyna się od „Bot-”: w pole wraca stara nazwa i widać, dlaczego."""
+            """Zapisuje nazwę z pola. Zwraca False, gdy nie wolno jej użyć: w pole wraca stara nazwa i widać, dlaczego."""
             typed = self.name_field.text
             if self.game.set_name(typed):
                 self.name_problem = ""
                 return True
-            self.name_problem = "„Bot-” na początku nazwy mają tylko boty. Wpisz inną nazwę:"
+            self.name_problem = ("Dopisek [VIP] daje serwer. Wpisz nazwę bez niego:" if settings.strip_vip_tag(typed) != typed.strip()
+                                 else "Nazwa nie może udawać administratora ani serwera. Wpisz inną:"
+                                 if settings.strip_admin_word(typed) != typed.strip()
+                                 else "„Bot-” na początku nazwy mają tylko boty. Wpisz inną nazwę:")
             self.name_field.text = self.game.name
             invoke(setattr, self.name_field, "active", True, delay=0.05)     # po Enterze pole Ursiny samo się wyłącza
             return False
@@ -3254,9 +3373,15 @@ void main() { col = texture(scene, uv); }
                     self.refresh()
 
         def refresh_team(self):
-            """Wiersz z drużyną (tylko tryby drużynowe): zmiana, gdy serwer na nią pozwala, inaczej – dlaczego nie."""
+            """Wiersz VIP (gdy serwer ma hasło VIP) i wiersz z drużyną (tylko tryby drużynowe): zmiana, gdy serwer na nią pozwala, inaczej – dlaczego nie."""
             if self.confirm_n is not None:
                 return
+            vip = self.game.vip_state
+            if show(vip in ("ok", "ask"), self.vip_btn):
+                text = "Jesteś VIP-em na tym serwerze" if vip == "ok" else "Mam hasło VIP  (wejście na pełny serwer)"
+                if self.vip_btn.text != text:
+                    self.vip_btn.text = text
+                    self.vip_btn.color = color.rgb32(60, 60, 60) if vip == "ok" else color.rgb32(70, 80, 130)
             team, info = self.game.team, self.game.team_info()
             show(team is not None and self.game.mode in TEAMPLAY_MODES, self.team_btn)
             if not self.team_btn.enabled:
